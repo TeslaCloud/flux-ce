@@ -29,11 +29,13 @@ end
 
 --- Reports whether the player was flagged as root, which the server does when their SteamID is
 -- listed in the bolt_root_steamid config. The flag is a networked variable that only the root
--- player receives, so on the client the local player is the only one known to be root.
+-- player receives, so on the client the local player is the only one known to be root. A root
+-- player who simulates permissions that are not those of a root player is not reported as
+-- root, see `Bolt:is_root`.
 -- @param target [Player]
 -- @return [Boolean true for root players, nil otherwise]
 function hooks:PlayerIsRoot(target)
-  return target:get_nv('bolt_root')
+  return Bolt:is_root(target)
 end
 
 --- Keeps players without the 'context_menu' permission from using the properties of

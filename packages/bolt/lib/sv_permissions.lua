@@ -451,8 +451,8 @@ end
 --- Brings what a player knows about the configs in line with what they may see: sends them
 -- the config again if their right to edit configs has changed since it was last sent, so
 -- that private and pending values reach a new editor and are forgotten by a former one.
--- Called whenever the role or a permission of a player changes. Does nothing before the
--- player has received the config for the first time.
+-- Called whenever the role, a permission or the simulation of a player changes. Does nothing
+-- before the player has received the config for the first time.
 -- @param target [Player]
 function Bolt:update_config_access(target)
   if !IsValid(target) or !target.fl_has_sent_config then return end

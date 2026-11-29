@@ -58,10 +58,11 @@ hooks['CAMI.SteamIDUsergroupChanged'] = function(_self, steam_id, _old, new, sou
   end
 end
 
---- Answers whether the owner of a SteamID has a privilege that is a Bolt permission: a root
--- SteamID has every one, a player on the server is asked with `Player:can`, and anybody else
--- is answered from the role stored for them, which is `user` for a SteamID that has never
--- joined. The stored role is looked up in the database, so the callback may run later.
+--- Answers whether the owner of a SteamID has a privilege that is a Bolt permission: a player
+-- on the server is asked with `Player:can`, a root SteamID that is not on the server has every
+-- one, and anybody else is answered from the role stored for them, which is `user` for a
+-- SteamID that has never joined. The stored role is looked up in the database, so the callback
+-- may run later.
 -- @param _self [Map the hook table]
 -- @param steam_id [String the SteamID whose access is checked]
 -- @param privilege_name [String privilege name]
@@ -77,16 +78,16 @@ hooks['CAMI.SteamIDHasAccess'] = function(_self, steam_id, privilege_name, callb
 
   if !player.is_steam_id(steam_id) then return end
 
-  if Bolt:is_root_steam_id(steam_id) then
-    callback(true, 'Bolt')
-
-    return true
-  end
-
   local online = player.find(steam_id)
 
   if IsValid(online) then
     callback(online:can(privilege_name) == true, 'Bolt')
+
+    return true
+  end
+
+  if Bolt:is_root_steam_id(steam_id) then
+    callback(true, 'Bolt')
 
     return true
   end

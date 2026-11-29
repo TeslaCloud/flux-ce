@@ -5,8 +5,9 @@
 -- The pool is the `characters` relation of a `User` record whose SteamID is
 -- `Gamemastery.pool_steam_id`. It is loaded, or created on the first run, when the database
 -- is ready. Every player with the 'gamemastery' permission receives the list of pool
--- characters when they join, when their role or permissions change and whenever the pool
--- changes.
+-- characters when they join, when their role, permissions or simulation of permissions change
+-- and whenever the pool changes. One who is left without the permission by such a change is
+-- sent an empty list, which takes the pool away from them.
 
 local IsValid = IsValid
 local ipairs = ipairs

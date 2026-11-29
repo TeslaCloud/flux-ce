@@ -3,7 +3,9 @@
 -- pipeline that loads role files; the `can` global is defined for each realm in
 -- `cl_bolt.lua` and `sv_bolt.lua`, and the ban records in `sv_bans.lua`.
 -- Permissions are decided in layers, see `Bolt:get_permission_layer`: the player's and the
--- active character's own permissions, where a denial wins, then the role.
+-- active character's own permissions, where a denial wins, then the role. A player who
+-- simulates the permissions of a role or of another player (`Bolt:get_simulation`, the
+-- Simulate command) is decided by those instead, and never allowed more than they really are.
 -- The immunity checks come in two kinds: `Bolt:check_immunity` compares two players who are on
 -- the server, and `Bolt:check_role_immunity` together with the server's `Bolt:is_root_steam_id`
 -- does the same for somebody who is not, going by the role that is stored for them.
@@ -382,43 +384,51 @@ function Bolt:get_layer_value(temp_entry, value, now)
   end
 end
 
---- Decides whether a player may perform an action and names the layer that decides it.
--- A player's own permissions come in two layers, those of the player (`'user'`) and those of
--- the active character (`'character'`), and in each of them an unexpired temporary value
--- comes before the lasting one (`'user_temporary'`, `'character_temporary'`). They are
--- consulted in this order:
---
--- 1. `'root'`: root players are always allowed.
--- 2. If either layer says `PERM_NEVER`, the action is denied, the character's denial being
---    named first. A character cannot undo what the player is denied.
--- 3. Otherwise, if either layer says `PERM_ALLOW`, the action is allowed, the character's
---    permission being named first. A character can be allowed what the role does not allow.
--- 4. `'cami'`: when Bolt defers to another admin mod (`bolt_external_admin`), that admin mod
---    decides a permission that is registered as a privilege, if it answers right away, see
---    `Bolt:ask_cami`.
--- 5. `'role'`: the player's role, together with the roles it is based on; when another admin
---    mod gives the usergroups, the role that stands for the usergroup, see
---    `Bolt:get_group_role`.
---
--- The character layer only applies while the character is loaded. Invalid players (such as
--- the server console) and an empty action are always allowed, with no layer. Immunity is not
--- a permission: `Bolt:check_immunity` only compares roles, so character permissions never
--- change whom a player may act on.
--- ```
--- local allowed, layer = Bolt:get_permission_layer(target, 'physgun')
--- -- true, 'character' when the active character was granted the physgun
--- ```
+--- The permission that is never simulated: it is always decided by what the player really may
+-- do, so that the Simulate command, and with it `/simulate stop`, keeps working while its
+-- player simulates permissions that do not include it.
+Bolt.simulate_permission = 'simulate'
+
+--- Returns what a player simulates, if anything (see `Bolt:simulate_role` and
+-- `Bolt:simulate_player` on the server). The client only knows the simulation of the local
+-- player.
 -- @param actor [Player]
+-- @return [Map role (String the ID of the simulated role, nil for a simulated player without a
+--   registered one) and, when a player is simulated, root (Boolean) and the permissions,
+--   temp_permissions, character_permissions and character_temp_permissions the player had when
+--   the simulation began; nil for a player who simulates nothing]
+function Bolt:get_simulation(actor)
+  return actor:get_nv('bolt_simulation')
+end
+
+--- Checks whether a player is root, as far as the permission checks are concerned: a root
+-- player who simulates the permissions of a role, or of a player who is not root, is not.
+-- This is what the `PlayerIsRoot` hook, and with it `Player:is_root`, answers with.
+-- @param target [Player]
+-- @return [Boolean true for root players, nil otherwise]
+function Bolt:is_root(target)
+  local root = target:get_nv('bolt_root')
+
+  if root then
+    local simulation = self:get_simulation(target)
+
+    if simulation and !simulation.root then return end
+  end
+
+  return root
+end
+
+--- Decides an action by what a player really may do, whatever they simulate, and names the
+-- layer that decides it, see `Bolt:get_permission_layer`. The root access of a player who
+-- simulates permissions is also read from the player, since `Player:is_root` answers for the
+-- simulation.
+-- @param actor [Player a valid player]
 -- @param action [String permission ID]
 -- @param object=nil [String object name the permission was allowed for, passed on to Role#can]
 -- @return [Boolean whether the action is allowed (a role permission callback's return value
---   is passed through as is), String the deciding layer, nil when no layer applies]
-function Bolt:get_permission_layer(actor, action, object)
-  if !IsValid(actor) or action == '' then
-    return true
-  end
-
-  if actor:is_root() then
+--   is passed through as is), String the deciding layer]
+function Bolt:get_real_permission_layer(actor, action, object)
+  if actor:is_root() or (self:get_simulation(actor) and actor:get_nv('bolt_root')) then
     return true, 'root'
   end
 
@@ -457,6 +467,129 @@ function Bolt:get_permission_layer(actor, action, object)
   return false, 'role'
 end
 
+--- Decides an action by what a player simulates: the root access and the own permissions
+-- that were copied from a simulated player, where a denial wins, then the simulated role.
+-- Another admin mod is not asked.
+-- @param actor [Player the player who simulates, passed to the callbacks of the role]
+-- @param simulation [Map see `Bolt:get_simulation`]
+-- @param action [String permission ID]
+-- @param object [String object name]
+-- @return [Boolean whether the simulated permissions allow the action (a role permission
+--   callback's return value is passed through as is)]
+local function simulated_permission(self, actor, simulation, action, object)
+  if simulation.root then
+    return true
+  end
+
+  local now = os_time()
+  local user_permissions, user_temp_permissions = simulation.permissions, simulation.temp_permissions
+  local char_permissions, char_temp_permissions = simulation.character_permissions,
+    simulation.character_temp_permissions
+  local char_value = self:get_layer_value(char_temp_permissions and char_temp_permissions[action],
+    char_permissions and char_permissions[action], now)
+  local user_value = self:get_layer_value(user_temp_permissions and user_temp_permissions[action],
+    user_permissions and user_permissions[action], now)
+
+  if char_value == PERM_NEVER or user_value == PERM_NEVER then
+    return false
+  elseif char_value == PERM_ALLOW or user_value == PERM_ALLOW then
+    return true
+  end
+
+  local role = self:find_group(simulation.role)
+
+  if role and isfunction(role.can) then
+    return role:can(actor, action, object)
+  end
+
+  return false
+end
+
+--- Limits what a simulation answers to what the player really has, when both allow an action:
+-- the simulated answer when the real one is true, the lower of two numbers, and otherwise the
+-- real answer. Limits are compared as plain numbers; having no limit is expressed as true.
+-- @param simulated [Any what the simulated permissions answer, neither false nor nil]
+-- @param real [Any what the player really has, neither false nor nil]
+-- @return [Any]
+local function limit_simulated(simulated, real)
+  if real == true then
+    return simulated
+  end
+
+  if isnumber(simulated) and isnumber(real) and simulated < real then
+    return simulated
+  end
+
+  return real
+end
+
+--- Decides whether a player may perform an action and names the layer that decides it.
+-- A player's own permissions come in two layers, those of the player (`'user'`) and those of
+-- the active character (`'character'`), and in each of them an unexpired temporary value
+-- comes before the lasting one (`'user_temporary'`, `'character_temporary'`). They are
+-- consulted in this order:
+--
+-- 1. `'root'`: root players are always allowed.
+-- 2. If either layer says `PERM_NEVER`, the action is denied, the character's denial being
+--    named first. A character cannot undo what the player is denied.
+-- 3. Otherwise, if either layer says `PERM_ALLOW`, the action is allowed, the character's
+--    permission being named first. A character can be allowed what the role does not allow.
+-- 4. `'cami'`: when Bolt defers to another admin mod (`bolt_external_admin`), that admin mod
+--    decides a permission that is registered as a privilege, if it answers right away, see
+--    `Bolt:ask_cami`.
+-- 5. `'role'`: the player's role, together with the roles it is based on; when another admin
+--    mod gives the usergroups, the role that stands for the usergroup, see
+--    `Bolt:get_group_role`.
+--
+-- The character layer only applies while the character is loaded. Invalid players (such as
+-- the server console) and an empty action are always allowed, with no layer. Immunity is not
+-- a permission: `Bolt:check_immunity` only compares roles, so character permissions never
+-- change whom a player may act on.
+--
+-- A player who simulates permissions (see `Bolt:get_simulation`) is decided by the
+-- `'simulation'` layer instead: the action is allowed when the simulated permissions allow it
+-- and the player may really perform it as well, so a simulation takes permissions away and
+-- never adds any. The same goes for the return values of role permission callbacks, such as
+-- limits: of two numbers the lower one is returned, the simulated value is returned as is when
+-- the player is really answered true, and otherwise the player's real value is returned.
+-- `Bolt.simulate_permission` is the exception: it is always decided by the layers above, which
+-- is what lets the player end the simulation.
+-- ```
+-- local allowed, layer = Bolt:get_permission_layer(target, 'physgun')
+-- -- true, 'character' when the active character was granted the physgun
+-- ```
+-- @param actor [Player]
+-- @param action [String permission ID]
+-- @param object=nil [String object name the permission was allowed for, passed on to Role#can]
+-- @return [Boolean whether the action is allowed (a role permission callback's return value
+--   is passed through as is, within the player's real value for the `'simulation'` layer),
+--   String the deciding layer, nil when no layer applies]
+function Bolt:get_permission_layer(actor, action, object)
+  if !IsValid(actor) or action == '' then
+    return true
+  end
+
+  local simulation = actor:get_nv('bolt_simulation')
+
+  if !simulation or action == self.simulate_permission then
+    return self:get_real_permission_layer(actor, action, object)
+  end
+
+  local allowed = simulated_permission(self, actor, simulation, action, object)
+
+  if !allowed then
+    return false, 'simulation'
+  end
+
+  local really_allowed = self:get_real_permission_layer(actor, action, object)
+
+  if !really_allowed then
+    return false, 'simulation'
+  end
+
+  return limit_simulated(allowed, really_allowed), 'simulation'
+end
+
 --- Checks whether a player may perform an action. This is what `Player:can` answers with, on
 -- both realms; see `Bolt:get_permission_layer` for how it is decided. When Bolt defers to
 -- another admin mod (`bolt_external_admin`), root access and the permissions set on the
@@ -465,7 +598,8 @@ end
 -- @param action [String permission ID; an empty string is always allowed]
 -- @param object=nil [String object name the permission was allowed for, passed on to Role#can]
 -- @return [Boolean whether the action is allowed (a role permission callback's return value is
---   passed through as is)]
+--   passed through as is, or limited to the player's real value while they simulate
+--   permissions)]
 function Bolt:can(actor, action, object)
   return (self:get_permission_layer(actor, action, object))
 end

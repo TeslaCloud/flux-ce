@@ -100,6 +100,15 @@ function Gamemastery:PlayerPermissionChanged(target, perm_id, _value)
   end
 end
 
+--- Sends the pool to a gamemaster again, or takes it from them, once the permissions they
+-- simulate have changed. They keep the character they play and stay in gamemaster mode.
+-- @param target [Player]
+-- @param _simulation [Map what the player simulates, nil for nothing]
+-- @param _old_simulation [Map what the player has simulated before, nil for nothing]
+function Gamemastery:PlayerSimulationChanged(target, _simulation, _old_simulation)
+  Gamemastery.send_pool(target)
+end
+
 --- Puts a gamemaster who has just joined into gamemaster mode and sends them the pool.
 -- @param actor [Player]
 function Gamemastery:PostRestoreCharacters(actor)

@@ -147,6 +147,19 @@ en:
       description: Teleport a player to another player.
       syntax: <target> <destination player>
       message: "{player} has teleported {target} to {destination}."
+    simulate:
+      description: "Takes on the permissions of a role or of a player for a while."
+      role:
+        description: "Gives you the permissions of a role until you stop. You never get more than you really have."
+        syntax: "<role>"
+        message: "{player} is simulating the permissions of the {group} role."
+      player:
+        description: "Gives you the permissions that a player has right now until you stop. You never get more than you really have."
+        syntax: "<target>"
+        message: "{player} is simulating the permissions of {target}."
+      stop:
+        description: "Gives you your own permissions back."
+        message: "{player} has stopped simulating permissions."
     slay:
       description: Kills a player.
       syntax: <target>
@@ -214,6 +227,11 @@ en:
     permission_not_yours: "You cannot change the {permission} permission of anybody, because you do not have it yourself."
     permission_own: "You cannot change your own permissions."
     role_too_high: "You cannot give the {group} role, because it ranks above your own."
+    simulate:
+      not_active: "You are not simulating any permissions."
+      one_player: "Name exactly one player to simulate."
+      yourself: "You cannot simulate your own permissions."
+      dreams: "In your dreams, buddy..."
     send_same: A player cannot be sent to themselves.
     slay: None of these players is alive.
     user_not_found: "Nobody with the Steam ID '{steam_id}' has ever joined this server."
@@ -237,6 +255,10 @@ en:
     plugin_enabled: "{player} has enabled the {plugin} plugin. It will be loaded after the server restarts."
     return: You have been returned to your previous position.
     setgroup: Your usergroup was set to {group}.
+    simulate:
+      role: "You now have the permissions of the {group} role. To get your own back, use /simulate stop, or type fl_simulate_stop in the console if that does not work."
+      player: "You now have the permissions of {target}. To get your own back, use /simulate stop, or type fl_simulate_stop in the console if that does not work."
+      stopped: "You have your own permissions back."
     slay: "You have been slain by {player}."
     setarmor: 'Your armor has been set to {armor}.'
     sethealth: 'Your health has been set to {health}.'
@@ -356,6 +378,7 @@ en:
         user_temporary: player, temporary
         role: role
         cami: admin mod
+        simulation: simulation
       temp_permission:
         title: Give temporary permission
         message: Specify the permission duration. If the permission is already given, this time will be added to it. Leave empty to take the temporary permission.

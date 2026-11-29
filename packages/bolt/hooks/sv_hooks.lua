@@ -287,6 +287,19 @@ local function sync_tool(target, perm_id)
   end
 end
 
+--- Brings a player in line with the permissions they have after any number of them have
+-- changed at once: sends the config to the player again if their right to edit configs has
+-- changed, makes the voice check ask again, and gives or strips the tool gun and the physgun.
+-- @param target [Player]
+local function sync_permissions(target)
+  target.bolt_voice_until = nil
+
+  Bolt:update_config_access(target)
+
+  sync_tool(target, 'toolgun')
+  sync_tool(target, 'physgun')
+end
+
 --- Gives or strips the tool gun or the physgun when the matching individual permission, or
 -- the value that the active character sets for it, changes, going by what the player may do
 -- now (character, individual and temporary permissions and role together): unsetting the
@@ -324,12 +337,17 @@ end
 -- @param _group [Role the player's new role, nil when no registered role stands for its usergroup]
 -- @param _old_group [Role the player's previous role, nil when no registered role stands for its usergroup]
 function hooks:PlayerUserGroupChanged(target, _group, _old_group)
-  target.bolt_voice_until = nil
+  sync_permissions(target)
+end
 
-  Bolt:update_config_access(target)
-
-  sync_tool(target, 'toolgun')
-  sync_tool(target, 'physgun')
+--- Does what a change of the player's role does once the permissions they simulate have
+-- changed: gives or strips the tool gun and the physgun unless the player is dead, sends the
+-- config again if the right to edit configs has changed, and makes the voice check ask again.
+-- @param target [Player]
+-- @param _simulation [Map what the player simulates, nil for nothing]
+-- @param _old_simulation [Map what the player has simulated before, nil for nothing]
+function hooks:PlayerSimulationChanged(target, _simulation, _old_simulation)
+  sync_permissions(target)
 end
 
 --- Supplies the icon of the player's role for their chat messages.

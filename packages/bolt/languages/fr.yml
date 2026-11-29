@@ -147,6 +147,19 @@ fr:
       description: "Téléporte un joueur auprès d'un autre joueur."
       syntax: "<cible> <joueur de destination>"
       message: "{player} a téléporté {target} auprès de {destination}."
+    simulate:
+      description: "Prend pour un temps les permissions d'un rôle ou d'un joueur."
+      role:
+        description: "Vous donne les permissions d'un rôle jusqu'à ce que vous arrêtiez. Vous n'obtenez jamais plus que ce que vous avez réellement."
+        syntax: "<rôle>"
+        message: "{player} simule les permissions du rôle {group}."
+      player:
+        description: "Vous donne les permissions qu'un joueur a en ce moment jusqu'à ce que vous arrêtiez. Vous n'obtenez jamais plus que ce que vous avez réellement."
+        syntax: "<cible>"
+        message: "{player} simule les permissions de {target}."
+      stop:
+        description: "Vous rend vos propres permissions."
+        message: "{player} a cessé de simuler des permissions."
     slay:
       description: "Tue un joueur."
       syntax: "<cible>"
@@ -214,6 +227,11 @@ fr:
     permission_not_yours: "Vous ne pouvez modifier la permission {permission} de personne, car vous ne l'avez pas vous-même."
     permission_own: "Vous ne pouvez pas modifier vos propres permissions."
     role_too_high: "Vous ne pouvez pas donner le rôle {group}, car il est au-dessus du vôtre."
+    simulate:
+      not_active: "Vous ne simulez aucune permission."
+      one_player: "Indiquez exactement un joueur à simuler."
+      yourself: "Vous ne pouvez pas simuler vos propres permissions."
+      dreams: "Dans tes rêves, mon pote..."
     send_same: "Un joueur ne peut pas être envoyé auprès de lui-même."
     slay: "Aucun de ces joueurs n'est en vie."
     user_not_found: "Personne avec le Steam ID « {steam_id} » ne s'est jamais connecté à ce serveur."
@@ -237,6 +255,10 @@ fr:
     plugin_enabled: "{player} a activé le plugin {plugin}. Il sera chargé après le redémarrage du serveur."
     return: "Vous avez été ramené à votre position précédente."
     setgroup: "Votre groupe d'utilisateurs est désormais {group}."
+    simulate:
+      role: "Vous avez maintenant les permissions du rôle {group}. Pour retrouver les vôtres, utilisez /simulate stop, ou tapez fl_simulate_stop dans la console si cela ne fonctionne pas."
+      player: "Vous avez maintenant les permissions de {target}. Pour retrouver les vôtres, utilisez /simulate stop, ou tapez fl_simulate_stop dans la console si cela ne fonctionne pas."
+      stopped: "Vous avez retrouvé vos propres permissions."
     slay: "Vous avez été tué par {player}."
     setarmor: "Votre armure a été réglée sur {armor}."
     sethealth: "Votre santé a été réglée sur {health}."
@@ -356,6 +378,7 @@ fr:
         user_temporary: "joueur, temporaire"
         role: "rôle"
         cami: "mod d'administration"
+        simulation: "simulation"
       temp_permission:
         title: "Accorder une permission temporaire"
         message: "Indiquez la durée de la permission. Si la permission est déjà accordée, cette durée s'y ajoute. Laissez vide pour retirer la permission temporaire."

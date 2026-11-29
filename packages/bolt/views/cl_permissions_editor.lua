@@ -2,8 +2,8 @@
 -- and temporary permissions of the selected player, or those of the character the player has
 -- loaded. A switch above the list picks which of the two is edited. Every row also names
 -- what the player may do right now and which layer decides it: root access, the character
--- (temporary or lasting), the player (temporary or lasting) or the role, see
--- `Bolt:get_permission_layer`.
+-- (temporary or lasting), the player (temporary or lasting), the role, another admin mod or
+-- the permissions that the local player simulates, see `Bolt:get_permission_layer`.
 
 --- Returns the horizontal layout that the rows of the editor and the bulk buttons of the
 -- categories share: the title comes first, then the three value buttons, then the column
@@ -351,7 +351,8 @@ local watched_vars = {
   permissions = true,
   temp_permissions = true,
   character_permissions = true,
-  character_temp_permissions = true
+  character_temp_permissions = true,
+  bolt_simulation = true
 }
 
 --- The networked variables that hold the values of each layer, by layer.
@@ -456,8 +457,8 @@ end
 -- When the player loads, switches or drops a character, the character's permissions are
 -- loaded again while they are edited, or the editor goes back to the player's own
 -- permissions when the player has no character any more. When the values of the edited layer
--- change, they are loaded into the rows, and every change to the player's role or
--- permissions refreshes the deciding layer of the rows.
+-- change, they are loaded into the rows, and every change to the player's role, permissions
+-- or simulation refreshes the deciding layer of the rows.
 -- @param entity [Entity the entity whose variable has changed]
 -- @param key [String name of the variable]
 function PANEL:on_net_var_changed(entity, key)

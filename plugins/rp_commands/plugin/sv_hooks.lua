@@ -145,3 +145,12 @@ function RPCommands:PlayerUserGroupChanged(target, _group, _old_group)
 
   self:send_static_texts(target)
 end
+
+--- Sends all static texts to a player again once the permissions they simulate have changed,
+-- so that the client's copy holds the authors exactly when the player may see them.
+-- @param target [Player]
+-- @param _simulation [Map what the player simulates, nil for nothing]
+-- @param _old_simulation [Map what the player has simulated before, nil for nothing]
+function RPCommands:PlayerSimulationChanged(target, _simulation, _old_simulation)
+  self:send_static_texts(target)
+end

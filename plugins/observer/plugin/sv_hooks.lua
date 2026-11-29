@@ -99,6 +99,15 @@ function Observer:PlayerUserGroupChanged(target, _group, _old_group)
   target:update_hidden_players()
 end
 
+--- Applies which hidden players the player may see after the permissions they simulate have
+-- changed.
+-- @param target [Player]
+-- @param _simulation [Map what the player simulates, nil for nothing]
+-- @param _old_simulation [Map what the player has simulated before, nil for nothing]
+function Observer:PlayerSimulationChanged(target, _simulation, _old_simulation)
+  target:update_hidden_players()
+end
+
 --- Takes a player who respawns in observer mode out of it where they spawn, since the spawn
 -- has made them walk, visible, solid and mortal, and makes a vanished player invisible again
 -- after a respawn, which has made them visible.

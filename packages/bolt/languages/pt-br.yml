@@ -147,6 +147,19 @@ pt-br:
       description: Teleporta um jogador até outro jogador.
       syntax: <alvo> <jogador de destino>
       message: "{player} teleportou {target} até {destination}."
+    simulate:
+      description: "Assume por um tempo as permissões de um cargo ou de um jogador."
+      role:
+        description: "Dá a você as permissões de um cargo até você parar. Você nunca recebe mais do que realmente tem."
+        syntax: "<cargo>"
+        message: "{player} está simulando as permissões do cargo {group}."
+      player:
+        description: "Dá a você as permissões que um jogador tem agora até você parar. Você nunca recebe mais do que realmente tem."
+        syntax: "<alvo>"
+        message: "{player} está simulando as permissões de {target}."
+      stop:
+        description: "Devolve as suas próprias permissões."
+        message: "{player} parou de simular permissões."
     slay:
       description: Mata um jogador.
       syntax: <alvo>
@@ -214,6 +227,11 @@ pt-br:
     permission_not_yours: "Você não pode alterar a permissão {permission} de ninguém, porque você não a tem."
     permission_own: "Você não pode alterar suas próprias permissões."
     role_too_high: "Você não pode dar o cargo {group}, porque ele está acima do seu."
+    simulate:
+      not_active: "Você não está simulando nenhuma permissão."
+      one_player: "Indique exatamente um jogador para simular."
+      yourself: "Você não pode simular as suas próprias permissões."
+      dreams: "Vai sonhando, amigo..."
     send_same: Um jogador não pode ser enviado até si mesmo.
     slay: Nenhum desses jogadores está vivo.
     user_not_found: "Ninguém com o Steam ID '{steam_id}' jamais entrou neste servidor."
@@ -237,6 +255,10 @@ pt-br:
     plugin_enabled: "{player} ativou o plugin {plugin}. Ele será carregado depois que o servidor reiniciar."
     return: Você voltou à sua posição anterior.
     setgroup: "Seu grupo de usuário foi definido como {group}."
+    simulate:
+      role: "Agora você tem as permissões do cargo {group}. Para recuperar as suas, use /simulate stop, ou digite fl_simulate_stop no console se isso não funcionar."
+      player: "Agora você tem as permissões de {target}. Para recuperar as suas, use /simulate stop, ou digite fl_simulate_stop no console se isso não funcionar."
+      stopped: "Você voltou a ter as suas próprias permissões."
     slay: "{player} matou você."
     setarmor: "Sua armadura foi definida como {armor}."
     sethealth: "Sua vida foi definida como {health}."
@@ -356,6 +378,7 @@ pt-br:
         user_temporary: jogador, temporário
         role: cargo
         cami: mod de administração
+        simulation: simulação
       temp_permission:
         title: Dar permissão temporária
         message: Informe a duração da permissão. Se a permissão já estiver concedida, esse tempo será somado a ela. Deixe em branco para retirar a permissão temporária.

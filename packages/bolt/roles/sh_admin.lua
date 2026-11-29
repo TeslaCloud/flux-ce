@@ -23,6 +23,7 @@ function ROLE:define_permissions()
   can 'role'
   can 'permission'
   can 'charpermission'
+  can 'simulate'
 
   can 'changelevel'
   can 'restart'
