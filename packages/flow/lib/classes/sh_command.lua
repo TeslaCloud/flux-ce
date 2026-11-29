@@ -361,6 +361,18 @@ end
 -- ```
 function Command:on_run() end
 
+--- Called on the server when a player runs the command without having its permission, before
+-- they are told that they have no access to it. Override it to answer such a player in
+-- another way; nothing has been checked by then, so the arguments are the words as they were
+-- typed, not parsed and not turned into targets, and there may be fewer of them than the
+-- command needs. Not called for the server console. When the callback raises an error,
+-- the error is reported in the console and the player is given the usual message.
+-- @param _actor [Player the player who was denied the command]
+-- @param _args [List<String> the arguments as they were typed, without the subcommand word]
+-- @return [Boolean true if the player has been answered; anything else gives them the usual
+--   message]
+function Command:on_denied(_actor, _args) end
+
 --- Sends a notification to a group of players.
 -- @param permission [String/List<Player>/Player permission the recipients must have, a list
 --   of recipients or a single recipient; everyone is notified if nil]

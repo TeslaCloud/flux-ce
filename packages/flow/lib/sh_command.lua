@@ -15,7 +15,8 @@
 --
 -- On the server `Flux.Command:interpret` does the work: it splits the text into arguments,
 -- finds the command by its ID or alias and the subcommand by its word, checks the permission
--- of the player, the amount of arguments and the words from lists, parses the arguments of the
+-- of the player (a player without it is told so, unless the `on_denied` callback of the command
+-- answers them), the amount of arguments and the words from lists, parses the arguments of the
 -- types that have a parser (`Flux.Command:add_parser`), turns the player argument into a list
 -- of targets (player names or the selectors described under
 -- `Flux.Command:str_to_player`), checks their immunity, logs the command and calls its
@@ -1171,6 +1172,32 @@ if SERVER then
     return targets
   end
 
+  --- Reports an error in a callback of a command in the console.
+  -- @param cmd_table [Command]
+  -- @param error_message [Any]
+  local function report_failure(cmd_table, error_message)
+    ErrorNoHalt(tostring(cmd_table)..' command has failed to run!\n')
+    error_with_traceback(error_message)
+  end
+
+  --- Lets a command answer a player who was denied it, see `Command:on_denied`. The callback
+  -- runs in protected mode.
+  -- @param actor [Player a valid player]
+  -- @param cmd_table [Command the command or subcommand]
+  -- @param args [List<String> the arguments as they were typed]
+  -- @return [Boolean whether the player has been answered, false if the callback has failed]
+  local function answer_denied(actor, cmd_table, args)
+    local success, answered = pcall(cmd_table.on_denied, cmd_table, actor, args)
+
+    if !success then
+      report_failure(cmd_table, answered)
+
+      return false
+    end
+
+    return answered == true
+  end
+
   --- Parses a command string and runs the command on behalf of the specified player.
   -- Finds the command by its ID or alias and then its subcommand by the next word, both
   -- matched exactly in any case. Checks that the text is at most 8192 bytes long, that the
@@ -1240,16 +1267,18 @@ if SERVER then
       end
     end
 
-    if !cmd_table:is_allowed(actor) then
-      access_error(actor)
-
-      return
-    end
-
     local args = {}
 
     for i = index, #tokens do
       args[#args + 1] = tokens[i].value
+    end
+
+    if !cmd_table:is_allowed(actor) then
+      if !actor_valid or !answer_denied(actor, cmd_table, args) then
+        access_error(actor)
+      end
+
+      return
     end
 
     local raw_args = tokens[index] and text:sub(tokens[index].start):gsub('%s+$', '') or ''
@@ -1366,8 +1395,7 @@ if SERVER then
       cmd_table.actor = old_actor
 
       if !success then
-        ErrorNoHalt(tostring(cmd_table)..' command has failed to run!\n')
-        error_with_traceback(error_message)
+        report_failure(cmd_table, error_message)
 
         if IsValid(actor) then
           actor:notify('error.command.failed')
