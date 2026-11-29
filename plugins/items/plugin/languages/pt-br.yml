@@ -107,6 +107,11 @@ pt-br:
     item:
       destroy_title: Destruir item
       destroy_message: "Tem certeza de que quer destruir {item}? Isso não pode ser desfeito."
+      tooltip:
+        hint: "Segure Shift para ver os detalhes"
+        data: "Dados guardados"
+        no_data: "Este item não guarda nada."
+        equipped: "Equipado"
     icon_editor:
       title: Editor de ícones
       best: Melhor vista
@@ -160,3 +165,6 @@ pt-br:
     give_items:
       name: "Dar itens"
       description: "Dá acesso para dar itens aos jogadores pelo menu de spawn."
+    inspect_items:
+      name: "Inspecionar itens"
+      description: "Mostra todos os dados guardados de um item, seu ID e o id de sua instância no cartão do item."

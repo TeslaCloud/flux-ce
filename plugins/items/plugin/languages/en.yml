@@ -107,6 +107,11 @@ en:
     item:
       destroy_title: Destroy Item
       destroy_message: "Are you sure that you want to destroy {item}? This cannot be undone."
+      tooltip:
+        hint: "Hold Shift for details"
+        data: "Stored data"
+        no_data: "Nothing is stored on this item."
+        equipped: "Equipped"
     icon_editor:
       title: Icon Editor
       best: Best View
@@ -160,3 +165,6 @@ en:
     give_items:
       name: "Give items"
       description: "Grants access to give items to players from the spawn menu."
+    inspect_items:
+      name: "Inspect items"
+      description: "Shows the whole stored data of an item, its ID and its instance id on the card of the item."

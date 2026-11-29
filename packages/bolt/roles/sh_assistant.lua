@@ -1,9 +1,9 @@
 --- The Assistant role (`assistant`): the first staff role, based on `user`, with an immunity
 -- of 100. This file defines the role's default permissions on top of those of `user`: the
 -- physics and tool guns, spawning props and entities, the context menu, observer mode and
--- the admin ESP, the level design tools that place texts, containers, doors, static entities
--- and vendors, and the commands that moderate players and characters. `IsAdmin` is true for
--- assistants through the `moderate` permission.
+-- the admin ESP, inspecting items, the level design tools that place texts, containers,
+-- doors, static entities and vendors, and the commands that moderate players and
+-- characters. `IsAdmin` is true for assistants through the `moderate` permission.
 
 ROLE.name = 'Assistant'
 ROLE.description = 'role.assistant'
@@ -24,6 +24,7 @@ function ROLE:define_permissions()
   can 'noclip'
   can 'admin_esp'
   can 'view_damage_logs'
+  can 'inspect_items'
   can 'bypass_chat_cooldown'
   can 'manage_ranks'
 

@@ -107,6 +107,11 @@ es:
     item:
       destroy_title: Destruir objeto
       destroy_message: "¿Seguro que quieres destruir {item}? Esto no se puede deshacer."
+      tooltip:
+        hint: "Mantén Shift para ver los detalles"
+        data: "Datos guardados"
+        no_data: "Este objeto no guarda nada."
+        equipped: "Equipado"
     icon_editor:
       title: Editor de iconos
       best: Mejor vista
@@ -160,3 +165,6 @@ es:
     give_items:
       name: "Dar objetos"
       description: "Da acceso para dar objetos a los jugadores desde el menú de generación."
+    inspect_items:
+      name: "Inspeccionar objetos"
+      description: "Muestra todos los datos guardados de un objeto, su ID y el id de su instancia en la tarjeta del objeto."

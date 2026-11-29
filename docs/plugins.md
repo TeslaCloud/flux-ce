@@ -324,6 +324,27 @@ end
 
 The hotbar can be changed in the inventory tab of the tab menu, in the context menu and, for the keys, in the container view. An item of the main inventory or the pockets is put on a slot by dragging it there, or by pressing the number of the slot while the cursor is over the item; an entry is moved to another slot the same way. Dragging an entry back onto the inventory, or right-clicking it, takes it off; dragging it onto the world, or onto the bare background of the inventory tab or of the tab menu, drops its item, and dragging it onto any other panel, a button of the tab menu included, leaves it where it is. An item dragged out of an inventory is told apart the same way on those backgrounds and on the background of the container view (`Inventories.receive_item_on_background`): dropped onto their thin air it is dropped into the world, and dropped onto any other panel on them, the title bar and border of the window of an opened bag included, it stays in its inventory. Pressing Q (`Hotbar.drop_key`) while the cursor is over an item or an entry drops one of it into the world; a pinned entry stays on the bar. An equipped item that cannot be unequipped cannot be dropped either, and stays with a player who dies.
 
+While the cursor rests on an item in an inventory, on the hotbar or in the items tab of the spawn menu, a card describes it: its name with the amount of a stack, its category, whether it is equipped and its description. Holding Shift adds its details. Every player sees the fields of its custom data that the item names in `ITEM.visible_data`, a map of data keys to a name phrase, to `true` for the value under its key, or to a table of `name`, `text` (a phrase shown with the field, `{value}` standing for the value), `format` and `order`:
+
+```lua
+ITEM.visible_data = {
+  unit_number = { name = 'item.card_cp.unit_number.name', text = 'item.card_cp.unit_number.text' }
+}
+```
+
+```yaml
+en:
+  item:
+    card_cp:
+      unit_number:
+        name: Unit
+        text: "Issued to unit {value} of the Civil Protection."
+```
+
+A key can also be listed without a definition (`ITEM.visible_data = { 'serial' }`), which is the same as `true`. An item whose base has no `visible_data` assigns its own map, as above. When the base has one, the item gets a copy of it, and setting a key of the copy changes the fields of this item alone: `ITEM.visible_data.serial = true` adds a field, another name phrase or table changes it and `ITEM.visible_data.serial = false` takes it away, however the base names it, while assigning `ITEM.visible_data` replaces all fields of the base. The line breaks of a value become spaces, the value is cut after 240 characters and the card wraps it to its width, over several lines where it has to, and a card that would be higher than the screen is cut off at the bottom.
+
+Players with the `inspect_items` permission, which the assistant role and the roles above it have, also see every value of the data (`ITEM:get_data`) under its key, the ID of the item and the id of the instance. The data of an item still reaches every client that knows the item, so the card hides the rest from view without keeping it secret. Another panel shows the card with `Item.set_tooltip(panel, item_obj, amount)`; the card itself is the `fl_item_tooltip` panel in [`plugins/items/plugin/views/cl_item_tooltip.lua`](../plugins/items/plugin/views/cl_item_tooltip.lua).
+
 While the scrolling weapon selector of the Weapon Selector plugin, opened with the walk key held and a number key or the mouse wheel, is open, the number keys, the mouse wheel and primary attack drive it: the hotbar selects nothing and runs no action, and while the hands hold an item of the hotbar it still keeps primary attack from the hands weapon, so that nothing punches. While a player carries or drags an object with the Pickup Objects plugin, primary attack throws it rather than using the item in the hands (`PlayerCanUseHotbarItem`).
 
 The library behind the hotbar is described at the top of [`plugins/items/plugin/lib/sh_hotbar.lua`](../plugins/items/plugin/lib/sh_hotbar.lua), its keys and drops at the top of [`plugins/items/plugin/lib/cl_hotbar_input.lua`](../plugins/items/plugin/lib/cl_hotbar_input.lua).

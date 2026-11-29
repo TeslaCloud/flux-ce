@@ -438,7 +438,7 @@ local function create_item_icon(item_obj, parent)
     DisableClipping(false)
   end
 
-  icon:SetToolTip(t(item_obj:get_real_name())..'\n'..t(item_obj:get_description()))
+  Item.set_tooltip(icon, item_obj)
   icon.DoRightClick = function(_pnl)
     local derma_menu = DermaMenu()
     local give_self = derma_menu:AddSubMenu(t'ui.spawnmenu.give.self', false)

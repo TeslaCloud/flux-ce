@@ -105,10 +105,13 @@ Flux.Command:add_completer('item', complete_item)
 require_relative 'cl_hooks'
 require_relative 'sv_hooks'
 
---- Registers the 'spawn_items' and 'give_items' permissions of the items tab of the spawn menu.
+--- Registers the 'spawn_items' and 'give_items' permissions of the items tab of the spawn menu,
+-- and the 'inspect_items' permission, which shows the whole data and the ids of an item on its
+-- card (see `Item.can_inspect`).
 function Items:RegisterPermissions()
   Bolt:register_permission('spawn_items', nil, nil, 'permission.categories.spawn')
   Bolt:register_permission('give_items', nil, nil, 'permission.categories.character_management')
+  Bolt:register_permission('inspect_items', nil, nil, 'permission.categories.character_management')
 end
 
 --- Registers the 'items/bases' and 'items' plugin folders

@@ -107,6 +107,11 @@ fr:
     item:
       destroy_title: "Détruire l'objet"
       destroy_message: "Voulez-vous vraiment détruire {item} ? Cette action est irréversible."
+      tooltip:
+        hint: "Maintenez Maj pour voir les détails"
+        data: "Données stockées"
+        no_data: "Cet objet ne stocke rien."
+        equipped: "Équipé"
     icon_editor:
       title: "Éditeur d'icônes"
       best: "Meilleure vue"
@@ -160,3 +165,6 @@ fr:
     give_items:
       name: "Donner des objets"
       description: "Permet de donner des objets aux joueurs depuis le menu d'apparition."
+    inspect_items:
+      name: "Inspecter les objets"
+      description: "Affiche toutes les données stockées d'un objet, son ID et l'id de son instance sur la carte de l'objet."

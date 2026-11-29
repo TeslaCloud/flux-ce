@@ -110,6 +110,7 @@ function PANEL:update()
 
   self.amount_text = state?.amount_text
   self.is_empty_pin = kind == 'pin' and state.amount == 0
+  self.tooltip_amount = item_obj and state.amount or nil
 
   if item_obj == self.item_data and kind == self.kind then return end
 
@@ -121,9 +122,11 @@ function PANEL:update()
   self:rebuild()
 end
 
---- Recreates the icon or the model of the item of the slot along with its tooltip, and removes
--- them when the slot shows no item. A slot with an entry can be dragged. The tooltip of a
--- hovered slot is shown again, so that it does not keep naming an item that has left it.
+--- Recreates the icon or the model of the item of the slot along with its tooltip, the card of
+-- the item with the amount of a pinned one (see `Item.set_tooltip`), and removes them when the
+-- slot shows no item, which leaves the name of the hands, the physgun or the tool gun as the
+-- tooltip. A slot with an entry can be dragged. The tooltip of a hovered slot is shown again,
+-- so that it does not keep naming an item that has left it.
 function PANEL:rebuild()
   self:undraggable()
   self:remove_icon()
@@ -133,8 +136,11 @@ function PANEL:rebuild()
   if item_obj then
     self:Droppable('fl_hotbar')
     self:create_icon()
-    self:SetTooltip(t(item_obj:get_name())..'\n'..t(item_obj:get_description()))
+
+    Item.set_tooltip(self, item_obj, Hotbar.get_slot_state(self.slot)?.amount)
   else
+    Item.set_tooltip(self, nil)
+
     self:SetTooltip(self.fixed_name and t(self.fixed_name) or false)
   end
 

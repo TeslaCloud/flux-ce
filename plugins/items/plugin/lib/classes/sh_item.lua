@@ -15,8 +15,38 @@
 -- `drop_icon` and `destroy_icon` (options of its menu); `destroyable` (true or false to
 -- let or forbid players to destroy the item whatever the `items_destroy` config says);
 -- `entity_health` (how much damage the item takes while it lies in the world, instead
--- of the `items_entity_health` config; 0 makes it indestructible); and `data` (default
--- custom data, read and written with `ItemBase:get_data` and `ItemBase:set_data`).
+-- of the `items_entity_health` config; 0 makes it indestructible); `data` (default
+-- custom data, read and written with `ItemBase:get_data` and `ItemBase:set_data`); and
+-- `visible_data` (the fields of the custom data that every player may read on the card of
+-- the item, see below).
+--
+-- The card that describes an item under the cursor (`fl_item_tooltip`) shows its custom
+-- data, while shift is held, only to players with the `inspect_items` permission. An item
+-- opens fields of it to everyone with `visible_data`, a map of data keys to what the card
+-- shows for each: true for the value under its key, a language phrase for the value under
+-- that name, or a table with any of `name` (phrase of the name), `text` (phrase of a line
+-- shown with the field, in which `{value}` stands for the value; a field with a text and no
+-- name shows the text alone), `format` (function(item_obj, value) that returns what is
+-- shown as the value, a phrase or any other value, or nil to leave the field out) and
+-- `order` (number, lower comes first; fields of the same order are sorted by key). A key
+-- can also be listed without a definition, which is the same as true; a definition of the
+-- key comes before that, and false hides the field. A field whose value is not set is not
+-- shown.
+-- ```
+-- ITEM.visible_data = {
+--   unit_number = { name = 'item.card.unit_number.name', text = 'item.card.unit_number.text' },
+--   uses = 'item.data.uses',
+--   'serial'
+-- }
+-- ```
+-- An item whose base has no `visible_data` assigns its own map, as above. When the base has
+-- one, `ItemBase:base_off` gives the item a copy of it: setting a key of the copy adds a field,
+-- changes it or, with false, takes it away, for this item alone, and assigning `visible_data`
+-- replaces all fields of the base. For an item whose base has the field `serial`:
+-- ```
+-- ITEM.visible_data.quality = 'item.data.quality'
+-- ITEM.visible_data.serial = false
+-- ```
 --
 -- Callbacks an item can define. Those of the first group are called on the server:
 --

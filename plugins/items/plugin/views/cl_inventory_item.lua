@@ -4,7 +4,8 @@
 -- can draw on its slot with its `paint_slot` and `paint_over_slot` callbacks and adjust
 -- the model view with `adjust_model_panel`. While the cursor is over a slot of the storage of
 -- the local player, the number keys put its item on the hotbar and the drop key drops one of
--- it (see `lib/cl_hotbar_input.lua`). The slots of the hotbar (`fl_hotbar_slot`) build upon it.
+-- it (see `lib/cl_hotbar_input.lua`). A slot with an item shows the card of the item as its
+-- tooltip (see `fl_item_tooltip`). The slots of the hotbar (`fl_hotbar_slot`) build upon it.
 
 local IsValid = IsValid
 local isnumber = isnumber
@@ -351,18 +352,22 @@ function PANEL:reset()
   self:undraggable()
 end
 
---- Recreates the icon or the model of the item along with its tooltip.
--- Makes the slot draggable only if it has an item.
+--- Recreates the icon or the model of the item and makes the slot show the card of the item
+-- as its tooltip, with the amount of its stack (see `Item.set_tooltip`). Makes the slot
+-- draggable only if it has an item; a slot without one shows no card.
 function PANEL:rebuild()
   if !self.item_data then
     self:undraggable()
+
+    Item.set_tooltip(self, nil)
 
     return
   end
 
   self:Droppable('fl_item')
   self:create_icon()
-  self:SetToolTip(t(self.item_data:get_name())..'\n'..t(self.item_data:get_description()))
+
+  Item.set_tooltip(self, self.item_data, self.item_count)
 end
 
 --- Creates the icon or the model of the item of the slot, in place of the one it had: the
