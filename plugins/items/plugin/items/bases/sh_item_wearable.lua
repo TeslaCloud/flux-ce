@@ -7,9 +7,9 @@
 -- values they are set to. `valid_models`, a list of model paths, or `valid_model_group`,
 -- a pattern that the path of the player's model has to contain, restrict who can wear the
 -- item. The model and the bodygroups the player had before are kept in the data of the
--- item and given back when it is unequipped. `equip_model_classes` maps 'male', 'female' and
--- 'universal' to the animation classes of the models that `model_group` dresses wearers in
--- (see `ItemWearable:assign_model_classes`).
+-- item for as long as it is worn, and given back when it is unequipped.
+-- `equip_model_classes` maps 'male', 'female' and 'universal' to the animation classes of
+-- the models that `model_group` dresses wearers in (see `ItemWearable:assign_model_classes`).
 
 if !ItemEquipable then
   require_relative 'sh_item_equipable'
@@ -48,15 +48,40 @@ local function model_in_group(model_path, model_group)
   end
 end
 
---- Builds the model for the player to wear by replacing the last folder
--- in the path of their current model with the item's model_group.
+--- Returns a value that the item has stored in its data when its wearer put it on.
+-- @param item_obj [Item]
+-- @param id [String data key]
+-- @return [Any nil if the item is not equipped]
+local function get_stored(item_obj, id)
+  if item_obj:is_equipped() then
+    return item_obj:get_data(id)
+  end
+end
+
+--- Builds the model for the player to wear by replacing the last folder in the path of their
+-- current model with the item's model_group. For a player who already wears the model that
+-- the one stored by the item leads to (through model_group, or else equip_model or the model
+-- of the item), the stored one is used in place of the current one.
 -- @param owner [Player]
 -- @return [String path to the model, Number amount of replacements made;
 --   nil if the item has no model_group or the model is not inside of a suitable folder]
 function ItemWearable:get_model_by_group(owner)
-  if self.model_group then
-    return model_in_group(owner:GetModel(), self.model_group)
+  local model_group = self.model_group
+
+  if !model_group then return end
+
+  local model = owner:GetModel()
+  local native_model = get_stored(self, 'native_model')
+
+  if isstring(native_model) then
+    local worn_model = model_in_group(native_model, model_group) or self.equip_model or self.model
+
+    if worn_model and worn_model:lower() == model:lower() then
+      model = native_model
+    end
   end
+
+  return model_in_group(model, model_group)
 end
 
 --- Returns the model that the player gets when they equip the item.
@@ -155,13 +180,23 @@ function ItemWearable:assign_model_classes()
 end
 
 --- Called when the item gets equipped. Applies the model and the bodygroups of the item
--- to the player, storing the ones they had before in the item's data.
+-- to the player, storing the ones they had before in the item's data. It also runs on a
+-- player who wears the item already, as `on_loadout` applies it again whenever its wearer
+-- spawns and once the items of a character have been loaded, which can follow right after
+-- the item has been put on: what the item has set itself is not taken for what the player
+-- had before, so the model and the bodygroups that were stored then are kept. Values
+-- that the item still holds from an earlier wearer when it is put on are replaced.
 -- @param owner [Player]
 function ItemWearable:post_equipped(owner)
   local model = self:get_equip_model(owner)
 
   if model then
-    self:set_data('native_model', owner:GetModel())
+    local current_model = owner:GetModel()
+
+    if !isstring(get_stored(self, 'native_model')) or current_model:lower() != model:lower() then
+      self:set_data('native_model', current_model)
+    end
+
     owner:SetModel(model)
   end
 
@@ -169,19 +204,27 @@ function ItemWearable:post_equipped(owner)
 
   if bodygroups then
     local bodygroup_data = owner:GetBodyGroups()
+    local stored = get_stored(self, 'native_bodygroups')
     local native_bodygroups = {}
+
+    stored = istable(stored) and stored or {}
+
+    local function apply(id, value)
+      local current = owner:GetBodygroup(id)
+
+      native_bodygroups[id] = (current == value and stored[id] != nil) and stored[id] or current
+      owner:SetBodygroup(id, value)
+    end
 
     for bodygroup, value in pairs(bodygroups) do
       if isstring(bodygroup) then
         for _, group_info in pairs(bodygroup_data) do
           if bodygroup == group_info.name then
-            native_bodygroups[group_info.id] = owner:GetBodygroup(group_info.id)
-            owner:SetBodygroup(group_info.id, value)
+            apply(group_info.id, value)
           end
         end
       else
-        native_bodygroups[bodygroup] = owner:GetBodygroup(bodygroup)
-        owner:SetBodygroup(bodygroup, value)
+        apply(bodygroup, value)
       end
     end
 
@@ -190,7 +233,7 @@ function ItemWearable:post_equipped(owner)
 end
 
 --- Called when the item gets unequipped. Gives the player their model and bodygroups back,
--- those that the item has stored when it was equipped.
+-- those that the item has stored when it was equipped, and clears the stored values.
 -- @param owner [Player]
 function ItemWearable:post_unequipped(owner)
   local native_model = self:get_data('native_model')
@@ -206,4 +249,7 @@ function ItemWearable:post_unequipped(owner)
       owner:set_bodygroups(native_bodygroups)
     end
   end
+
+  self:set_data('native_model', nil)
+  self:set_data('native_bodygroups', nil)
 end

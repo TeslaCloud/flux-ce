@@ -266,20 +266,21 @@ end
 
 --- Called on the server by the 'PreTransferItem' hook when the item is about to change its
 -- inventory. Equips or unequips an item of an equipment inventory if it enters or leaves that
--- inventory. Items of the hotbar are left to the hotbar, see `Hotbar.release_item`.
+-- inventory; one that goes from the equipment inventory of a player to that of another player
+-- is unequipped first. Items of the hotbar are left to the hotbar, see `Hotbar.release_item`.
 -- @param new_inventory [Inventory where the item goes, or nil if it is dropped]
 -- @param old_inventory [Inventory where the item was, or nil if it is picked up]
 function ItemEquipable:on_transfer(new_inventory, old_inventory)
   if self:is_hotbar_item() then return end
 
-  if new_inventory and new_inventory.type == self.equip_inv then
-    local owner = new_inventory.owner
-    self:equip(owner, true)
-  end
-
   if old_inventory and old_inventory.type == self.equip_inv then
     local owner = old_inventory.owner
     self:equip(owner, false)
+  end
+
+  if new_inventory and new_inventory.type == self.equip_inv then
+    local owner = new_inventory.owner
+    self:equip(owner, true)
   end
 end
 
