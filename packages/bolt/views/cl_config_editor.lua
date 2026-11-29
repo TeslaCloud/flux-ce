@@ -297,9 +297,9 @@ function PANEL:create_control()
     end
   elseif data_type == 'number' then
     local slider = vgui.Create('DNumSlider', self)
-    slider:SetMin(data.min_value or 0)
-    slider:SetMax(data.max_value or 100)
-    slider:SetDecimals(data.decimals or 0)
+    slider:SetMin(tonumber(data.min_value) or 0)
+    slider:SetMax(tonumber(data.max_value) or 100)
+    slider:SetDecimals(tonumber(data.decimals) or 0)
     slider.Label:SetVisible(false)
     slider.TextArea:SetPaintBackground(true)
     slider.TextArea:SetFont(small_font)
