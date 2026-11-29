@@ -415,7 +415,8 @@ end
 -- @param item_obj [Item]
 -- @param w [Number width of the item]
 -- @param h [Number height of the item]
--- @return [Number x, Number y, Boolean is a rotation needed]
+-- @return [Number x, Number y, Boolean is a rotation needed, always a boolean when a position
+--   is found, since the callers compare it with the rotation they were asked for]
 function Inventory:find_position(item_obj, w, h)
   local x, y, need_rotation
 
@@ -429,6 +430,7 @@ function Inventory:find_position(item_obj, w, h)
 
   if !x or !y then
     x, y = self:find_empty_slot(w, h)
+    need_rotation = false
 
     if !x or !y then
       x, y = self:find_empty_slot(h, w)

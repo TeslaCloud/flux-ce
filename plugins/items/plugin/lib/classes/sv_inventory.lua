@@ -339,6 +339,8 @@ function Inventory:move_item(instance_id, x, y, was_rotated)
   local w, h = self:get_item_size(item_obj)
   local old_w, old_h = w, h
 
+  was_rotated = was_rotated == true
+
   if was_rotated then
     w, h = h, w
   end
@@ -439,6 +441,8 @@ function Inventory:transfer_item(instance_id, inventory, x, y, was_rotated)
   local old_x, old_y = item_obj.x, item_obj.y
   local w, h = inventory:get_item_size(item_obj)
   local old_w, old_h = self:get_item_size(item_obj)
+
+  was_rotated = was_rotated == true
 
   if was_rotated then
     w, h = h, w
