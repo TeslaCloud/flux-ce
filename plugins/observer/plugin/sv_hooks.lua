@@ -158,10 +158,10 @@ do
     end
   end
 
-  --- Queues every new entity to be checked on the next tick, once it has been attached to
-  -- whatever it belongs to.
+  --- Queues an entity to be checked on the next tick, once it has been attached to whatever
+  -- it belongs to.
   -- @param entity [Entity]
-  function Observer:OnEntityCreated(entity)
+  local function queue(entity)
     created[#created + 1] = entity
 
     if #created == 1 then
@@ -169,12 +169,22 @@ do
     end
   end
 
+  --- Notes the tick that every new entity is created in, which tells a weapon that a hidden
+  -- player is given from one that lies in the world (see `Observer:PlayerCanPickupWeapon`),
+  -- and queues the entity to be checked on the next tick.
+  -- @param entity [Entity]
+  function Observer:OnEntityCreated(entity)
+    entity.observer_created_tick = engine.TickCount()
+
+    queue(entity)
+  end
+
   --- Queues a weapon that a player picks up to be checked on the next tick, as it is not a
   -- new entity.
   -- @param weapon [Weapon]
   -- @param _actor [Player]
   function Observer:WeaponEquip(weapon, _actor)
-    self:OnEntityCreated(weapon)
+    queue(weapon)
   end
 end
 
@@ -191,12 +201,16 @@ function Observer:PlayerDroppedWeapon(_actor, weapon)
 end
 
 --- Keeps hidden players from picking up weapons that lie in the world. Weapons that they are
--- given are let through: those are created in the same tick.
+-- given are let through: those are created in the same tick, which
+-- `Observer:OnEntityCreated` has noted, as when a gamemaster loads a character and gets its
+-- loadout while still hidden. The tick is noted because the engine keeps the time of creation
+-- of an entity (`Entity:GetCreationTime`) with less precision than `CurTime`, so comparing the
+-- two does not tell whether a weapon was created in the current tick.
 -- @param actor [Player]
 -- @param weapon [Weapon]
 -- @return [Boolean false for a hidden player and a weapon that lies in the world]
 function Observer:PlayerCanPickupWeapon(actor, weapon)
-  if actor:is_hidden() and weapon:GetCreationTime() < CurTime() then
+  if actor:is_hidden() and weapon.observer_created_tick != engine.TickCount() then
     return false
   end
 end
