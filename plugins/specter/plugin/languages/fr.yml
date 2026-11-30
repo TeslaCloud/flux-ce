@@ -1,0 +1,105 @@
+fr:
+  config:
+    specter:
+      title: "Specter"
+      desc: "Effets d'écran, styles visuels et effets de caméra"
+      enabled:
+        name: "Activer les effets d'écran"
+        desc: "Dessine le style visuel du serveur et les effets d'écran, et applique les battements de cœur et le balancement de la tête. Désactivé, l'image et la vue restent inchangées pour tous les joueurs."
+      look:
+        name: "Style visuel"
+        desc: "Le style visuel de l'image pour tous les joueurs, par son identifiant, comme none, muted, warm, cold ou handheld. Les schémas et les plugins peuvent ajouter leurs propres styles."
+      look_fade:
+        name: "Durée de transition du style"
+        desc: "Combien de secondes l'image met à passer à un nouveau style visuel."
+      low_health:
+        name: "Autoriser l'effet de santé faible"
+        desc: "Autorise les couleurs à s'atténuer à mesure qu'un joueur perd de la santé, et l'écran à passer au gris à sa mort. L'image devient aussi floue pour les joueurs qui ont activé le flou de mouvement."
+      heartbeat:
+        name: "Autoriser les battements de cœur"
+        desc: "Autorise les joueurs à entendre des battements de cœur qui s'accélèrent à mesure que leur santé baisse."
+      underwater:
+        name: "Autoriser l'effet sous l'eau"
+        desc: "Autorise l'image à changer quand la vue d'un joueur est sous l'eau."
+      headbob:
+        name: "Autoriser le balancement de la tête"
+        desc: "Autorise la vue à osciller quand un joueur marche ou court et à trembler quand il atterrit après une chute."
+      grain:
+        name: "Autoriser le grain de film"
+        desc: "Autorise le grain fin et mouvant d'un capteur de caméra que demande le style visuel du serveur."
+      chromatic_aberration:
+        name: "Autoriser l'aberration chromatique"
+        desc: "Autorise les franges rouges et bleues vers les bords de l'image que demande le style visuel du serveur."
+      sharpen:
+        name: "Autoriser la netteté accrue"
+        desc: "Autorise l'accentuation de la netteté de l'image que demande le style visuel du serveur."
+      bloom:
+        name: "Autoriser le halo lumineux"
+        desc: "Autorise les lampes, les fenêtres et les autres lumières vives à rayonner comme le demande le style visuel du serveur."
+      vignette:
+        name: "Autoriser le vignetage"
+        desc: "Autorise les coins de l'image à s'assombrir comme le demande le style visuel du serveur."
+      motion_blur:
+        name: "Autoriser le flou de mouvement"
+        desc: "Autorise l'image à se brouiller avec les images précédentes, comme le demandent l'effet de santé faible et d'autres effets, pour les joueurs qui l'activent."
+  settings:
+    categories:
+      specter: "Effets d'écran"
+    specter:
+      enabled:
+        name: "Effets d'écran"
+        desc: "Autorise les effets ci-dessous. Désactivé, aucun d'eux n'est appliqué."
+      low_health:
+        name: "Effet de santé faible"
+        desc: "Atténue les couleurs à mesure que votre santé baisse, et rend l'image floue si le flou de mouvement est activé."
+        strength:
+          name: "Intensité de l'effet de santé faible"
+          desc: "Intensité de l'effet de santé faible, en pour cent."
+      heartbeat:
+        name: "Battements de cœur"
+        desc: "Joue des battements de cœur qui s'accélèrent à mesure que votre santé baisse."
+        strength:
+          name: "Volume des battements de cœur"
+          desc: "Volume des battements de cœur, en pour cent."
+      underwater:
+        name: "Effet sous l'eau"
+        desc: "Change l'image quand vous êtes sous l'eau."
+        strength:
+          name: "Intensité de l'effet sous l'eau"
+          desc: "Intensité de l'effet sous l'eau, en pour cent."
+      headbob:
+        name: "Balancement de la tête"
+        desc: "Fait osciller la vue quand vous marchez ou courez et la fait trembler quand vous atterrissez après une chute."
+        strength:
+          name: "Intensité du balancement de la tête"
+          desc: "Intensité de l'oscillation et du tremblement à l'atterrissage, en pour cent."
+      grain:
+        name: "Grain de film"
+        desc: "Affiche dans l'image le grain fin et mouvant d'une caméra."
+        strength:
+          name: "Intensité du grain de film"
+          desc: "Intensité du grain de film, en pour cent."
+      chromatic_aberration:
+        name: "Aberration chromatique"
+        desc: "Affiche des franges rouges et bleues vers les bords de l'image."
+        strength:
+          name: "Intensité de l'aberration chromatique"
+          desc: "Largeur des franges de couleur, en pour cent."
+      sharpen:
+        name: "Netteté accrue"
+        desc: "Accentue la netteté de l'image."
+        strength:
+          name: "Intensité de la netteté"
+          desc: "Force de l'accentuation de la netteté, en pour cent."
+      bloom:
+        name: "Halo lumineux"
+        desc: "Fait rayonner les lampes, les fenêtres et les autres lumières vives."
+        strength:
+          name: "Intensité du halo lumineux"
+          desc: "Intensité du rayonnement des lumières vives, en pour cent."
+      motion_blur:
+        name: "Flou de mouvement"
+        desc: "Brouille l'image avec les images précédentes, comme le demandent l'effet de santé faible et d'autres effets. Désactivé par défaut."
+        strength:
+          name: "Intensité du flou de mouvement"
+          desc: "Intensité du flou de mouvement, en pour cent."

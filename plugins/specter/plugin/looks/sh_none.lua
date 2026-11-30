@@ -1,0 +1,1 @@
+--- The neutral look: the picture as the engine draws it, every parameter at its neutral value.

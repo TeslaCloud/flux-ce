@@ -1,0 +1,105 @@
+es:
+  config:
+    specter:
+      title: Specter
+      desc: Efectos de pantalla, estilos visuales y efectos de cámara
+      enabled:
+        name: Activar efectos de pantalla
+        desc: Dibuja el estilo visual del servidor y los efectos de pantalla, y aplica los latidos y el balanceo de cabeza. Si está desactivado, la imagen y la vista no se modifican para ningún jugador.
+      look:
+        name: Estilo visual
+        desc: El estilo visual de la imagen para todos los jugadores, por su ID, como none, muted, warm, cold o handheld. Los esquemas y los plugins pueden añadir estilos propios.
+      look_fade:
+        name: Tiempo de transición del estilo
+        desc: Cuántos segundos tarda la imagen en pasar a un nuevo estilo visual.
+      low_health:
+        name: Permitir efecto de salud baja
+        desc: Permite que los colores se apaguen a medida que un jugador pierde salud, y que la pantalla se vuelva gris al morir. La imagen también se desenfoca para los jugadores que tienen activado el desenfoque de movimiento.
+      heartbeat:
+        name: Permitir latidos
+        desc: Permite que los jugadores oigan un latido que se acelera a medida que baja su salud.
+      underwater:
+        name: Permitir efecto bajo el agua
+        desc: Permite que la imagen cambie mientras la vista de un jugador está bajo el agua.
+      headbob:
+        name: Permitir balanceo de cabeza
+        desc: Permite que la vista se balancee mientras un jugador camina o corre y que tiemble al aterrizar tras una caída.
+      grain:
+        name: Permitir grano de película
+        desc: Permite el grano fino y en movimiento de un sensor de cámara que pide el estilo visual del servidor.
+      chromatic_aberration:
+        name: Permitir aberración cromática
+        desc: Permite los bordes rojos y azules hacia los lados de la imagen que pide el estilo visual del servidor.
+      sharpen:
+        name: Permitir nitidez
+        desc: Permite el aumento de nitidez de la imagen que pide el estilo visual del servidor.
+      bloom:
+        name: Permitir resplandor
+        desc: Permite que las lámparas, las ventanas y otras luces intensas resplandezcan como pide el estilo visual del servidor.
+      vignette:
+        name: Permitir viñeta
+        desc: Permite que las esquinas de la imagen se oscurezcan como pide el estilo visual del servidor.
+      motion_blur:
+        name: Permitir desenfoque de movimiento
+        desc: Permite que la imagen se difumine con los fotogramas anteriores, como piden el efecto de salud baja y otros efectos, a los jugadores que lo activen.
+  settings:
+    categories:
+      specter: Efectos de pantalla
+    specter:
+      enabled:
+        name: Efectos de pantalla
+        desc: Permite los efectos de abajo. Si está desactivado, no se aplica ninguno.
+      low_health:
+        name: Efecto de salud baja
+        desc: Apaga los colores a medida que baja tu salud, y desenfoca la imagen si el desenfoque de movimiento está activado.
+        strength:
+          name: Intensidad del efecto de salud baja
+          desc: Lo intenso que es el efecto de salud baja, en porcentaje.
+      heartbeat:
+        name: Latidos
+        desc: Reproduce un latido que se acelera a medida que baja tu salud.
+        strength:
+          name: Volumen de los latidos
+          desc: Lo fuerte que suena el latido, en porcentaje.
+      underwater:
+        name: Efecto bajo el agua
+        desc: Cambia la imagen mientras estás bajo el agua.
+        strength:
+          name: Intensidad del efecto bajo el agua
+          desc: Lo intenso que es el efecto bajo el agua, en porcentaje.
+      headbob:
+        name: Balanceo de cabeza
+        desc: Balancea la vista mientras caminas o corres y la sacude al aterrizar tras una caída.
+        strength:
+          name: Intensidad del balanceo de cabeza
+          desc: Lo intensos que son el balanceo y la sacudida al aterrizar, en porcentaje.
+      grain:
+        name: Grano de película
+        desc: Muestra en la imagen el grano fino y en movimiento de una cámara.
+        strength:
+          name: Intensidad del grano de película
+          desc: Lo intenso que es el grano de película, en porcentaje.
+      chromatic_aberration:
+        name: Aberración cromática
+        desc: Muestra bordes rojos y azules hacia los lados de la imagen.
+        strength:
+          name: Intensidad de la aberración cromática
+          desc: Lo anchos que son los bordes de color, en porcentaje.
+      sharpen:
+        name: Nitidez
+        desc: Aumenta la nitidez de la imagen.
+        strength:
+          name: Intensidad de la nitidez
+          desc: Lo mucho que aumenta la nitidez de la imagen, en porcentaje.
+      bloom:
+        name: Resplandor
+        desc: Hace que las lámparas, las ventanas y otras luces intensas resplandezcan.
+        strength:
+          name: Intensidad del resplandor
+          desc: Lo intenso que es el resplandor de las luces, en porcentaje.
+      motion_blur:
+        name: Desenfoque de movimiento
+        desc: Difumina la imagen con los fotogramas anteriores, como piden el efecto de salud baja y otros efectos. Desactivado por defecto.
+        strength:
+          name: Intensidad del desenfoque de movimiento
+          desc: Lo intenso que es el desenfoque de movimiento, en porcentaje.

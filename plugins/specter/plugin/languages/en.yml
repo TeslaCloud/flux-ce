@@ -1,0 +1,105 @@
+en:
+  config:
+    specter:
+      title: Specter
+      desc: Screen effects, looks and view effects
+      enabled:
+        name: Enable Screen Effects
+        desc: Draw the look of the server and the screen effects, and apply the heartbeat and the headbob. When off, the picture and the view are left alone for every player.
+      look:
+        name: Look
+        desc: The look of the picture for every player, by its ID, such as none, muted, warm, cold or handheld. Schemas and plugins can add looks of their own.
+      look_fade:
+        name: Look Fade Time
+        desc: How many seconds the picture takes to change to a new look.
+      low_health:
+        name: Allow Low Health Effect
+        desc: Allow the colors to drain as a player loses health, and the screen to turn gray when they die. The picture also blurs for players who have the motion blur on.
+      heartbeat:
+        name: Allow Heartbeat
+        desc: Allow players to hear a heartbeat that speeds up as their health drops.
+      underwater:
+        name: Allow Underwater Effect
+        desc: Allow the picture to change while the view of a player is under water.
+      headbob:
+        name: Allow Headbob
+        desc: Allow the view to sway while a player walks or runs and to shake when they land after a fall.
+      grain:
+        name: Allow Film Grain
+        desc: Allow the fine, moving grain of a camera sensor that the look of the server asks for.
+      chromatic_aberration:
+        name: Allow Chromatic Aberration
+        desc: Allow the red and blue fringes toward the edges of the picture that the look of the server asks for.
+      sharpen:
+        name: Allow Sharpening
+        desc: Allow the sharpening of the picture that the look of the server asks for.
+      bloom:
+        name: Allow Bloom
+        desc: Allow lamps, windows and other bright light to glow as the look of the server asks for.
+      vignette:
+        name: Allow Vignette
+        desc: Allow the corners of the picture to darken as the look of the server asks for.
+      motion_blur:
+        name: Allow Motion Blur
+        desc: Allow the picture to smear with the frames before it, as the low health effect and other effects ask for, for players who turn it on.
+  settings:
+    categories:
+      specter: Screen Effects
+    specter:
+      enabled:
+        name: Screen effects
+        desc: Allow the effects below. When off, none of them is applied.
+      low_health:
+        name: Low health effect
+        desc: Drain the colors as your health drops, and blur the picture if the motion blur is on.
+        strength:
+          name: Low health effect strength
+          desc: How strong the low health effect is, in percent.
+      heartbeat:
+        name: Heartbeat
+        desc: Play a heartbeat that speeds up as your health drops.
+        strength:
+          name: Heartbeat volume
+          desc: How loud the heartbeat is, in percent.
+      underwater:
+        name: Underwater effect
+        desc: Change the picture while you are under water.
+        strength:
+          name: Underwater effect strength
+          desc: How strong the underwater effect is, in percent.
+      headbob:
+        name: Headbob
+        desc: Sway the view while you walk or run and shake it when you land after a fall.
+        strength:
+          name: Headbob strength
+          desc: How strong the sway and the landing shake are, in percent.
+      grain:
+        name: Film grain
+        desc: Show the fine, moving grain of a camera in the picture.
+        strength:
+          name: Film grain strength
+          desc: How strong the film grain is, in percent.
+      chromatic_aberration:
+        name: Chromatic aberration
+        desc: Show red and blue fringes toward the edges of the picture.
+        strength:
+          name: Chromatic aberration strength
+          desc: How wide the color fringes are, in percent.
+      sharpen:
+        name: Sharpening
+        desc: Sharpen the picture.
+        strength:
+          name: Sharpening strength
+          desc: How strongly the picture is sharpened, in percent.
+      bloom:
+        name: Bloom
+        desc: Let lamps, windows and other bright light glow.
+        strength:
+          name: Bloom strength
+          desc: How strong the glow of bright light is, in percent.
+      motion_blur:
+        name: Motion blur
+        desc: Let the picture smear with the frames before it, as the low health effect and other effects ask for. Off by default.
+        strength:
+          name: Motion blur strength
+          desc: How strong the motion blur is, in percent.

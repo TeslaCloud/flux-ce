@@ -1,0 +1,438 @@
+--- Specter is the one place in Flux that changes the picture of the world after it is rendered,
+-- and the effects that tie the local player's screen and view to the state of their character.
+-- The client does the work; the server only tells clients what to apply.
+--
+-- **Parameters.** Everything Specter draws is driven by named parameters, numbers or colors with
+-- a neutral value at which they leave the picture alone, declared by the effects that use them.
+-- Their final values are in `Specter.values`, one field per parameter id, read by the passes and
+-- by anyone; a color parameter is one `Color` object that is changed in place.
+--
+-- **Layers.** Nothing writes a parameter directly. Every source of a look is a named layer with
+-- values for some parameters, a weight, a priority and a fade (`Specter:set_layer`,
+-- `Specter:remove_layer`): the look of the server, a weather system, an area, a drug, low health
+-- and a gas mask are all layers at once, each fading in and out without knowing of the others.
+-- Each parameter declares how the layers combine ('add', 'multiply', 'max', 'min' or 'mix'). The
+-- final values are computed only when a layer, a parameter or a gate changes and while a fade
+-- runs; with nothing changing a frame computes nothing.
+--
+-- **Effects and looks are files.** Specter adds two folders to the plugins loaded after it and to
+-- the schema: `effects/` and `looks/`, next to `lib/` in the `plugin/` folder of a plugin and in the
+-- `schema/` folder of a schema. A file dropped into one is all it takes: it is registered under its
+-- file name without the realm prefix and the extension, the way items and factions are. A file
+-- that calls `Pipeline.abort()` registers nothing.
+--
+-- * A plugin that ships effect or look files lists `specter` in the `depends` of its `plugin.yml`,
+--   so that it loads after Specter. The folders of a plugin that loads before Specter, or while
+--   Specter is not loaded, are never included: its files do not run and nothing of them is
+--   registered, without an error.
+-- * Effect files are named `cl_<id>.lua` and look files `sh_<id>.lua`. The prefix decides the
+--   realm as everywhere: an `sh_` effect file runs on the server too, where `EFFECT` is nil, and
+--   reports an error there; an `sv_` effect file never reaches clients. A `cl_` look file is not
+--   registered on the server, which then refuses to send it and reports it when the
+--   'specter_look' config names it; an `sv_` look file never reaches clients.
+-- * The `effects` folder of Specter is not the engine's folder of scripted effects
+--   (`entities/effects`, see the `entities` folder of a plugin), whose files also run with a global
+--   `EFFECT` while they are included; the two never meet.
+--
+-- **An effect file** (`effects/cl_<id>.lua`, client only) runs with the global `EFFECT`, an empty
+-- table, and declares everything about one effect. Every field and method is optional, and every
+-- method is called with the effect as `self`:
+--
+-- * The gate, with which the server and the player turn the effect off. `EFFECT.config`: the key of
+--   a Boolean config of the plugin with which the server allows the effect (none: always
+--   allowed). `EFFECT.setting` and `EFFECT.strength`: the ids of the player's switch and strength
+--   slider, which Specter registers in its settings category ('<id>_effect' and
+--   '<id>_effect_strength' by convention, with the phrases 'settings.specter.<id>.name' and
+--   '.desc', and 'settings.specter.<id>.strength.name' and '.desc', in the plugin's languages;
+--   none: the player has no say, and the strength is 1). The switch is on until the player turns
+--   it off; with `EFFECT.opt_in = true` it is off until they turn it on. `EFFECT.max_strength`:
+--   the top of the slider in percent, 100 by default. `EFFECT.settings_order`: where the two
+--   settings sit in the menu, lower first, 1000 by default, then by id. The gate is open while
+--   Specter is on, the config allows the effect, the player has turned neither it nor every effect
+--   off and no handler of ShouldApplyScreenEffect vetoes it.
+-- * The parameters. `EFFECT.parameters` maps the ids of the parameters of the effect to their
+--   definitions: `default` (Number, or Color for a color parameter), `min` and `max`, `combine`
+--   (how the layers combine, see `Specter:register_parameter`), `passive` (the parameter does not
+--   make the passes active), `scaled` (the player's strength scales it) and `free` (no gate
+--   silences it, for a parameter other plugins drive on their own). They read neutral while the
+--   gate is closed, except the free ones. `EFFECT.reads` lists the ids of parameters of other
+--   effects that the passes use; they make the passes active too. `EFFECT.defaults` is a Map of
+--   the numbers the code of the effect reads from `Specter.defaults`, where a schema may change
+--   them; `Specter.defaults` exists on the client only.
+-- * When the passes draw: while the gate is open and a parameter the effect declares or reads,
+--   other than a passive one, differs from neutral; with `EFFECT.always = true`, while the gate
+--   is open whatever the parameters are (an antialiasing pass behind a player switch); and,
+--   whatever the gate (a closed config, the player's switch or a veto), while a free parameter of
+--   the effect that is not passive differs from neutral, the other parameters of the effect then
+--   reading neutral; a passive parameter never makes the passes draw, free or not. Nothing draws
+--   while 'specter_enabled' is off.
+-- * The place in the frame. `EFFECT.order` (1000 by default): the passes of all effects are drawn
+--   by rising order, and the updates run in the same order; effects of equal order go by id,
+--   alphabetically. The orders of passes:
+--   * below 200, for plugins and schemas: passes on the picture of the world, before every pass
+--     of Specter, so that the underwater picture, the bloom and the grade treat what they draw as
+--     part of the world (fog, haze, wetness);
+--   * 200 to 499, Specter's own: the underwater picture (200), the bloom (250), the grade (300)
+--     and the motion blur (400);
+--   * 500 to 599, for plugins and schemas: passes on the graded picture, before the lenses (an
+--     antialiasing);
+--   * 600 and up, for plugins and schemas: lenses and overlays on the glass, drawn last (the
+--     default order is among them).
+--   `EFFECT.first_person` draws the passes only while the local player sees through their own
+--   eyes (`Specter:is_first_person`).
+-- * The passes. One pass is written on the effect itself: `EFFECT.shader`, the id of a Shadow
+--   shader or a method `EFFECT:shader(values)` that returns it; `EFFECT:constants(material,
+--   values)`, which sends its constants before it is drawn; and, when needed,
+--   `EFFECT.material_parameters`, `EFFECT.samplers` (what samplers 1 to 3 read), `EFFECT.target`
+--   and `EFFECT:draw(values, material, target)`, which draws in place of the plain full-screen
+--   draw, or alone for a pass without a shader. Several passes are a list of tables with the same
+--   fields in `EFFECT.passes`, whose functions take the effect as their first argument, with the
+--   render targets they draw into in `EFFECT.targets` (names to sizes relative to the screen).
+--   `lib/cl_pipeline.lua` describes every field of a pass. Two things matter to an effect of
+--   several passes: Shadow makes one material per shader id, so passes that draw with the same
+--   shader, of one effect or of two, share a material, with the `material_parameters` of the
+--   first one drawn, and their samplers and constants are sent again for each; and every sampler
+--   is read through the sRGB conversion unless the `material_parameters` of the pass set
+--   `$linearread_texture1` to `$linearread_texture3` to 1 for samplers 1 to 3, which reads what
+--   they store as it is: the setting for a lookup texture that holds data rather than colors.
+-- * `EFFECT:prepare(values)`: called when the final values are computed while the passes are
+--   active (on a frame only while something changes or fades), for the work that follows the
+--   values and not the frame, such as turning them into the numbers of the constants; it may read
+--   the screen size.
+-- * `EFFECT:fallback(values)`: draws in place of the passes while a shader of theirs is not
+--   available (below DirectX 9, or before the shaders are mounted).
+-- * `EFFECT:update()`: called on the lazy tick, eight times a second while the local player exists,
+--   never on a frame, whether the gate is open or not; an effect that follows a state of the game
+--   (health, water, a mask on the face) sets or removes its layer here. The helpers it uses:
+--   `Specter:is_effect_enabled(id)`, whether the gate of an effect is open;
+--   `Specter:get_effect_strength(id)`, the player's strength of an effect, 1 by default;
+--   `Specter:effects_active()`, whether the local player is in the game with a character, out of
+--   the intro and the main menu; `Specter:is_first_person()`, whether they also see through their
+--   own eyes, alive and not observing; and `Specter:get_health_fraction()`, their health from 0
+--   to 1.
+--
+-- Every method and pass function of an effect runs inside `pcall`: one that raises an error is
+-- reported once with the id of the effect, the render targets Specter pushed are popped, the blend
+-- override, the scissor rectangle and the stencil test are turned off, and the effect is neither
+-- drawn nor updated again until it is registered again (a refresh of its file does that); the
+-- other effects are not affected. Specter writes its own fields onto the effect table, which an
+-- effect does not use for anything else: `id`, `owned`, `free_parameters`, `steps`, `active`,
+-- `failed`, `render_targets` and `targets_made`, and `reads`, `order` and `settings_order` where
+-- the file sets none.
+--
+-- **A look file** (`looks/sh_<id>.lua`, shared) runs with the global `LOOK`, an empty table, whose
+-- fields it sets to the layer values of the look (`LOOK.saturation = 0.7`,
+-- `LOOK.add_color = Color(0, 1, 4)`), and nothing else. Values of the active look for parameters
+-- that are not registered take effect once they are; a layer set with `Specter:set_layer` drops
+-- them for good. The server registers the same looks as the clients, so that it refuses to send a
+-- look that no file registers. The active look is the base layer 'look', below every other layer
+-- (`Specter:set_look`). The 'specter_look' config picks the look of every player, and clients fade
+-- to it over 'specter_look_fade' seconds whenever it changes; a value that names no registered look
+-- is reported on the server console, and clients apply it if and when such a look is registered on
+-- their side.
+--
+-- `Specter:register_effect`, `Specter:register_parameter` and `Specter:register_look` take what
+-- the files declare, for code that has to register at runtime.
+--
+-- **The frame.** In `RenderScreenspaceEffects` Specter advances the fades, computes the values if
+-- something changed and draws the passes of the active effects by rising order, refreshing the
+-- screen copy before a shader pass only when something was drawn over the screen since the last
+-- refresh. With no pass active and nothing fading it returns after one check. Handlers of that
+-- hook run in the order the plugins were loaded: what the handlers of plugins loaded before
+-- Specter draw is part of the picture its passes change, while what later plugins and the schema
+-- draw there is not.
+--
+-- **Equipped items.** An equipable item whose definition has `specter_layer`, a Map of parameter
+-- values or the id of a look (what `Specter:set_layer` takes), gives the player who has it
+-- equipped that layer for as long as it is equipped, from the server (`lib/sv_item_layers.lua`).
+-- A gas mask item of a schema whose own lens effect declares the 'gas_mask' parameter:
+-- ```
+-- ITEM.specter_layer = { gas_mask = 1 }
+-- ```
+--
+-- **Built-in effects**, the files of `effects/` in the order of their passes, each with its
+-- parameters: id, combine mode, neutral value, range, and what a value looks like. "Perceptual"
+-- levels are those of the picture as the eye sees it, close to the 8-bit picture (0 black, 1
+-- white).
+--
+-- * 'underwater', pass 200 ('specter/underwater'): the underwater picture, before the bloom and the
+--   grade so that both apply to it. Allowed by 'specter_underwater', switched and scaled up to 200
+--   percent by 'underwater_effect' and 'underwater_effect_strength'. Its `update` gives the
+--   'underwater' layer while the view is under water.
+--   * 'underwater' ('max', 0, 0 to 1, scaled): how far the view is submerged: murky, green-blue,
+--     desaturated, with faint caustics.
+--   * 'underwater_tint' ('mix', Color(40, 90, 85), passive): the color of the water.
+--   * 'refraction' ('max', 0, 0 to 1, free): a slow wobble of the picture, 0.05 of the screen height
+--     per unit; the underwater layer sets 0.1.
+--   * 'blur' ('max', 0, 0 to 10, free): a soft blur, two pixels of a 1080p picture per unit; the
+--     underwater layer sets 2.5.
+--   'refraction' and 'blur' draw the pass whatever the gate: a drug or a concussion of another
+--   plugin wobbles and blurs the picture while the player has the underwater effect off, without
+--   the tint of the water.
+-- * 'bloom', passes at 250 ('specter/bright' into its 'glow' target, a quarter of the screen, then
+--   the blur of that target): the bright parts of the picture, blurred, which the grade adds.
+--   Allowed by 'specter_bloom', switched and scaled by 'bloom_effect' and 'bloom_effect_strength'.
+--   * 'bloom' ('max', 0, 0 to 2, scaled): how much bright light glows; 0.5 is clear on lamps.
+--   * 'bloom_threshold' ('mix', 0.85, 0 to 1, passive): the brightness of the brightest channel
+--     above which light glows; lower makes more of the picture glow.
+--   * 'bloom_knee' ('mix', 0.1, 0 to 0.5, passive): how softly the glow starts around the
+--     threshold.
+--   * 'bloom_radius' ('mix', 16, 1 to 64, passive): how far the glow reaches, in pixels of a 1080p
+--     picture; larger costs more blur passes.
+-- * 'grade', pass 300 ('specter/grade' and its lean variant), no gate: color, tone and the camera
+--   effects in one pass, reading the parameters of 'grain', 'chromatic_aberration', 'sharpen',
+--   'bloom' and 'vignette'; without the shaders it falls back to `DrawColorModify`.
+--   * 'exposure' ('add', 0, -4 to 4): stops of light; +1 doubles it, -1 halves it.
+--   * 'multiply_color' ('add', black): each channel's light times 1 plus the channel over 255; a
+--     light color warms or cools everything in proportion.
+--   * 'shadow_tint' ('multiply', white): a color the shadows are filtered through, at constant
+--     luminance; Color(215, 230, 255) gives cool shadows.
+--   * 'highlight_tint' ('multiply', white): the same for the highlights; Color(255, 240, 215) gives
+--     warm highlights.
+--   * 'shoulder' ('max', 0, 0 to 1): the highlight roll-off; 1 keeps light up to twice white from
+--     clipping, bright areas compress softly (white itself comes out at about 224/255).
+--   * 'shoulder_start' ('mix', 0.6, 0.3 to 0.95, passive): the brightness where the roll-off
+--     begins; higher keeps more of the picture untouched and rolls off harder.
+--   * 'black_point' ('add', 0, -0.25 to 0.25): above 0 the darkest perceptual levels turn black
+--     (0.03 crushes a little); below 0 black lifts to -b / (1 - b) and the levels above it move up
+--     in proportion, white staying white.
+--   * 'contrast' ('multiply', 1, 0 to 4): perceptual levels spread from mid gray; above 1 harder.
+--   * 'midtones' ('add', 0, -1 to 1): above 0 the middle tones brighten, below 0 they darken; black
+--     and white stay.
+--   * 'saturation' ('multiply', 1, 0 to 4): 0 is gray, above 1 more colorful.
+--   * 'brightness' ('add', 0, -1 to 1): added to every perceptual level.
+--   * 'add_color' ('add', black): the color over 255 added to every perceptual level;
+--     Color(0, 1, 4) is a faint blue cast that lifts the blacks a little.
+-- * 'grain', no pass: film grain, drawn by the grade. Allowed by 'specter_grain', switched and
+--   scaled by 'grain_effect' and 'grain_effect_strength'.
+--   * 'grain' ('max', 0, 0 to 1, scaled): one pixel of a 1080p picture, moving 24 times a second,
+--     strongest in the shadows; 0.35 is a visible sensor noise, 1 heavy.
+-- * 'chromatic_aberration', no pass: color fringes, drawn by the grade. Allowed by
+--   'specter_chromatic_aberration', switched and scaled by 'chromatic_aberration_effect' and
+--   'chromatic_aberration_effect_strength'.
+--   * 'chromatic_aberration' ('max', 0, 0 to 20, scaled): how far red and blue split at the corners,
+--     in pixels of a 1080p picture; none at the center; 2 to 3 is a cheap lens.
+-- * 'sharpen', no pass: sharpening, drawn by the grade. Allowed by 'specter_sharpen', switched and
+--   scaled by 'sharpen_effect' and 'sharpen_effect_strength'.
+--   * 'sharpen' ('max', 0, 0 to 2, scaled): sharpening of fine detail, from the neighbors one pixel
+--     of a 1080p picture away, clamped to 0.03 of the perceptual range so that strong edges get no
+--     halos; 0.4 is the crispness of a digital camera.
+-- * 'vignette', no pass: darker corners, drawn by the grade. Allowed by 'specter_vignette'; part of
+--   the server's look, with no player switch.
+--   * 'vignette' ('max', 0, 0 to 1): how dark the corners get; 1 is black corners, 0.2 subtle.
+--   * 'vignette_radius' ('mix', 0.5, 0 to 0.95, passive): where the darkening starts, as a fraction
+--     of the way from the center to a corner; round at every aspect ratio.
+-- * 'motion_blur', pass 400, drawn with `DrawMotionBlur`. Allowed by 'specter_motion_blur',
+--   switched and scaled by 'motion_blur_effect' and 'motion_blur_effect_strength'; the player opts
+--   in, the switch being off until they turn it on, and no layer draws motion blur meanwhile.
+--   * 'motion_blur' ('max', 0, 0 to 1, scaled): the picture smears with the frames before it.
+-- * 'low_health', no pass: the colors drain and the picture blurs as health drops, gray when dead.
+--   Allowed by 'specter_low_health', switched and scaled by 'low_health_effect' and
+--   'low_health_effect_strength'. Its `update` gives the 'low_health' layer ('saturation' and
+--   'motion_blur', which blurs the picture only for a player who has the motion blur on).
+-- * 'heartbeat', no pass: a heartbeat that speeds up as health drops. Allowed by
+--   'specter_heartbeat', switched and made louder by 'heartbeat_effect' and
+--   'heartbeat_effect_strength'. Its `update` starts and stops it (`lib/cl_heartbeat.lua`).
+-- * 'headbob', no pass: the view sways while walking and shakes on a landing. Allowed by
+--   'specter_headbob', switched and scaled up to 300 percent by 'headbob_effect' and
+--   'headbob_effect_strength'. Its `update` looks up the sway (`lib/cl_view_effects.lua`).
+--
+-- **Built-in looks**, the files of `looks/`: 'none' (nothing), 'muted', 'warm', 'cold', and
+-- 'handheld', the realistic picture of a handheld camera without any lens geometry: less
+-- saturated, slightly crushed blacks, hot highlights rolled off by the shoulder, a cool green
+-- cast, mild sharpening, sensor grain, color fringes at the edges, light bloom and a soft
+-- vignette. It is the base a schema's looks start from. On sunny maps a look keeps a high
+-- 'bloom_threshold' (0.9) and a modest 'bloom' so that sunlit walls do not glow, and leans on the
+-- 'shoulder' to keep the sky from burning out; on overcast or night maps the lamps are the
+-- brightest things in the picture, so a lower threshold (0.75) and a stronger 'bloom' make them
+-- stand out.
+--
+-- Configs, in the 'specter' category: 'specter_enabled', 'specter_look', 'specter_look_fade' and
+-- the switches 'specter_grain', 'specter_chromatic_aberration', 'specter_sharpen',
+-- 'specter_bloom', 'specter_vignette', 'specter_motion_blur', 'specter_low_health',
+-- 'specter_heartbeat', 'specter_underwater' and 'specter_headbob'. Client settings, in
+-- 'settings.categories.specter': 'specter_effects' (the master switch, first), then
+-- '<effect>_effect' and '<effect>_effect_strength' for 'grain', 'chromatic_aberration', 'sharpen',
+-- 'bloom', 'motion_blur', 'low_health', 'heartbeat', 'underwater' and 'headbob', in that order,
+-- every switch on by default but that of the motion blur; the grade and the vignette are the
+-- server's look and have none. The numbers of the built-in effects are in
+-- `Specter.defaults`, which a schema may change.
+--
+-- An effect with a gate, a parameter and a shader pass, as a schema writes it; its tint goes to the
+-- shader in linear light through `Shadow.linear_color`, as the shader reads the screen. The shader is
+-- `shaders/frost_ps20b.hlsl` next to the `schema/` folder, built into `schema/lib/cl_shaders.lua`
+-- by Shadow's build script under the schema's namespace (see "Shipping shaders from a plugin or a
+-- schema" in the README of the Shadow package); the 'weather_frost' config is defined in the
+-- schema's `config/config.yml`, and the phrases of the settings are 'settings.specter.frost.name'
+-- and '.desc', and 'settings.specter.frost.strength.name' and '.desc'.
+-- ```
+-- -- schema/effects/cl_frost.lua
+-- EFFECT.config = 'weather_frost'
+-- EFFECT.setting = 'frost_effect'
+-- EFFECT.strength = 'frost_effect_strength'
+-- EFFECT.parameters = {
+--   frost = { default = 0, min = 0, max = 1, combine = 'max', scaled = true },
+--   frost_tint = { default = Color(200, 230, 255), combine = 'mix', passive = true }
+-- }
+-- EFFECT.order = 600
+-- EFFECT.first_person = true
+-- EFFECT.shader = 'my_schema/frost'
+--
+-- local tint_memo = {}
+--
+-- function EFFECT:constants(material, values)
+--   local r, g, b = Shadow.linear_color(tint_memo, values.frost_tint)
+--
+--   Shadow.set_constants(material, values.frost, r, g, b)
+-- end
+-- ```
+--
+-- An effect of three passes with two targets and two lookup textures, the shape of a
+-- morphological antialiasing: the edges of the screen into one target, the blending weights from
+-- the edges and two lookup textures into a second, and the screen blended with its neighbors by
+-- those weights. It draws whenever the player's switch is on (`always`), with no parameter and no
+-- layer. Its order is 500, among the passes on the graded picture: after the grade, so that it
+-- smooths the edges of the final tones, and before the lenses from 600 up, whose sharp overlays on
+-- the glass (scanlines, the rim of a mask) it would otherwise smear. The two lookup textures hold
+-- data, so the pass that reads them sets `$linearread_texture2` and `$linearread_texture3` and
+-- reads them as they are stored. It costs one copy of the screen, and its targets are made when it
+-- is first drawn. The numbers that follow the screen size are computed in `prepare`, when the
+-- values or the screen size change, so that a frame only sends them; a method a pass in the list
+-- takes (`EFFECT.send_texel`) is defined above the list, which holds the function itself.
+-- ```
+-- -- effects/cl_antialiasing.lua
+-- const area_texture = Material('antialiasing/area.png'):GetTexture('$basetexture')
+-- const search_texture = Material('antialiasing/search.png'):GetTexture('$basetexture')
+-- const lookup_parameters = { ['$linearread_texture2'] = 1, ['$linearread_texture3'] = 1 }
+--
+-- local texel = { 0, 0, 0, 0 }
+--
+-- EFFECT.setting = 'antialiasing_effect'
+-- EFFECT.always = true
+-- EFFECT.order = 500
+-- EFFECT.targets = { edges = 1, weights = 1 }
+--
+-- function EFFECT:prepare(_values)
+--   local w, h = ScrW(), ScrH()
+--
+--   texel[1], texel[2], texel[3], texel[4] = 1 / w, 1 / h, w, h
+-- end
+--
+-- function EFFECT:send_texel(material)
+--   Shadow.set_constants(material, texel[1], texel[2], texel[3], texel[4])
+-- end
+--
+-- EFFECT.passes = {
+--   { shader = 'antialiasing/edges', target = 'edges', constants = EFFECT.send_texel },
+--   {
+--     shader = 'antialiasing/weights',
+--     target = 'weights',
+--     material_parameters = lookup_parameters,
+--     samplers = { 'edges', area_texture, search_texture },
+--     constants = EFFECT.send_texel
+--   },
+--   { shader = 'antialiasing/blend', samplers = { 'weights' }, constants = EFFECT.send_texel }
+-- }
+-- ```
+--
+-- An effect that follows a state of the game with its `update`, eight times a second; the same
+-- tables every time cost nothing while nothing changes:
+-- ```
+-- local frost_values = { frost = 0 }
+-- local frost_options = { fade = 1 }
+--
+-- function EFFECT:update()
+--   frost_values.frost = Weather:get_cold()
+--
+--   Specter:set_layer('frost', frost_values, frost_options)
+-- end
+-- ```
+--
+-- A look that starts from the handheld look, with every value written out (a look that took the
+-- tables of another would share its Color objects, and a change of one would reach the other), and
+-- a change of the look of the local player:
+-- ```
+-- -- schema/looks/sh_overcast.lua
+-- LOOK.saturation = 0.6
+-- LOOK.contrast = 1.06
+-- LOOK.black_point = 0.03
+-- LOOK.exposure = 0.25
+-- LOOK.shoulder = 1
+-- LOOK.shoulder_start = 0.6
+-- LOOK.shadow_tint = Color(220, 240, 255)
+-- LOOK.highlight_tint = Color(245, 255, 250)
+-- LOOK.sharpen = 0.4
+-- LOOK.grain = 0.35
+-- LOOK.chromatic_aberration = 2.5
+-- LOOK.bloom = 0.7
+-- LOOK.bloom_threshold = 0.75
+-- LOOK.vignette = 0.2
+-- LOOK.vignette_radius = 0.55
+-- LOOK.add_color = Color(0, 1, 4)
+-- ```
+-- ```
+-- Specter:set_look('overcast', 5)
+-- ```
+--
+-- A layer from client code, faded in and out:
+-- ```
+-- Specter:set_layer('flashlight_glare', { exposure = 0.5, bloom = 0.3 }, { fade = 0.2 })
+-- Specter:remove_layer('flashlight_glare', 1)
+-- ```
+--
+-- A layer and a look from the server, for one player, a list or everyone (nil); they are not sent
+-- again to players who join later:
+-- ```
+-- Specter:set_layer_for(target, 'flashbang', { brightness = 0.6, saturation = 0.2 }, { fade = 0.1 })
+-- Specter:remove_layer_for(target, 'flashbang', 3)
+-- Specter:set_look_for(nil, 'overcast', 60)
+-- ```
+--
+-- The veto and the adjust hook:
+-- ```
+-- function MyPlugin:ShouldApplyScreenEffect(id)
+--   if id == 'heartbeat' and PLAYER:get_nv('observer') then
+--     return false
+--   end
+-- end
+--
+-- function Drunkenness:AdjustScreenEffects(values)
+--   values.motion_blur = math.max(values.motion_blur, PLAYER:get_nv('drunk', 0) * 0.8)
+-- end
+-- ```
+--
+-- `AdjustViewEffects` changes what is added to the view angles, and `AdjustHeadbob`,
+-- `AdjustHeartbeat` and `AdjustFallShake` change the built-in view effects and heartbeat.
+-- @module [Specter]
+
+PLUGIN:set_global('Specter')
+
+require_relative 'cl_hooks'
+require_relative 'sv_hooks'
+
+--- Adds the 'effects' and 'looks' folders to the folders included for every plugin and the
+-- schema, and includes the effects and looks of Specter itself.
+function Specter:OnPluginLoaded()
+  Plugin.add_extra('effects')
+  Plugin.add_extra('looks')
+
+  self:include_effects(self:get_folder()..'/effects/')
+  self:include_looks(self:get_folder()..'/looks/')
+end
+
+--- Includes the effects and the looks of a plugin or of the schema when their folder is being
+-- included.
+-- @param extra [String name of the folder being included]
+-- @param folder [String path of the plugin or schema folder]
+-- @return [Boolean true if the folder was handled here, nil otherwise]
+function Specter:PluginIncludeFolder(extra, folder)
+  if extra == 'effects' then
+    self:include_effects(folder..'/effects/')
+
+    return true
+  elseif extra == 'looks' then
+    self:include_looks(folder..'/looks/')
+
+    return true
+  end
+end

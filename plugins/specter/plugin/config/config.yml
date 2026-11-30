@@ -1,0 +1,86 @@
+categories:
+  specter:
+    name: config.specter.title
+    description: config.specter.desc
+configs:
+  specter_enabled:
+    name: config.specter.enabled.name
+    description: config.specter.enabled.desc
+    category: specter
+    type: boolean
+    default_value: true
+  specter_look:
+    name: config.specter.look.name
+    description: config.specter.look.desc
+    category: specter
+    type: string
+    default_value: 'none'
+  specter_look_fade:
+    name: config.specter.look_fade.name
+    description: config.specter.look_fade.desc
+    category: specter
+    type: number
+    min_value: 0
+    max_value: 600
+    decimals: 1
+    default_value: 3
+  specter_low_health:
+    name: config.specter.low_health.name
+    description: config.specter.low_health.desc
+    category: specter
+    type: boolean
+    default_value: true
+  specter_heartbeat:
+    name: config.specter.heartbeat.name
+    description: config.specter.heartbeat.desc
+    category: specter
+    type: boolean
+    default_value: true
+  specter_underwater:
+    name: config.specter.underwater.name
+    description: config.specter.underwater.desc
+    category: specter
+    type: boolean
+    default_value: true
+  specter_headbob:
+    name: config.specter.headbob.name
+    description: config.specter.headbob.desc
+    category: specter
+    type: boolean
+    default_value: true
+  specter_grain:
+    name: config.specter.grain.name
+    description: config.specter.grain.desc
+    category: specter
+    type: boolean
+    default_value: true
+  specter_chromatic_aberration:
+    name: config.specter.chromatic_aberration.name
+    description: config.specter.chromatic_aberration.desc
+    category: specter
+    type: boolean
+    default_value: true
+  specter_sharpen:
+    name: config.specter.sharpen.name
+    description: config.specter.sharpen.desc
+    category: specter
+    type: boolean
+    default_value: true
+  specter_bloom:
+    name: config.specter.bloom.name
+    description: config.specter.bloom.desc
+    category: specter
+    type: boolean
+    default_value: true
+  specter_vignette:
+    name: config.specter.vignette.name
+    description: config.specter.vignette.desc
+    category: specter
+    type: boolean
+    default_value: true
+  specter_motion_blur:
+    name: config.specter.motion_blur.name
+    description: config.specter.motion_blur.desc
+    category: specter
+    type: boolean
+    default_value: true
