@@ -80,6 +80,7 @@ function PANEL:Paint(w, h)
     local alpha = self.alpha
     local message_data = self.message_data
     local cur_font = Font.size(Theme.get_font('chatbox_normal'), math.scale(Config.get('chatbox_default_font_size')))
+    local outline_width = math.max(math.scale(1), 1)
 
     text_color.r, text_color.g, text_color.b, text_color.a = 255, 255, 255, alpha
     white_alpha.a = alpha
@@ -90,7 +91,7 @@ function PANEL:Paint(w, h)
 
       if istable(v) then
         if v.text then
-          simple_text_outlined(v.text, cur_font, v.x, v.y, text_color, nil, nil, 1, outline_alpha)
+          simple_text_outlined(v.text, cur_font, v.x, v.y, text_color, nil, nil, outline_width, outline_alpha)
         elseif IsColor(v) then
           text_color.r, text_color.g, text_color.b, text_color.a = v.r, v.g, v.b, alpha
         elseif v.image then

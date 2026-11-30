@@ -77,7 +77,8 @@ function Chatbox.compile(msg_table)
     cur_size = scale(msg_table.size)
   end
 
-  local cur_x, cur_y = 1, 0
+  local line_start = math.max(scale(1), 1)
+  local cur_x, cur_y = line_start, 0
   local total_height = 0
   local font = Font.size(get_font('chatbox_normal'), cur_size)
   local fix = get_option('chatbox_fix_alignment') == true
@@ -95,7 +96,7 @@ function Chatbox.compile(msg_table)
   --   and its total_height field should be set to the height of the message]
   -- @return [Boolean return false to skip the default compilation of all pieces]
   if Plugin.call('PreCompileChatMessage', data, compiled) != false then
-    local message_margin = config_get('chatbox_message_margin')
+    local message_margin = scale(config_get('chatbox_message_margin'))
     local wrap_width = Chatbox.width - get_option('chatbox_padding', scale(8)) * 4
 
     if config_get('chatbox_timestamps') then
@@ -229,7 +230,7 @@ function Chatbox.compile(msg_table)
           local size = math.floor(isnumber(piece.size) and scale(piece.size) or line_height)
           local margin = scale(isnumber(piece.margin) and piece.margin or 8)
 
-          if cur_x > 1 and cur_x + size + margin > wrap_width then
+          if cur_x > line_start and cur_x + size + margin > wrap_width then
             cur_x = 0
             cur_y = cur_y + line_height + message_margin
           end

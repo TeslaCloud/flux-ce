@@ -22,6 +22,10 @@ local simple_text_outlined = draw.SimpleTextOutlined
 local outline_color = Color(0, 0, 0, 120)
 local max_rows = 8
 
+--- Width of the outline around the texts of the suggestions, set for the screen by
+-- `PANEL:rebuild`.
+local outline_width = 0.5
+
 local function char_len(text)
   return utf8.len(text) or #text
 end
@@ -109,21 +113,21 @@ local function emphasized_arg(arg_index, arg_type, arg_count)
 end
 
 local function draw_text(text, font, x, y, color)
-  return simple_text_outlined(text, font, x, y, color, nil, nil, 0.5, outline_color)
+  return simple_text_outlined(text, font, x, y, color, nil, nil, outline_width, outline_color)
 end
 
 local PANEL = {}
 PANEL.history = {}
 PANEL.last_pos = 0
 PANEL.is_open = false
-PANEL.padding = get_option('chatbox_padding', math.scale(8))
 
 --- Creates the scroll panel for the messages and the text entry with its input
--- history, then lays the chatbox out.
+-- history, then lays the chatbox out with the padding of the theme.
 function PANEL:Init()
   local w, h = self:GetWide(), self:GetTall()
 
   self.history = {}
+  self.padding = get_option('chatbox_padding', math.scale(8))
 
   self.scroll_panel = vgui.Create('DScrollPanel', self)
 
@@ -175,7 +179,7 @@ function PANEL:Init()
     local offset = div > 2 and 0 or div > 1 and math.scale(25) or math.scale(50)
 
     self:SetSize(Chatbox.width, Chatbox.height + offset)
-    entry:SetTall(get_option('chatbox_text_entry_height', 40) + offset)
+    entry:SetTall(get_option('chatbox_text_entry_height', math.scale(40)) + offset)
 
     --- The ChatTextChanged hook of GMod, run by the chatbox because it replaces the default
     -- chat. Called on the client whenever the contents of the text entry change, and with an
@@ -849,7 +853,7 @@ function PANEL:add_panel(panel)
   self.scroll_panel:AddItem(panel)
   self.scroll_panel:GetVBar():AnimateTo(self.last_pos, 1, 0, -1)
 
-  self.last_pos = self.last_pos + config_get('chatbox_message_margin') + panel:GetTall()
+  self.last_pos = self.last_pos + math.scale(config_get('chatbox_message_margin')) + panel:GetTall()
 end
 
 --- Removes the message from the history and rebuilds the history indexes.
@@ -861,12 +865,14 @@ function PANEL:remove_message(idx)
 end
 
 --- Applies the size and position of the chatbox, lays out the text entry and the
--- scroll panel, and repositions all messages.
+-- scroll panel, repositions all messages and sizes the outline of the suggestions.
 function PANEL:rebuild()
   self:SetSize(Chatbox.width, Chatbox.height)
   self:SetPos(Chatbox.x, Chatbox.y)
 
-  local text_entry_height = get_option('chatbox_text_entry_height', 40)
+  outline_width = math.max(math.scale(1), 1) * 0.5
+
+  local text_entry_height = get_option('chatbox_text_entry_height', math.scale(40))
 
   self.text_entry:SetSize(Chatbox.width, text_entry_height)
   self.text_entry:SetPos(0, Chatbox.height - text_entry_height)
@@ -874,12 +880,12 @@ function PANEL:rebuild()
   self.text_entry:SetTextColor(get_color('text'))
   self.text_entry:RequestFocus()
 
-  self.scroll_panel:SetSize(Chatbox.width, Chatbox.height - self.text_entry:GetTall() - 16)
+  self.scroll_panel:SetSize(Chatbox.width, Chatbox.height - self.text_entry:GetTall() - math.scale(16))
   self.scroll_panel:PerformLayout()
   self.scroll_panel:GetVBar():SetScroll(self.scroll_panel:GetVBar().CanvasSize or 0)
 
   local padding = self.padding
-  local message_margin = config_get('chatbox_message_margin')
+  local message_margin = math.scale(config_get('chatbox_message_margin'))
   local last_pos = 0
 
   for _, message in ipairs(self.history) do

@@ -5,19 +5,12 @@
 local scale = math.scale
 local config_get = Config.get
 
---- Recalculates the size and position options of the chatbox for the new resolution
--- and removes the chatbox panel so that it gets recreated, with the messages and the input
--- history it had.
--- @param new_width [Number new screen width]
--- @param new_height [Number new screen height]
-function Chatbox:ResolutionChanged(new_width, new_height)
-  Theme.set_option('chatbox_width', new_width * 0.375)
-  Theme.set_option('chatbox_height', new_height * 0.45)
-  Theme.set_option('chatbox_x', scale(8))
-  Theme.set_option('chatbox_y', new_height - Theme.get_option('chatbox_height') - scale(64))
-  local entry_height = Theme.set_option('chatbox_text_entry_height', scale(36)) or scale(36)
-  Theme.set_option('chatbox_text_entry_text_size', entry_height * 0.6)
-
+--- Removes the chatbox panel so that it gets recreated, with the messages and the input
+-- history it had, at the sizes and fonts that `Chatbox:ThemeLoaded` sets for the new
+-- resolution once the theme has been loaded again.
+-- @param _new_width [Number new screen width]
+-- @param _new_height [Number new screen height]
+function Chatbox:ResolutionChanged(_new_width, _new_height)
   if IsValid(Chatbox.panel) then
     Chatbox.panel:Remove()
   end

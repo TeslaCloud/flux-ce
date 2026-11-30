@@ -9,6 +9,8 @@
 
 local abs = math.abs
 local clamp = math.Clamp
+local math_max = math.max
+local math_scale = math.scale
 
 PLUGIN:set_global('WeaponSelect')
 PLUGIN:set_name('Weapon Selector')
@@ -92,6 +94,8 @@ function PLUGIN:HUDPaint()
       local lerp_step = FrameTime() * 16 * clamp(abs(index_offset), 1, 100)
       local display = self.display
       local targets = no_targets
+      local snap_distance = math_max(math_scale(1), 1)
+      local enter_distance = math_scale(50)
 
       if !display[1].target then
         targets = self:make_display(self.weapon_index - (index_offset - step), true)
@@ -104,10 +108,10 @@ function PLUGIN:HUDPaint()
           local next = safe_index(targets, k - step)
 
           if dir and k == 1 then
-            v.y = targets[5].y + 50
+            v.y = targets[5].y + enter_distance
             v.scale *= 0.5
           elseif !dir and k == 5 then
-            v.y = targets[1].y - 50
+            v.y = targets[1].y - enter_distance
             v.scale *= 0.5
           end
 
@@ -121,7 +125,7 @@ function PLUGIN:HUDPaint()
           end
         end
 
-        if abs(v.y - v.target) < 1 then
+        if abs(v.y - v.target) < snap_distance then
           self.index_offset = index_offset - step
           self:make_display(self.weapon_index - self.index_offset)
 
@@ -131,9 +135,9 @@ function PLUGIN:HUDPaint()
         v.y = Lerp(lerp_step, v.y, v.target)
         v.scale = Lerp(lerp_step, v.scale, v.scale_target)
 
-        local neighbour = display[k + step]
+        local neighbor = display[k + step]
 
-        if neighbour and neighbour.highlight then
+        if neighbor and neighbor.highlight then
           v.highlight = false
         end
       end
@@ -141,10 +145,10 @@ function PLUGIN:HUDPaint()
 
     local cur_alpha = self.cur_alpha
     local fraction = cur_alpha / 255
-    local x, y = ScrW() - 306, ScrH() * 0.5 - 84
-    local w, h = 200, 186
-    local padding = math.scale(12)
-    local font = Font.size(Theme.get_font('text_normal_large'), 36)
+    local x, y = ScrW() - math_scale(306), ScrH() * 0.5 - math_scale(84)
+    local w, h = math_scale(200), math_scale(186)
+    local padding = math_scale(12)
+    local font = Font.size(Theme.get_font('text_normal_large'), math_scale(36))
     local display = self.display
     local text_color = Theme.get_color('text')
     local backdrop = Theme.get_color('hud_backdrop')
@@ -319,6 +323,17 @@ function PLUGIN:WeaponSelected(_index)
   self.display = {}
 end
 
+--- Lays the entries of the weapon selector out again for the new resolution, settled on the
+-- highlighted weapon.
+-- @param _new_width [Number new screen width]
+-- @param _new_height [Number new screen height]
+function PLUGIN:ResolutionChanged(_new_width, _new_height)
+  if !IsValid(PLAYER) or #self.display == 0 then return end
+
+  self.index_offset = nil
+  self:make_display(self.weapon_index)
+end
+
 --- Builds the five selector entries (two above and two below) around a weapon index.
 -- Each entry is a table with the fields weapon, name, scale, x, y and highlight.
 -- @param index [Number index in the local player's weapon list; wraps around]
@@ -326,10 +341,12 @@ end
 -- @return [List<Map> the entries if tab is set, nil otherwise]
 function PLUGIN:make_display(index, tab)
   local client_weapons = PLAYER:GetWeapons()
-  local offsety = 32
+  local spacing = math_scale(32)
+  local font_size = math_scale(36)
+  local offsety = spacing
   local result = {}
-  local x = ScrW() - 300
-  local base_y = ScrH() * 0.5 - 90
+  local x = ScrW() - math_scale(300)
+  local base_y = ScrH() * 0.5 - math_scale(90)
 
   for i = -2, 2 do
     local scale = 1.1 - abs(i * 0.25)
@@ -340,11 +357,11 @@ function PLUGIN:make_display(index, tab)
       name = weapon_name(weapon),
       scale = scale,
       x = x,
-      y = base_y + offsety - 36 * scale * 0.3,
+      y = base_y + offsety - font_size * scale * 0.3,
       highlight = (i == 0)
     }
 
-    offsety += 32
+    offsety += spacing
   end
 
   if tab then
