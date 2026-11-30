@@ -154,18 +154,23 @@ edges beyond that. Content outside of the view box is not drawn. Joins and caps 
 always round and fills follow the even-odd rule.
 
 Nothing is reclaimed below `Shadow.defaults.svg_rasters` rasters (256): every image gets a
-raster of its own. From there, a raster that has not been drawn for two frames is reused,
-preferring one of the same target size. With all of them on the screen, further images are
-drawn through the overflow path: filled into a shared target right before their quad, every
-frame, from a parse of the document kept for them, slower (a few hundred engine calls for an
-icon) but identical, until a raster can be had, which is tried every 4 frames. The engine never
-releases render targets, so their memory only grows during a session, and a raster slot keeps
-every target it has held. A raster's target costs 4 bytes per texel: 64 KB up to 32 units, 256
-KB up to 64, 1 MB up to 128, 4 MB up to 256 and 16 MB above; each blurred copy for a glow or a
-shadow (one per blur radius, up to 4 per raster) adds a quarter of that. 256 icons of 32 units
-take 16 MB, 256 images of 128 units 256 MB, one image of 512 units 16 MB. Filling uses a
-scratch target with a depth and stencil buffer per size drawn, and the overflow path a target
-per size, together at most about 70 MB. Keep the source text static.
+raster of its own. From there a raster takes the slot of a raster drawn neither in this frame
+nor in the one before: one that holds a target of the size if there is one, else the least
+recently drawn. With all of them on the screen, further images are drawn through the overflow
+path: filled into a shared target right before their quad, every frame, from a parse of the
+document kept for them, slower (a few hundred engine calls for an icon) but identical, until a
+raster can be had, which is tried every 4 frames; such an image keeps being drawn that way
+until its raster is filled. An overflow draw leaves the stencil test, the scissor rectangle and
+the blend override off and changes the stencil settings (reference value, compare function,
+operations and masks): code that masks with the stencil sets its state again after
+`Shadow.svg`. The engine never releases render targets, so their memory only grows during a
+session, and a raster slot keeps every target it has held. A raster's target costs 4 bytes per
+texel: 64 KB up to 32 units, 256 KB up to 64, 1 MB up to 128, 4 MB up to 256 and 16 MB above;
+each blurred copy for a glow or a shadow (one per blur radius, up to 4 per raster) adds a
+quarter of that. 256 icons of 32 units take 16 MB, 256 images of 128 units 256 MB, one image of
+512 units 16 MB. Filling uses a scratch target with a depth and stencil buffer per size drawn,
+and the overflow path a target per size, together at most about 70 MB. Keep the source text
+static.
 
 The effects of an image work differently from those of the other shapes:
 
@@ -218,7 +223,8 @@ The defaults of the options, one table that every draw function reads on every d
 (`Color(0, 0, 0, 128)`), `glow_size` (8), `glow_intensity` (1), `scanlines_spacing` (3),
 `scanlines_intensity` (0.35), `scanlines_speed` (20), `blur_size` (8) and `svg_rasters` (256,
 how many SVG rasters exist before stale ones are reused, see
-[Shadow.svg](#shadowsvgsource-opts-and-shadowsvg_from_filepath-opts)). Other code may assign its
+[Shadow.svg](#shadowsvgsource-opts-and-shadowsvg_from_filepath-opts); `lib/cl_svg.lua` sets it
+and reads it whenever it makes a raster, not on every draw). Other code may assign its
 fields to change a default for the whole interface, for example from a theme. The table stays
 the same object, and a refresh of the package's code assigns every field again, which puts back
 the values above.

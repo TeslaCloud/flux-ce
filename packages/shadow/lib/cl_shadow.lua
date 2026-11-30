@@ -52,9 +52,10 @@ const resolved_textures = setmetatable({}, { __mode = 'k' })
 -- `shadow_x`, `shadow_y` and `shadow_spread` 0, `shadow_blur` 8 and `shadow_color`
 -- Color(0, 0, 0, 128), for `shadow` and `inset_shadow` alike; `glow_size` 8 and
 -- `glow_intensity` 1; `scanlines_spacing` 3, `scanlines_intensity` 0.35 and `scanlines_speed`
--- 20; `blur_size` 8. Other code may assign its fields to change a default for the whole
--- interface; the table stays the same object, and loading this file assigns every field again,
--- so a refresh of the code puts back the values above.
+-- 20; `blur_size` 8; `svg_rasters` 256, which `cl_svg.lua` sets and reads whenever it makes a
+-- raster rather than on every draw. Other code may assign its fields to change a default for the
+-- whole interface; the table stays the same object, and loading the package assigns every field
+-- again, so a refresh of the code puts back the values above.
 local defaults = Shadow.defaults or {}
 
 defaults.shadow_x            = 0

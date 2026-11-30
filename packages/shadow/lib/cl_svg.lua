@@ -46,9 +46,9 @@
 -- Rasterizing a cached raster does not depend on where `Shadow.svg` is called from: an image
 -- that is not rasterized yet is queued and drawn from the next frame on, and the queue is
 -- worked off in `PreRender`, which runs every frame before anything is drawn, also while the
--- HUD is hidden, a few entries per frame. While the shaders are unavailable, the raster is drawn with a
--- stock material with a premultiplied blend, without effects; there `color` multiplies the
--- colors of the document instead of replacing them.
+-- HUD is hidden, a few entries per frame. While the shaders are unavailable, the raster is
+-- drawn with a stock material with a premultiplied blend, without effects; there `color`
+-- multiplies the colors of the document instead of replacing them.
 -- @module [Shadow]
 
 const FrameNumber = FrameNumber
@@ -124,6 +124,7 @@ local fill_material = CreateMaterial('shadow_svg_fill', 'UnlitGeneric', {
 
 local vertices = {}
 local vertex_count = 0
+local open_targets, open_camera = 0, false
 local red, green, blue, alpha = 255, 255, 255, 255
 local scale, offset_x, offset_y = 1, 0, 0
 local disc_x, disc_y = {}, {}
@@ -341,13 +342,13 @@ end
 -- @param major [Number texels along the larger side of the view box]
 -- @param blur_texels=nil [Number blur radius in texels]
 -- @param document=nil [Map the document as `Shadow.Svg.parse` returns it for the tolerance of the
---   raster, parsed here when nil]
+--   raster's target size, parsed here when nil]
 local function rasterize(raster, texture, size, origin, major, blur_texels, document)
   local entry = raster.entry
   local mask = blur_texels != nil
   local view_scale = major / entry.view_major
 
-  document = document or Shadow.Svg.parse(entry.source, raster_tolerance * entry.view_major / raster.major)
+  document = document or Shadow.Svg.parse(entry.source, raster_tolerance * entry.view_major / raster.size)
 
   local extent = major / raster.major
 
@@ -356,10 +357,12 @@ local function rasterize(raster, texture, size, origin, major, blur_texels, docu
   offset_y = origin - document.view_y * view_scale
 
   render.PushRenderTarget(scratch_target(size))
+  open_targets += 1
   render.Clear(0, 0, 0, 0, true, true)
   render.SetScissorRect(math_floor(origin + 0.5), math_floor(origin + 0.5),
     math_floor(origin + raster.inner_w * extent + 0.5), math_floor(origin + raster.inner_h * extent + 0.5), true)
   cam.Start2D()
+  open_camera = true
   render.SetMaterial(fill_material)
   render.SetStencilEnable(true)
   render.SetStencilWriteMask(1)
@@ -380,15 +383,65 @@ local function rasterize(raster, texture, size, origin, major, blur_texels, docu
   render_override_blend(false)
   render.SetStencilEnable(false)
   cam.End2D()
+  open_camera = false
   render.SetScissorRect(0, 0, 0, 0, false)
   render.CopyRenderTargetToTexture(texture)
   render.PopRenderTarget()
+  open_targets -= 1
 
   if mask then
     render.PushRenderTarget(texture)
+    open_targets += 1
     blur_target(texture, blur_texels * sqrt2)
     render.PopRenderTarget()
+    open_targets -= 1
   end
+end
+
+--- Closes what a fill that raised an error left open: the camera, the render targets it pushed,
+-- the stencil test, the scissor rectangle, the blend override and the triangles collected.
+local function recover_fill()
+  if open_camera then
+    cam.End2D()
+    open_camera = false
+  end
+
+  for _ = 1, open_targets do
+    render.PopRenderTarget()
+  end
+
+  open_targets = 0
+  vertex_count = 0
+  render.SetStencilEnable(false)
+  render.SetScissorRect(0, 0, 0, 0, false)
+  render_override_blend(false)
+end
+
+--- Fills a document as `rasterize` does, inside `pcall`, and closes what the fill left open
+-- when it raises an error, which is reported once per document.
+-- @param raster [Map]
+-- @param texture [ITexture]
+-- @param size [Number]
+-- @param origin [Number]
+-- @param major [Number]
+-- @param blur_texels=nil [Number]
+-- @param document=nil [Map]
+-- @return [Boolean whether the fill worked]
+local function try_rasterize(raster, texture, size, origin, major, blur_texels, document)
+  local ok, err = pcall(rasterize, raster, texture, size, origin, major, blur_texels, document)
+
+  if ok then return true end
+
+  recover_fill()
+
+  local entry = raster.entry
+
+  if !entry.fill_failed then
+    entry.fill_failed = true
+    ErrorNoHalt('[Shadow] Filling an SVG document failed: '..tostring(err)..'\n')
+  end
+
+  return false
 end
 
 --- Names a render target or material after the document that first fills it, the size of the
@@ -417,8 +470,8 @@ local function run_jobs()
         local name = job.target.name..'_blur'..job.index
 
         job.texture = job.texture or render_target(name, blur_size, MATERIAL_RT_DEPTH_NONE)
-        rasterize(raster, job.texture, blur_size, raster.blur_origin, raster.major * raster.blur_scale, job.texels)
-        job.ready = true
+        job.ready = try_rasterize(raster, job.texture, blur_size, raster.blur_origin, raster.major * raster.blur_scale,
+          job.texels)
       end
     elseif job.entry and !job.ready then
       local target = job.target
@@ -428,8 +481,7 @@ local function run_jobs()
         target.texture = render_target(target.name, job.size, MATERIAL_RT_DEPTH_NONE)
       end
 
-      rasterize(job, target.texture, job.size, 0, job.major)
-      job.ready = true
+      job.ready = try_rasterize(job, target.texture, job.size, 0, job.major)
     end
   end
 end
@@ -493,16 +545,16 @@ local function target_size(major)
   return size
 end
 
---- Gives a document a raster for an image size: 4 texels per unit along the larger side,
--- rounded up to whole texels, from the top left corner of the smallest square power-of-two
--- target that holds it. Targets reach 2048 texels, so an image larger than 512 units gets
--- fewer than 4 texels per unit. While there are fewer rasters than `Shadow.defaults.svg_rasters`,
--- the raster is a slot of its own. From there it takes the slot of a raster drawn neither in
--- this frame nor in the one before, never `keep`: one that holds a target of the size if there
--- is one, else the least recently drawn. When every slot was drawn in this frame or the one
--- before, the document gets no raster. A slot keeps a target per size it has held, for the
--- session: its render target, the materials bound to it and its blurred copies, which the next
--- document of that size in the slot fills again and draws through without binding anything.
+--- Gives a document a raster for an image size: 4 texels per unit along the larger side, rounded
+-- up to whole texels, from the top left corner of the smallest square power-of-two target that
+-- holds it. Targets reach 2048 texels, so an image larger than 512 units gets fewer than 4
+-- texels per unit. While there are fewer rasters than `Shadow.defaults.svg_rasters`, the raster
+-- is a slot of its own. From there it takes the slot of a raster drawn neither in this frame
+-- nor in the one before, never `keep`: one that holds a target of the size if there is one,
+-- else the least recently drawn. When every slot was drawn in this frame or the one before, the
+-- document gets no raster. A slot keeps a target per size it has held, for the session: its
+-- render target, the materials bound to it and its blurred copies, which the next document of
+-- that size in the slot fills again and draws through without binding anything.
 -- @param entry [Map the document]
 -- @param side [Number the larger side of the image in units]
 -- @param keep=nil [Map a raster that is being drawn and must stay]
@@ -836,25 +888,37 @@ local function overflow_target(size)
   return target
 end
 
---- The document as parsed for the overflow path, kept on its entry for the raster size last
--- drawn there, so that an image on the overflow path is parsed once per size.
+--- The document as parsed for the overflow path, kept on its entry per target size (at most 8)
+-- at the tolerance of a raster as large as the target, which holds for every raster of that
+-- size, so that an image on the overflow path is parsed once per target size. The parses are
+-- dropped once the document draws from a raster of its own.
 -- @param entry [Map]
--- @param major [Number texels along the larger side of the image]
+-- @param size [Number side of the target in texels]
 -- @return [Map]
-local function overflow_document(entry, major)
-  if entry.overflow_major != major then
-    entry.overflow_document = Shadow.Svg.parse(entry.source, raster_tolerance * entry.view_major / major)
-    entry.overflow_major = major
+local function overflow_document(entry, size)
+  local documents = entry.overflow_documents
+
+  if !documents then
+    documents = {}
+    entry.overflow_documents = documents
   end
 
-  return entry.overflow_document
+  local document = documents[size]
+
+  if !document then
+    document = Shadow.Svg.parse(entry.source, raster_tolerance * entry.view_major / size)
+    documents[size] = document
+  end
+
+  return document
 end
 
 --- Draws an image that has no raster to draw with: fills it into the shared overflow target of
 -- its size, and its blurred copy for a glow or a shadow, inside the draw call, and draws it from
 -- there with the same quad, shader and constants as a raster. Filling pushes and pops the
 -- render targets, turns the clipping of the surface library off and back to what it was, and
--- leaves the stencil test, the scissor rectangle and the blend override off.
+-- leaves the stencil test, the scissor rectangle and the blend override off and the stencil
+-- settings changed. A fill that raises an error leaves the same state and draws nothing.
 -- @param entry [Map the document]
 -- @param side [Number the larger side of the image in units]
 -- @param x [Number]
@@ -867,7 +931,7 @@ local function draw_overflow(entry, side, x, y, w, h, opts, frame)
   local major = target_major(side)
   local size = target_size(major)
   local target = overflow_target(size)
-  local document = overflow_document(entry, major)
+  local document = overflow_document(entry, size)
   local aspect = entry.aspect
   local raster = overflow
 
@@ -885,9 +949,9 @@ local function draw_overflow(entry, side, x, y, w, h, opts, frame)
   local available = Shadow.available
   local clipping = disable_clipping(true)
 
-  rasterize(raster, target.texture, size, 0, major, nil, document)
+  local filled = try_rasterize(raster, target.texture, size, 0, major, nil, document)
 
-  if available and (glow or drop) then
+  if filled and available and (glow or drop) then
     local blur = target.blurs[1]
     local radius = glow ? (glow.size or defaults.glow_size) : 0
     local drop_blur = drop ? (drop.blur or defaults.shadow_blur) : 0
@@ -900,11 +964,14 @@ local function draw_overflow(entry, side, x, y, w, h, opts, frame)
     blur.texels = radius * raster.inner_w * raster.blur_scale / w
     blur.last_used = frame
     blur.ready = true
-    rasterize(raster, blur.texture, target.blur_size, raster.blur_origin, major * raster.blur_scale, blur.texels,
-      document)
+    filled = try_rasterize(raster, blur.texture, target.blur_size, raster.blur_origin, major * raster.blur_scale,
+      blur.texels, document)
   end
 
   disable_clipping(clipping)
+  entry.overflowing = true
+
+  if !filled then return end
 
   if target.material == nil and available then
     target.material = create_svg_material(target.name..'_svg', target.texture, target.texture)
@@ -921,14 +988,14 @@ local function draw_overflow(entry, side, x, y, w, h, opts, frame)
   end
 end
 
---- Moves a document that keeps its size onto a raster of 4 texels per unit. A raster drawn
--- with fewer texels per unit than a raster made for the size counts the frames for which one
--- size is drawn with it in every frame; after `settle_frames` of them the draw queues a raster
--- of 4 texels per unit and draws with it once it is filled. The raster follows one size at a
--- time and takes up another one only when the size it follows was drawn neither in this frame
--- nor in the one before, so sizes that share it settle one after the other, and an image whose
--- size changes from frame to frame keeps its raster. When every raster is taken and drawn, the count starts
--- again instead of taking a raster another image needs.
+--- Moves a document that keeps its size onto a raster of 4 texels per unit. A raster drawn with
+-- fewer texels per unit than a raster made for the size counts the frames for which one size is
+-- drawn with it in every frame; after `settle_frames` of them the draw queues a raster of 4
+-- texels per unit and draws with it once it is filled. The raster follows one size at a time
+-- and takes up another one only when the size it follows was drawn neither in this frame nor in
+-- the one before, so sizes that share it settle one after the other, and an image whose size
+-- changes from frame to frame keeps its raster. When every raster is taken and drawn, the count
+-- starts again instead of taking a raster another image needs.
 -- @param entry [Map the document]
 -- @param raster [Map the raster the draw found]
 -- @param side [Number the larger side of the image in units]
@@ -1012,11 +1079,13 @@ end
 -- on the screen further images are filled into a shared overflow target every frame they are
 -- drawn, slower but identical, until a raster can be had. The engine never releases render
 -- targets, so their memory only grows: pass static assets, not text generated per frame. An
--- image drawn through the overflow path turns the scissor rectangle and the blend override off,
--- whatever they were. Content outside of the view box is not drawn. The image is stretched to
--- the box when `w` and `h` do not match the aspect ratio of the view box. Joins and caps of
--- strokes are always round, fills always follow the even-odd rule, and the glow and the shadow
--- share one blurred copy of the coverage of the image, whose radius is the larger of
+-- image drawn through the overflow path leaves the stencil test, the scissor rectangle and the
+-- blend override off, whatever they were, and changes the stencil settings (reference value,
+-- compare function, operations and masks): a caller that masks with the stencil sets its state
+-- again after `Shadow.svg`. Content outside of the view box is not drawn. The image is
+-- stretched to the box when `w` and `h` do not match the aspect ratio of the view box. Joins
+-- and caps of strokes are always round, fills always follow the even-odd rule, and the glow and
+-- the shadow share one blurred copy of the coverage of the image, whose radius is the larger of
 -- `glow.size` and `shadow.blur` and blurs no further than about 5 to 10 units (10 for an image
 -- whose side is a power of two in units, 5 for one just above, more for images above 512
 -- units); the falloff of that copy is a blur of the image's outline rather than the distance
@@ -1083,10 +1152,10 @@ function Shadow.svg(source, opts)
         if assign_raster(entry, side) then
           entry.wait_frame = nil
 
-          return
+          if !entry.overflowing then return end
+        else
+          entry.wait_frame = frame
         end
-
-        entry.wait_frame = frame
       end
 
       draw_overflow(entry, side, opts.x or 0, opts.y or 0, w, h, opts, frame)
@@ -1101,7 +1170,18 @@ function Shadow.svg(source, opts)
 
   raster.last_drawn = frame
 
-  if !raster.ready then return end
+  if !raster.ready then
+    if entry.overflowing then
+      draw_overflow(entry, side, opts.x or 0, opts.y or 0, w, h, opts, frame)
+    end
+
+    return
+  end
+
+  if entry.overflowing then
+    entry.overflowing = nil
+    entry.overflow_documents = nil
+  end
 
   raster = settle(entry, raster, side, frame)
 
