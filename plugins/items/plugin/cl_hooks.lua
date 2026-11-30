@@ -434,7 +434,9 @@ local function create_item_icon(item_obj, parent)
 
   name_label.Paint = function(_pnl, w, h)
     DisableClipping(true)
-      draw.RoundedBox(corner_radius, -padding, -padding, w + padding_double, h + padding_double, label_background_color)
+      Shadow.rounded_box(
+        -padding, -padding, w + padding_double, h + padding_double, label_background_color, corner_radius
+      )
     DisableClipping(false)
   end
 

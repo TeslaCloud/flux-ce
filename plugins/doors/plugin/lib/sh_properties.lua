@@ -238,15 +238,14 @@ Doors:register_title_type('center', {
     outline.a = alpha
 
     if has_text then
-      local rounded_box = draw.RoundedBox
       local background = Theme.get_color('background')
 
       title_background.r, title_background.g, title_background.b = background.r, background.g, background.b
       title_background.a = alpha
 
-      rounded_box(0, box_x, box_y, box_w, box_h, title_background)
-      rounded_box(2, box_x - 4, box_y, box_w + 8, 4, white)
-      rounded_box(2, box_x - 4, box_y + box_h, box_w + 8, 4, white)
+      Shadow.rounded_box(box_x, box_y, box_w, box_h, title_background)
+      Shadow.rounded_box(box_x - 4, box_y, box_w + 8, 4, white, 2)
+      Shadow.rounded_box(box_x - 4, box_y + box_h, box_w + 8, 4, white, 2)
 
       draw.SimpleTextOutlined(
         text,

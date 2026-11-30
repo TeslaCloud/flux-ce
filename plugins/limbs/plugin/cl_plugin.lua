@@ -112,26 +112,26 @@ function Limbs:draw_diagram(x, y, height, alpha, limbs)
   local background_alpha = 120 * alpha
   local limb_alpha = 220 * alpha
 
-  draw.RoundedBox(
-    padding,
+  Shadow.rounded_box(
     math_floor(x - padding),
     math_floor(y - padding),
     math_ceil(diagram_width * scale + padding * 2),
     math_ceil(height + padding * 2),
     own and get_cached_color('background', 0, background_alpha)
-      or Theme.get_color('limbs_background', background_color):alpha(background_alpha)
+      or Theme.get_color('limbs_background', background_color):alpha(background_alpha),
+    padding
   )
 
   for _, shape in ipairs(shapes) do
     local damage = limbs[shape.limb] or 0
 
-    draw.RoundedBox(
-      math_floor(shape.rounding * scale),
+    Shadow.rounded_box(
       math_floor(x + shape.x * scale),
       math_floor(y + shape.y * scale),
       math_ceil(shape.w * scale),
       math_ceil(shape.h * scale),
-      own and get_cached_color(shape.limb, damage, limb_alpha) or self:get_color(damage):alpha(limb_alpha)
+      own and get_cached_color(shape.limb, damage, limb_alpha) or self:get_color(damage):alpha(limb_alpha),
+      math_floor(shape.rounding * scale)
     )
   end
 end

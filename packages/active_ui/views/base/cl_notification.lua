@@ -6,9 +6,13 @@
 -- positions them. A theme can take over the drawing with its `PaintNotificationContainer`
 -- and `PaintNotificationText` hooks.
 
+const rounded_box = Shadow.rounded_box
 local with_alpha = Theme.with_alpha
 local default_surface_color = Color(30, 33, 44)
 local default_border_color = Color(74, 80, 104)
+
+const card_options = { border = 1, blur = 6 }
+const stripe_corners = { tr = 0, br = 0 }
 
 local PANEL = {}
 PANEL.lifetime = 6
@@ -88,22 +92,12 @@ function PANEL:Paint(width, height)
   if !Theme.hook('PaintNotificationContainer', self, width, height) then
     local surface_color = Theme.get_color('surface', default_surface_color)
     local border = Theme.get_color('border', default_border_color)
+    local stripe_color = with_alpha(accent, 255 * fraction)
 
-    draw.blur_panel(self, cur_alpha)
-    draw.RoundedBox(radius, 0, 0, width, height, with_alpha(border, border.a * fraction))
-    draw.RoundedBox(radius - 1, 1, 1, width - 2, height - 2, with_alpha(surface_color, 240 * fraction))
-    draw.RoundedBoxEx(
-      radius - 1,
-      1,
-      1,
-      self.stripe,
-      height - 2,
-      with_alpha(accent, 255 * fraction),
-      true,
-      false,
-      true,
-      false
-    )
+    card_options.border_color = with_alpha(border, border.a * fraction)
+
+    rounded_box(0, 0, width, height, with_alpha(surface_color, 240 * fraction), radius, card_options)
+    rounded_box(1, 1, self.stripe, height - 2, stripe_color, math.max(radius - 1, 0), stripe_corners)
   end
 
   if !Theme.hook('PaintNotificationText', self, width, height) then

@@ -8,7 +8,7 @@ if !Observer then
 end
 
 local draw_simple_text = draw.SimpleText
-local draw_rounded_box = draw.RoundedBox
+const rounded_box = Shadow.rounded_box
 local set_draw_color = surface.SetDrawColor
 local draw_outlined_rect = surface.DrawOutlinedRect
 local player_iterator = player.Iterator
@@ -76,15 +76,15 @@ local function draw_target(target, client_pos, teams, font_small, font_smaller)
   local health = clamp((target:Health() or 0) / target:GetMaxHealth(), 0, 1)
 
   if health > 0 then
-    draw_rounded_box(0, bx, by, size, 2, color_grey)
-    draw_rounded_box(0, bx, by, size * health, 2, color_red)
+    rounded_box(bx, by, size, 2, color_grey)
+    rounded_box(bx, by, size * health, 2, color_red)
   end
 
   local armor = clamp((target:Armor() or 0) * 0.01, 0, 1)
 
   if armor > 0 then
-    draw_rounded_box(0, bx, by + 3, size, 2, color_grey)
-    draw_rounded_box(0, bx, by + 3, size * armor, 2, color_blue)
+    rounded_box(bx, by + 3, size, 2, color_grey)
+    rounded_box(bx, by + 3, size * armor, 2, color_blue)
   end
 end
 

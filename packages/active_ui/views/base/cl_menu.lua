@@ -4,6 +4,7 @@
 local get_color = Theme.get_color
 local get_option = Theme.get_option
 local with_alpha = Theme.with_alpha
+const rounded_box = Shadow.rounded_box
 local color_icon = Color(255, 255, 255)
 
 --- A single option of an `fl_menu`: a `DButton` in the theme's colors with an optional icon.
@@ -41,13 +42,13 @@ function PANEL:Paint(w, h)
   if self.hover_amount > 0 then
     local inset = math.scale(4)
 
-    draw.RoundedBox(
-      get_option('corner_radius_small'),
+    rounded_box(
       inset,
       1,
       w - inset * 2,
       h - 2,
-      with_alpha(get_color('main_light'), 255 * self.hover_amount)
+      with_alpha(get_color('main_light'), 255 * self.hover_amount),
+      get_option('corner_radius_small')
     )
   end
 
@@ -228,7 +229,7 @@ function PANEL:add_spacer(px)
   panel.Paint = function(_pan, w, h)
     local inset = math.scale(12)
 
-    draw.RoundedBox(0, inset, 0, w - inset * 2, h, get_color('border'))
+    rounded_box(inset, 0, w - inset * 2, h, get_color('border'))
   end
 
   panel:MoveTo(0, self.last, 0.15 * self.count)

@@ -10,7 +10,9 @@
 
 mod 'InfoDisplay'
 
-local scale         = math.scale
+local scale               = math.scale
+const draw_circle         = Shadow.draw_circle
+const draw_circle_outline = Shadow.draw_circle_outline
 
 local stored        = InfoDisplay.stored or {}
 InfoDisplay.stored  = stored
@@ -141,20 +143,17 @@ function InfoDisplay:draw(info)
       local color = info.color or Theme.get_color('text', white)
       local thickness = math.max(scale(3), 2)
 
-      surface.SetDrawColor(backdrop)
-      surface.draw_circle(circle_x, circle_y, circle_size, 64)
+      draw_circle(circle_x, circle_y, circle_size, backdrop)
 
       FontAwesome:draw(info.icon, icon_x, icon_y, font_size, dim)
-      surface.SetDrawColor(dim)
-      surface.draw_circle_outline(circle_x, circle_y, circle_size, thickness, 64)
+      draw_circle_outline(circle_x, circle_y, circle_size, thickness, dim)
 
       if !info.circle then
         local y_pos = size + margin
 
         render.SetScissorRect(x_pos, y_pos - size * 0.01 * info.percentage, x_pos + size, y_pos, true)
           FontAwesome:draw(info.icon, icon_x, icon_y, font_size, color)
-          surface.SetDrawColor(color)
-          surface.draw_circle_outline(circle_x, circle_y, circle_size, thickness, 64)
+          draw_circle_outline(circle_x, circle_y, circle_size, thickness, color)
         render.SetScissorRect(0, 0, 0, 0, false)
       end
     end

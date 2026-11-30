@@ -35,8 +35,7 @@ local math_clamp = math.Clamp
 local math_max = math.max
 local math_floor = math.floor
 local text_size = util.text_size
-local draw_rounded_box = draw.RoundedBox
-local draw_rounded_box_ex = draw.RoundedBoxEx
+const rounded_box = Shadow.rounded_box
 local draw_simple_text = draw.SimpleText
 local textured_rect = draw.textured_rect
 local surface_set_draw_color = surface.SetDrawColor
@@ -49,6 +48,17 @@ local color_slot_gradient = Color(255, 255, 255, 10)
 local color_perm_not_set = Color(150, 158, 178)
 local color_frame_shadow = Color(0, 0, 0, 60)
 local color_bar_text_shadow = Color(0, 0, 0, 160)
+local color_tab_menu_blur = Color(255, 255, 255)
+
+const top_corners = { bl = 0, br = 0 }
+const bottom_corners = { tl = 0, tr = 0 }
+const card_options = { border = 1 }
+const frame_shadow_options = {
+  fill = false,
+  shadow = { x = 0, y = 1, blur = 4, spread = 1, color = color_frame_shadow }
+}
+const main_menu_options = { fill = false, blur = 12 }
+const tab_menu_options = { fill = false, blur = 6 }
 
 THEME.author        = 'TeslaCloud Studios'
 THEME.id            = 'factory'
@@ -185,10 +195,10 @@ function THEME:PaintCard(x, y, w, h, radius, fill, border)
   end
 
   if border then
-    draw_rounded_box(radius, x, y, w, h, border)
-    draw_rounded_box(math_max(radius - 1, 0), x + 1, y + 1, w - 2, h - 2, fill)
+    card_options.border_color = border
+    rounded_box(x, y, w, h, fill, radius, card_options)
   else
-    draw_rounded_box(radius, x, y, w, h, fill)
+    rounded_box(x, y, w, h, fill, radius)
   end
 end
 
@@ -206,8 +216,8 @@ function THEME:PaintTitleTag(text, x, y, font)
   local w, h = text_w + padding_x * 2, text_h + padding_y * 2
   local radius = self:get_option('corner_radius_small')
 
-  draw_rounded_box_ex(radius, x, y, w, h, self:get_color('surface_header'), true, true, false, false)
-  draw_rounded_box(0, x, y + h - math.scale(2), w, math.scale(2), self:get_color('accent'))
+  rounded_box(x, y, w, h, self:get_color('surface_header'), radius, top_corners)
+  rounded_box(x, y + h - math.scale(2), w, math.scale(2), self:get_color('accent'))
   draw_simple_text(text, font, x + padding_x, y + padding_y, self:get_color('text'))
 
   return w, h
@@ -252,9 +262,9 @@ function THEME:PaintRow(panel, w, h, dark, hovered)
   local radius = self:get_option('corner_radius_small')
 
   if hovered then
-    draw_rounded_box(radius, 0, 0, w, h, self:get_color('main_light'))
+    rounded_box(0, 0, w, h, self:get_color('main_light'), radius)
   elseif dark then
-    draw_rounded_box(radius, 0, 0, w, h, self:get_color('surface_raised'))
+    rounded_box(0, 0, w, h, self:get_color('surface_raised'), radius)
   end
 end
 
@@ -290,22 +300,11 @@ function THEME:PaintFrame(panel, w, h)
   local _text_w, text_h = text_size(text, font)
 
   DisableClipping(true)
-    draw_rounded_box(radius + 2, -2, -1, w + 4, h + 4, color_frame_shadow)
+    rounded_box(0, 0, w, h, nil, radius, frame_shadow_options)
   DisableClipping(false)
 
   self:PaintCard(0, 0, w, h, radius, self:get_color('surface'))
-  draw_rounded_box_ex(
-    math_max(radius - 1, 0),
-    1,
-    1,
-    w - 2,
-    header - 1,
-    self:get_color('surface_header'),
-    true,
-    true,
-    false,
-    false
-  )
+  rounded_box(1, 1, w - 2, header - 1, self:get_color('surface_header'), math_max(radius - 1, 0), top_corners)
 
   surface_set_draw_color(self:get_color('border'))
   surface_draw_rect(1, header, w - 2, 1)
@@ -334,7 +333,7 @@ function THEME:PaintMainMenu(_panel, width, height)
   local padding             = math.scale(16)
   local text_padding        = math.scale(8)
 
-  draw.blur_box(0, 0, width, height)
+  rounded_box(0, 0, width, height, color_white, 0, main_menu_options)
 
   surface_set_draw_color(self:get_color('menu_background'))
   surface_draw_rect(0, 0, width, height)
@@ -496,8 +495,8 @@ function THEME:PaintDeathScreen(cur_time, scrw, scrh)
 
   local bar_x, bar_y = scrw * 0.5 - bar_w * 0.5, y + died_h + respawn_h + padding
 
-  draw_rounded_box(bar_h * 0.5, bar_x, bar_y, bar_w, bar_h, self:get_color('surface_raised'))
-  draw_rounded_box(bar_h * 0.5, bar_x, bar_y, bar_w * bar_value * 0.01, bar_h, self:get_color('accent'))
+  rounded_box(bar_x, bar_y, bar_w, bar_h, self:get_color('surface_raised'), bar_h * 0.5)
+  rounded_box(bar_x, bar_y, bar_w * bar_value * 0.01, bar_h, self:get_color('accent'), bar_h * 0.5)
 
   if respawn_time <= 3 then
     client.white_alpha = math_clamp(255 * (1.5 - respawn_time * 0.5), 0, 255)
@@ -511,7 +510,7 @@ end
 -- @param width [Number panel width]
 -- @param height [Number panel height]
 function THEME:PaintSidebar(_panel, width, height)
-  draw_rounded_box(self:get_option('corner_radius'), 0, 0, width, height, self:get_color('surface_sunken'))
+  rounded_box(0, 0, width, height, self:get_color('surface_sunken'), self:get_option('corner_radius'))
 end
 
 --- Returns the corner radius of a HUD bar: its own, or the small radius of the theme.
@@ -546,13 +545,13 @@ end
 function THEME:PaintBarHindrance(bar_info)
   local length = bar_info.width * (bar_info.hinder_value / bar_info.max_value)
 
-  draw_rounded_box(
-    self:get_bar_radius(bar_info),
+  rounded_box(
     bar_info.x + bar_info.width - length - 1,
     bar_info.y + 1,
     length,
     bar_info.height - 2,
-    bar_info.hinder_color
+    bar_info.hinder_color,
+    self:get_bar_radius(bar_info)
   )
 end
 
@@ -570,13 +569,13 @@ function THEME:PaintBarFill(bar_info)
   local trail_color     = with_alpha(color, 110)
 
   if real_fill_width < fill_width then
-    draw_rounded_box(radius, x, y, fill_w, fill_h, trail_color)
-    draw_rounded_box(radius, x, y, math_max(real_fill_width - 2, 0), fill_h, color)
+    rounded_box(x, y, fill_w, fill_h, trail_color, radius)
+    rounded_box(x, y, math_max(real_fill_width - 2, 0), fill_h, color, radius)
   elseif real_fill_width > fill_width then
-    draw_rounded_box(radius, x, y, math_max(real_fill_width - 2, 0), fill_h, trail_color)
-    draw_rounded_box(radius, x, y, fill_w, fill_h, color)
+    rounded_box(x, y, math_max(real_fill_width - 2, 0), fill_h, trail_color, radius)
+    rounded_box(x, y, fill_w, fill_h, color, radius)
   else
-    draw_rounded_box(radius, x, y, fill_w, fill_h, color)
+    rounded_box(x, y, fill_w, fill_h, color, radius)
   end
 end
 
@@ -623,7 +622,7 @@ function THEME:PaintOverAdminPanel(_panel, width, height)
   local text_y          = height + footer * 0.5 - text_h * 0.5
 
   DisableClipping(true)
-    draw_rounded_box_ex(radius, 0, height, width, footer, self:get_color('surface_sunken'), false, false, true, true)
+    rounded_box(0, height, width, footer, self:get_color('surface_sunken'), radius, bottom_corners)
     draw_simple_text(name_text, font, padding, text_y, text_color)
 
     if version then
@@ -744,13 +743,13 @@ end
 function THEME:PaintScoreboardPlayer(panel, w, h)
   local hovered = panel:IsHovered() or panel:IsChildHovered()
 
-  draw_rounded_box(
-    self:get_option('corner_radius_small'),
+  rounded_box(
     0,
     0,
     w,
     h,
-    hovered and self:get_color('main_light') or self:get_color('surface_raised')
+    hovered and self:get_color('main_light') or self:get_color('surface_raised'),
+    self:get_option('corner_radius_small')
   )
 end
 
@@ -766,17 +765,18 @@ function THEME:PaintTabMenuButtonPanel(_panel, width, height)
   surface_draw_rect(0, height - 1, width, 1)
 end
 
---- Blurs the screen behind the tab menu, easing the blur size toward the blur target of
--- the menu, and tints it so that the panels on top of it stand out.
+--- Blurs the screen behind the tab menu, easing the opacity of the blur toward the blur
+-- target of the menu, and tints it so that the panels on top of it stand out.
 -- @param panel [Panel the tab menu]
 -- @param width [Number panel width]
 -- @param height [Number panel height]
 function THEME:PaintTabMenu(panel, width, height)
-  local fraction = FrameTime() * 8
+  local blur_alpha = Lerp(FrameTime() * 8, panel.blur_alpha or 0, panel.blur_target or 1)
 
-  Flux.blur_size = Lerp(fraction, Flux.blur_size, panel.blur_target)
+  panel.blur_alpha = blur_alpha
+  color_tab_menu_blur.a = 255 * blur_alpha
 
-  draw.blur_panel(panel)
+  rounded_box(0, 0, width, height, color_tab_menu_blur, 0, tab_menu_options)
 
   surface_set_draw_color(self:get_color('scrim'))
   surface_draw_rect(0, 0, width, height)
@@ -836,7 +836,7 @@ function THEME:PaintTabInventoryBackground(panel, _w, _h)
         radius,
         self:get_color('surface')
       )
-      draw_rounded_box(radius - 1, x, y, player_w, player_h, color_model_background)
+      rounded_box(x, y, player_w, player_h, color_model_background, math_max(radius - 1, 0))
       textured_rect(self:get_material('gradient_up'), x, y, player_w, player_h, color_slot_gradient)
       self:PaintTitleTag(text, x - padding, y - padding - text_h - math.scale(8), font)
     DisableClipping(false)
@@ -898,18 +898,7 @@ function THEME:PaintCharacterPanel(panel, w, h)
     local font            = self:get_font('main_menu_titles')
     local name_w, name_h  = text_size(char_data.name, font)
 
-    draw_rounded_box_ex(
-      radius,
-      1,
-      1,
-      w - 2,
-      name_h + math.scale(8),
-      self:get_color('surface_header'),
-      true,
-      true,
-      false,
-      false
-    )
+    rounded_box(1, 1, w - 2, name_h + math.scale(8), self:get_color('surface_header'), radius, top_corners)
     draw_simple_text(char_data.name, font, w * 0.5 - name_w * 0.5, math.scale(4), self:get_color('schema_text'))
   end
 end

@@ -40,7 +40,7 @@ local text_size = util.text_size
 local font_size = util.font_size
 local wrap_text = util.wrap_text
 local draw_simple_text = draw.SimpleText
-local draw_rounded_box = draw.RoundedBox
+const rounded_box = Shadow.rounded_box
 local surface_set_draw_color = surface.SetDrawColor
 local surface_draw_rect = surface.DrawRect
 local is_key_down = input.IsKeyDown
@@ -52,6 +52,7 @@ local get_option = Theme.get_option
 
 const fade_time = 0.1
 const screen_margin = 8
+const card_options = {}
 
 local tooltip_delay = GetConVar('tooltip_delay')
 
@@ -610,13 +611,13 @@ end
 function PANEL:Paint(w, h)
   if !self.is_laid_out then return end
 
-  local radius = self.radius
   local line_weight = self.line_weight
 
-  draw_rounded_box(radius, 0, 0, w, h, self.border_color)
-  draw_rounded_box(math_max(radius - line_weight, 0), line_weight, line_weight, w - line_weight * 2,
-    h - line_weight * 2, self.fill_color)
-  draw_rounded_box(0, self.strip_x, self.strip_y, self.strip_width, self.strip_height, self.strip_color)
+  card_options.border = line_weight
+  card_options.border_color = self.border_color
+
+  rounded_box(0, 0, w, h, self.fill_color, self.radius, card_options)
+  rounded_box(self.strip_x, self.strip_y, self.strip_width, self.strip_height, self.strip_color)
 
   surface_set_draw_color(self.divider_color)
 

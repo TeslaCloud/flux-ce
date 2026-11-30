@@ -134,7 +134,7 @@ do
       local diff_time = CurTime() - self.request_sent
       local text = ''
 
-      draw.RoundedBox(0, 0, 0, w, h, color_black_transparent)
+      Shadow.rounded_box(0, 0, w, h, color_black_transparent)
 
       if diff_time > 15 then
         text = t'ui.char_create.error.fatal'

@@ -16,7 +16,7 @@ function Animations:ContextMenuCreated(context_menu)
   panel:SetPos(scale_x(100), ScrH() * 0.7)
   panel:DockPadding(scale_x(4), math.scale(4), scale_x(4), math.scale(4))
   panel.Paint = function(_pnl, w, h)
-    draw.RoundedBox(0, 0, 0, w, h, panel_color)
+    Shadow.rounded_box(0, 0, w, h, panel_color)
   end
 
   local title = vgui.Create('DLabel', panel)

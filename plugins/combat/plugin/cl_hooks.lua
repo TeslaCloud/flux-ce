@@ -42,11 +42,11 @@ function CombatSystem:PostDrawTranslucentRenderables(depth, skybox)
 
     cam.Start3D2D(circle_pos, circle_ang, 1)
       surface.SetDrawColor(35, 210, 250)
-      surface.draw_circle_outline(0, 0, walk_speed, 3, 50)
+      Shadow.draw_circle_outline(0, 0, walk_speed, 3)
 
       if run_speed > walk_speed then
         surface.SetDrawColor(255, 220, 75)
-        surface.draw_circle_outline(0, 0, run_speed, 3, 50)
+        Shadow.draw_circle_outline(0, 0, run_speed, 3)
       end
     cam.End3D2D()
   end

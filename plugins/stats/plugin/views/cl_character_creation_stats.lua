@@ -11,6 +11,7 @@ local math_scale = math.scale
 local math_scale_x = math.scale_x
 local get_font = Theme.get_font
 local panel_background = Color(0, 0, 0, 100)
+const outline_options = { fill = false, border = 2 }
 
 local PANEL = {}
 PANEL.id = 'stats'
@@ -93,7 +94,7 @@ function PANEL:on_open(parent)
   self.attributes_list:Dock(LEFT)
   self.attributes_list:GetCanvas():DockPadding(math_scale_x(4), math_scale(4), math_scale_x(4), math_scale(4))
   self.attributes_list.Paint = function(_pnl, w, h)
-    draw.RoundedBox(0, 0, 0, w, h, panel_background)
+    Shadow.rounded_box(0, 0, w, h, panel_background)
   end
 
   self.attribute_panel = vgui.Create('DScrollPanel', self)
@@ -102,7 +103,7 @@ function PANEL:on_open(parent)
   self.attribute_panel:Dock(RIGHT)
   self.attribute_panel:GetCanvas():DockPadding(math_scale_x(48), math_scale(32), math_scale_x(48), math_scale(32))
   self.attribute_panel.Paint = function(_pnl, w, h)
-    draw.RoundedBox(0, 0, 0, w, h, panel_background)
+    Shadow.rounded_box(0, 0, w, h, panel_background)
   end
 
   self.attribute_panel.rebuild = function(pnl)
@@ -222,7 +223,10 @@ function PANEL:on_open(parent)
     stat_line.attribute_table = attribute_table
     stat_line.Paint = function(pnl, w, h)
       if selected_attribute and selected_attribute.attribute_id == pnl.attribute_table.attribute_id then
-        draw.box_outlined(0, 0, 0, w, h, 2, Theme.get_color('accent'), 0)
+        local accent = Theme.get_color('accent')
+
+        outline_options.border_color = accent
+        Shadow.rounded_box(0, 0, w, h, accent, 0, outline_options)
       end
     end
 

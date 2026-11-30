@@ -4,6 +4,7 @@
 -- `fl_button`; the species chooser of the character creation uses it.
 
 local math_clamp = math.Clamp
+const outline_options = { fill = false }
 
 local PANEL = {}
 PANEL.cur_amt = 160
@@ -38,9 +39,11 @@ function PANEL:PaintOver(w, h)
   surface.DrawRect(0, 0, w, h)
 
   if active then
-    local thickness = math.scale(3)
+    local accent = Theme.get_color('accent')
 
-    draw.box_outlined(0, 0, 0, w, h, thickness, Theme.get_color('accent'))
+    outline_options.border = math.scale(3)
+    outline_options.border_color = accent
+    Shadow.rounded_box(0, 0, w, h, accent, 0, outline_options)
   end
 end
 

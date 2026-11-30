@@ -39,10 +39,8 @@ end
 
 vgui.Register('lumen_view', PANEL, 'EditablePanel')
 
-local draw_rounded_box     = draw.RoundedBox
-local surface_set_color    = surface.SetDrawColor
-local surface_draw_rect    = surface.DrawRect
-local surface_draw_outline = surface.DrawOutlinedRect
+const rounded_box = Shadow.rounded_box
+const border_options = { border = 1 }
 
 --- Draws the background and the border that a resolved style asks for.
 -- @param panel [Panel a panel with a `lumen_style`]
@@ -60,39 +58,12 @@ function Lumen.paint_box(panel, w, h, background)
   local radius = style.radius or 0
 
   if border then
-    local border_width = style.border_width or 1
+    border_options.border = style.border_width or 1
+    border_options.border_color = border
+    border_options.fill = background != nil
 
-    if radius > 0 then
-      draw_rounded_box(radius, 0, 0, w, h, border)
-
-      if background then
-        draw_rounded_box(
-          math.max(radius - border_width, 0),
-          border_width,
-          border_width,
-          w - border_width * 2,
-          h - border_width * 2,
-          background
-        )
-      end
-    else
-      if background then
-        surface_set_color(background)
-        surface_draw_rect(0, 0, w, h)
-      end
-
-      surface_set_color(border)
-
-      for i = 0, border_width - 1 do
-        surface_draw_outline(i, i, w - i * 2, h - i * 2)
-      end
-    end
+    rounded_box(0, 0, w, h, background or border, radius, border_options)
   elseif background then
-    if radius > 0 then
-      draw_rounded_box(radius, 0, 0, w, h, background)
-    else
-      surface_set_color(background)
-      surface_draw_rect(0, 0, w, h)
-    end
+    rounded_box(0, 0, w, h, background, radius)
   end
 end

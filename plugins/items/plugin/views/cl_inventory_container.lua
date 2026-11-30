@@ -14,6 +14,7 @@
 local math_scale = math.scale
 local math_scale_x = math.scale_x
 local default_scrim_color = Color(10, 12, 18, 150)
+const blur_options = { fill = false, blur = 6 }
 
 local PANEL = {}
 PANEL.title = 'ui.inventory.container'
@@ -46,8 +47,7 @@ function PANEL:Init()
 
   self:create_own_inventories(PLAYER:get_inventories())
 
-  draw.set_blur_size(6)
-  Flux.blur_update_fps = 0
+  Shadow.set_blur_fps(0)
 end
 
 --- Creates the panels of the local player's main inventory and pockets, at the center of
@@ -93,7 +93,7 @@ end
 -- @param w [Number]
 -- @param h [Number]
 function PANEL:Paint(w, h)
-  draw.blur_panel(self)
+  Shadow.rounded_box(0, 0, w, h, color_white, 0, blur_options)
 
   surface.SetDrawColor(Theme.get_color('scrim', default_scrim_color))
   surface.DrawRect(0, 0, w, h)
@@ -103,7 +103,7 @@ end
 
 --- Tells the server that the opened inventories have been closed.
 function PANEL:OnRemove()
-  Flux.blur_update_fps = 8
+  Shadow.set_blur_fps()
 
   Cable.send('fl_inventory_close', self:get_inventory_ids())
 end

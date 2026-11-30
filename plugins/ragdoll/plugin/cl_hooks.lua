@@ -56,7 +56,7 @@ function Ragdoll:HUDPaint()
   local getting_up = is_getting_up()
   local text = nil
 
-  draw.RoundedBox(0, 0, 0, scrw, scrh, knocked_out and knocked_out_color or fallen_color)
+  Shadow.rounded_box(0, 0, scrw, scrh, knocked_out and knocked_out_color or fallen_color)
 
   if knocked_out then
     text = t'ui.hud.knocked_out'

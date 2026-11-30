@@ -322,6 +322,7 @@ else
   local target_outline_color = Color(0, 0, 0)
   local loading_cog_color = Color(255, 255, 255)
   local accent_color = Color(255, 255, 255, 200)
+  local hover_line_options = { radius = 1, glow = { size = 6, intensity = 0.5 } }
   local gradient = { x = 0, w = 0, h = 0, snap = false }
 
   local function draw_gradient(gradient_x, gradient_y)
@@ -512,7 +513,7 @@ else
     render.SetScissorRect(0, 0, 0, 0, false)
 
     if alpha > 100 then
-      draw.line(box_x, y + height + desc_height + padding, ent_pos.x, ent_pos.y, accent_color)
+      Shadow.line(box_x, y + height + desc_height + padding, ent_pos.x, ent_pos.y, accent_color, 2, hover_line_options)
     end
 
     local col = target_text_color

@@ -68,13 +68,13 @@ function PANEL:Paint(w, h)
   local screen_x, screen_y = self:LocalToScreen(0, 0)
   local hovered = self:IsHovered() or self:IsChildHovered()
 
-  draw.RoundedBox(
-    Theme.get_option('corner_radius_small'),
+  Shadow.rounded_box(
     0,
     0,
     w,
     h,
-    get_color(hovered ? 'main_light' : 'surface_raised')
+    get_color(hovered ? 'main_light' : 'surface_raised'),
+    Theme.get_option('corner_radius_small')
   )
   simple_text(self.price, name_font, price_x, h * 0.5 - price_h * 0.5, get_color('accent_light'))
 

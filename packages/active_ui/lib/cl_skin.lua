@@ -10,10 +10,14 @@
 
 local set_draw_color = surface.SetDrawColor
 local draw_rect      = surface.DrawRect
-local rounded_box    = draw.RoundedBox
-local rounded_box_ex = draw.RoundedBoxEx
+const rounded_box    = Shadow.rounded_box
 local math_max       = math.max
 local math_floor     = math.floor
+
+const top_corners = { bl = 0, br = 0 }
+const card_options = { border = 1 }
+const active_tab_options = { bl = 0, br = 0, border = 1 }
+const frame_shadow_options = { fill = false, shadow = { x = 0, y = 1, blur = 3, spread = 1 } }
 
 --- Scales a size designed for 1080p like the stock Derma panels do, with `DermaScale.scale`.
 -- @param size [Number]
@@ -29,10 +33,10 @@ local close_hover_color = Color(228, 92, 104)
 
 local function card(radius, x, y, w, h, fill, border)
   if border then
-    rounded_box(radius, x, y, w, h, border)
-    rounded_box(math_max(radius - 1, 0), x + 1, y + 1, w - 2, h - 2, fill)
+    card_options.border_color = border
+    rounded_box(x, y, w, h, fill, radius, card_options)
   else
-    rounded_box(radius, x, y, w, h, fill)
+    rounded_box(x, y, w, h, fill, radius)
   end
 end
 
@@ -334,7 +338,7 @@ end
 function SKIN:PaintPanel(panel, w, h)
   if !panel.m_bBackground then return end
 
-  rounded_box(scale(self.radius_small), 0, 0, w, h, panel.m_bgColor or self.bg_color)
+  rounded_box(0, 0, w, h, panel.m_bgColor or self.bg_color, scale(self.radius_small))
 end
 
 --- Paints a soft drop shadow around a panel.
@@ -342,12 +346,8 @@ end
 -- @param w [Number width of the panel]
 -- @param h [Number height of the panel]
 function SKIN:PaintShadow(_panel, w, h)
-  local radius = scale(self.radius)
-  local shadow = self.frame_shadow
-
-  for i = 1, 3 do
-    rounded_box(radius + i, -i, -i + 1, w + i * 2, h + i * 2, with_alpha(shadow, shadow.a / (i * 2)))
-  end
+  frame_shadow_options.shadow.color = self.frame_shadow
+  rounded_box(0, 0, w, h, nil, scale(self.radius), frame_shadow_options)
 end
 
 --- Paints a window frame: a rounded card with a header band behind the title bar and a soft
@@ -367,7 +367,7 @@ function SKIN:PaintFrame(panel, w, h)
   end
 
   card(radius, 0, 0, w, h, focused and self.bg_color or self.bg_color_sleep, self.frame_border)
-  rounded_box_ex(math_max(radius - 1, 0), 1, 1, w - 2, header, self.frame_header, true, true, false, false)
+  rounded_box(1, 1, w - 2, header, self.frame_header, math_max(radius - 1, 0), top_corners)
 
   set_draw_color(self.frame_border)
   draw_rect(1, header + 1, w - 2, 1)
@@ -446,15 +446,9 @@ function SKIN:PaintRadioButton(panel, w, h)
 
   if checked then
     local inset = math_floor(w * 0.3)
+    local dot_w = w - inset * 2
 
-    rounded_box(
-      math_floor((w - inset * 2) * 0.5),
-      inset,
-      inset,
-      w - inset * 2,
-      h - inset * 2,
-      self.control_color_active
-    )
+    rounded_box(inset, inset, dot_w, h - inset * 2, self.control_color_active, math_floor(dot_w * 0.5))
   end
 end
 
@@ -516,7 +510,7 @@ function SKIN:PaintMenuOption(panel, w, h)
   if panel.m_bBackground and (panel.Hovered or panel.Highlight) then
     local inset = scale(3)
 
-    rounded_box(scale(self.radius_small), inset, 1, w - inset * 2, h - 2, self.control_color_highlight)
+    rounded_box(inset, 1, w - inset * 2, h - 2, self.control_color_highlight, scale(self.radius_small))
   end
 
   if panel:GetChecked() then
@@ -558,19 +552,14 @@ function SKIN:PaintTab(panel, w, h)
     return
   end
 
-  local radius = scale(self.radius_small)
-
-  rounded_box_ex(
-    radius,
+  rounded_box(
     0,
     scale(2),
     w,
     h - scale(2),
     panel.Hovered and self.control_color_highlight or self.colTabInactive,
-    true,
-    true,
-    false,
-    false
+    scale(self.radius_small),
+    top_corners
   )
 end
 
@@ -582,9 +571,9 @@ end
 function SKIN:PaintActiveTab(_panel, w, h)
   local radius = scale(self.radius_small)
 
-  rounded_box_ex(radius, 0, 0, w, h, self.frame_border, true, true, false, false)
-  rounded_box_ex(math_max(radius - 1, 0), 1, 1, w - 2, h, self.colTab, true, true, false, false)
-  rounded_box_ex(math_max(radius - 1, 0), 1, 1, w - 2, scale(2), self.control_color_active, true, true, false, false)
+  active_tab_options.border_color = self.frame_border
+  rounded_box(0, 0, w, h + 1, self.colTab, radius, active_tab_options)
+  rounded_box(1, 1, w - 2, scale(2), self.control_color_active, math_max(radius - 1, 0), top_corners)
 end
 
 local function paint_window_button(skin, panel, w, h, icon, hover)
@@ -634,7 +623,7 @@ end
 function SKIN:PaintVScrollBar(_panel, w, h)
   local inset = math_floor(w * 0.3)
 
-  rounded_box(math_floor((w - inset * 2) * 0.5), inset, 0, w - inset * 2, h, with_alpha(self.bg_color_dark, 120))
+  rounded_box(inset, 0, w - inset * 2, h, with_alpha(self.bg_color_dark, 120), math_floor((w - inset * 2) * 0.5))
 end
 
 --- Paints the track of a horizontal scroll bar.
@@ -644,7 +633,7 @@ end
 function SKIN:PaintHScrollBar(_panel, w, h)
   local inset = math_floor(h * 0.3)
 
-  rounded_box(math_floor((h - inset * 2) * 0.5), 0, inset, w, h - inset * 2, with_alpha(self.bg_color_dark, 120))
+  rounded_box(0, inset, w, h - inset * 2, with_alpha(self.bg_color_dark, 120), math_floor((h - inset * 2) * 0.5))
 end
 
 --- Paints the grip of a scroll bar as a rounded pill that lights up while hovered.
@@ -666,9 +655,9 @@ function SKIN:PaintScrollBarGrip(panel, w, h)
   local thickness = math.min(w, h) - inset * 2
 
   if w < h then
-    rounded_box(math_floor(thickness * 0.5), inset, 0, thickness, h, color)
+    rounded_box(inset, 0, thickness, h, color, math_floor(thickness * 0.5))
   else
-    rounded_box(math_floor(thickness * 0.5), 0, inset, w, thickness, color)
+    rounded_box(0, inset, w, thickness, color, math_floor(thickness * 0.5))
   end
 end
 
@@ -808,7 +797,7 @@ function SKIN:PaintTreeNodeButton(panel, _w, h)
 
   local text_w = panel:GetTextSize()
 
-  rounded_box(scale(self.radius_small), scale(38), 0, text_w + scale(6), h, self.listview_selected)
+  rounded_box(scale(38), 0, text_w + scale(6), h, self.listview_selected, scale(self.radius_small))
 end
 
 --- Paints a selection highlight.
@@ -816,7 +805,7 @@ end
 -- @param w [Number width of the panel]
 -- @param h [Number height of the panel]
 function SKIN:PaintSelection(_panel, w, h)
-  rounded_box(scale(self.radius_small), 0, 0, w, h, self.listview_selected)
+  rounded_box(0, 0, w, h, self.listview_selected, scale(self.radius_small))
 end
 
 --- Paints the knob of a slider as a filled circle.
@@ -853,7 +842,7 @@ function SKIN:PaintNumSlider(panel, w, h)
   local track_w = w - scale(15)
   local radius = math_floor(thickness * 0.5)
 
-  rounded_box(radius, x, y, track_w, thickness, with_alpha(self.bg_color_dark, 200))
+  rounded_box(x, y, track_w, thickness, with_alpha(self.bg_color_dark, 200), radius)
 
   local knob = panel.Slider and panel.Slider.Knob
 
@@ -861,7 +850,7 @@ function SKIN:PaintNumSlider(panel, w, h)
     local knob_x = knob:GetPos()
     local fill_w = math.Clamp(knob_x + knob:GetWide() * 0.5 - x, 0, track_w)
 
-    rounded_box(radius, x, y, fill_w, thickness, self.control_color_active)
+    rounded_box(x, y, fill_w, thickness, self.control_color_active, radius)
   end
 
   local notches = panel.m_iNotches
@@ -884,16 +873,10 @@ end
 -- @param h [Number height of the panel]
 function SKIN:PaintProgress(panel, w, h)
   local radius = scale(self.radius_small)
+  local fill_w = math_max((w - 2) * panel:GetFraction(), 0)
 
   card(radius, 0, 0, w, h, self.colTextEntryBG, self.frame_border)
-  rounded_box(
-    math_max(radius - 1, 0),
-    1,
-    1,
-    math_max((w - 2) * panel:GetFraction(), 0),
-    h - 2,
-    self.control_color_active
-  )
+  rounded_box(1, 1, fill_w, h - 2, self.control_color_active, math_max(radius - 1, 0))
 end
 
 --- Paints a collapsible category: a header band, and the frame of its contents while it is
@@ -912,7 +895,7 @@ function SKIN:PaintCollapsibleCategory(panel, w, h)
   end
 
   card(radius, 0, 0, w, h, self.bg_color, self.frame_border)
-  rounded_box_ex(math_max(radius - 1, 0), 1, 1, w - 2, header, self.colCollapsibleCategory, true, true, false, false)
+  rounded_box(1, 1, w - 2, header, self.colCollapsibleCategory, math_max(radius - 1, 0), top_corners)
 end
 
 --- Paints the background of a category list.

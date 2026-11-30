@@ -32,7 +32,7 @@ Cable.receive('fl_key_show_list', function(keys, entity)
         local line = vgui.Create('fl_base_panel')
         line:Dock(TOP)
         line.Paint = function(_pnl, w, h)
-          draw.RoundedBox(0, 0, 0, w, h, line_color)
+          Shadow.rounded_box(0, 0, w, h, line_color)
         end
 
         local button_size = line:GetTall() - 4

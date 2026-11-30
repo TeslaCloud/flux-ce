@@ -485,21 +485,19 @@ function ThirdPerson:HUDPaint()
     if !crosshair_hidden then
       local size = math.scale(2)
 
-      draw.RoundedBox(0, center_x - size * 0.5, center_y - size * 0.5, size, size, color_dot)
+      Shadow.rounded_box(center_x - size * 0.5, center_y - size * 0.5, size, size, color_dot)
     end
   elseif state == 'raised' and !self.aiming and !self.firing then
     local remaining = ((self.local_raise_until or 0) - CurTime()) / self.raise_grace
 
     if remaining > 0 then
-      draw.NoTexture()
-      surface.SetDrawColor(color_ring)
-      surface.draw_circle_outline_partial(
+      Shadow.draw_circle_outline_partial(
         math.Clamp(remaining * 100, 0, 100),
         center_x,
         center_y,
         math.scale(16),
         math.scale(2),
-        48
+        color_ring
       )
     end
   end

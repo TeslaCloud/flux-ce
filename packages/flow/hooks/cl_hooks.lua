@@ -12,6 +12,9 @@ local ScrH = ScrH
 local math_clamp = math.Clamp
 local surface_set_draw_color = surface.SetDrawColor
 local surface_draw_rect = surface.DrawRect
+const rounded_box = Shadow.rounded_box
+const draw_circle_outline = Shadow.draw_circle_outline
+const draw_circle_outline_partial = Shadow.draw_circle_outline_partial
 
 local color_loading_background = Color(10, 12, 17)
 local color_loading_text = Color(240, 242, 248)
@@ -178,16 +181,16 @@ function GM:HUDDrawScoreBoard()
     local scrw, scrh = ScrW(), ScrH()
     local w = util.text_size(text, font)
 
-    draw.RoundedBox(0, 0, 0, scrw, scrh, color_loading_background)
+    rounded_box(0, 0, scrw, scrh, color_loading_background)
     draw.SimpleText(text, font, scrw * 0.5 - w * 0.5, scrh - math.scale(128), color_loading_text)
 
-    local bar_w, bar_h = scrw / 3.5, math.scale(6)
-    local bar_x, bar_y = scrw * 0.5 - bar_w * 0.5, scrh - math.scale(80)
+    local bar_w, bar_h = math.floor(scrw / 3.5), math.scale(6)
+    local bar_x, bar_y = math.floor((scrw - bar_w) * 0.5), scrh - math.scale(80)
     local fill_w = math_clamp(bar_w * (percentage * 0.01), 0, bar_w - 2)
     local radius = math.floor(bar_h * 0.5)
 
-    draw.RoundedBox(radius, bar_x, bar_y, bar_w, bar_h, color_loading_bar)
-    draw.RoundedBox(radius, bar_x + 1, bar_y + 1, fill_w, bar_h - 2, color_loading_fill)
+    rounded_box(bar_x, bar_y, bar_w, bar_h, color_loading_bar, radius)
+    rounded_box(bar_x + 1, bar_y + 1, fill_w, bar_h - 2, color_loading_fill, radius)
 
     --- Called on the client every frame right after the loading screen has been drawn, for
     -- drawing on top of it. Gamemode (`GM`) handlers are not called.
@@ -281,12 +284,12 @@ function GM:HUDPaintAlive(_cur_time, _scrw, _scrh)
     local x, y = ScrC()
 
     surface_set_draw_color(0, 0, 0, 180 * alpha / 255)
-    surface.draw_circle_outline(x, y, 65, 5, 64)
+    draw_circle_outline(x, y, 65, 5)
 
     local text_color = Theme.get_color('text')
 
     surface_set_draw_color(text_color.r, text_color.g, text_color.b, alpha)
-    surface.draw_circle_outline_partial(math_clamp(percentage, 0, 100), x, y, 64, 3, 64)
+    draw_circle_outline_partial(math_clamp(percentage, 0, 100), x, y, 64, 3)
 
     PLAYER.circle_action_percentage = nil
   end
@@ -541,37 +544,6 @@ function GM:PopulateToolMenu()
   end
 
   hook.Run('SynchronizeTools')
-end
-
-local last_render = 0
-
---- Updates the blurred copy of the screen used by draw.blur_box and draw.blur_panel. Only
--- does so while something has requested the blur, and no more often than the blur update
--- interval unless Flux.blur_update_fps is 0.
-function GM:RenderScreenspaceEffects()
-  if Flux.should_render_blur then
-    local cur_time = CurTime()
-    local rt_texture = Flux.rt_texture
-    local update_fps = Flux.blur_update_fps
-
-    if update_fps == 0 or cur_time - last_render > 1 / update_fps then
-      local blur_size = Flux.blur_size or 12
-
-      render.PushRenderTarget(rt_texture)
-        surface_set_draw_color(255, 255, 255)
-        surface.SetMaterial(Flux.blur_material)
-        surface.DrawTexturedRect(0, 0, ScrW(), ScrH())
-        render.BlurRenderTarget(rt_texture, blur_size, blur_size, Flux.blur_passes or 8)
-      render.PopRenderTarget()
-
-      last_render = cur_time
-    end
-
-    Flux.blur_mat:SetTexture('$basetexture', rt_texture)
-    Flux.should_render_blur = false
-  else
-    Flux.should_render_blur = nil
-  end
 end
 
 --- Intercepts the undo bind and blocks it when the PlayerSoftUndo hook returns a value.

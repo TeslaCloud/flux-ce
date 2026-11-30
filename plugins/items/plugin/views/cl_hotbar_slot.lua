@@ -19,19 +19,19 @@
 
 local IsValid = IsValid
 local math_scale = math.scale
-local draw_rounded_box = draw.RoundedBox
+const rounded_box = Shadow.rounded_box
 local surface_set_draw_color = surface.SetDrawColor
 local surface_set_material = surface.SetMaterial
 local surface_draw_textured_rect = surface.DrawTexturedRect
 local get_color = Theme.get_color
 local get_option = Theme.get_option
-local draw_box_outlined = draw.box_outlined
 
 local slot_color = Color(30, 33, 44, 200)
 local slot_color_empty = Color(22, 24, 33, 170)
 local selected_ring_color = Color(236, 186, 86)
 local hovered_ring_color = Color(120, 150, 220)
 local dimmed_color = Color(10, 12, 17, 170)
+const ring_options = { fill = false }
 local key_texts = {}
 
 for slot = 0, 9 do
@@ -203,7 +203,7 @@ function PANEL:Paint(w, h)
   local background = (item_obj or self.fixed_icon) and get_color('surface_raised', slot_color)
     or get_color('surface_sunken', slot_color_empty)
 
-  draw_rounded_box(radius, 0, 0, w, h, background)
+  rounded_box(0, 0, w, h, background, radius)
 
   if self:IsDragging() then return end
 
@@ -240,7 +240,7 @@ function PANEL:PaintOver(w, h)
 
     if self.kind == 'pin' then
       if self.is_empty_pin then
-        draw_rounded_box(radius, 0, 0, w, h, dimmed_color)
+        rounded_box(0, 0, w, h, dimmed_color, radius)
       end
 
       self:draw_badge(self.amount_text, w - margin, h - self:get_badge_height() - margin, get_color('text'), true)
@@ -261,7 +261,9 @@ function PANEL:PaintOver(w, h)
     or self:IsHovered() and get_color('accent_light', hovered_ring_color)
 
   if ring_color then
-    draw_box_outlined(radius, 0, 0, w, h, self.ring_width, ring_color)
+    ring_options.border = self.ring_width
+    ring_options.border_color = ring_color
+    rounded_box(0, 0, w, h, ring_color, radius, ring_options)
   end
 end
 

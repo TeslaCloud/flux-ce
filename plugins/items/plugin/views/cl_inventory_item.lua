@@ -11,7 +11,8 @@ local IsValid = IsValid
 local isnumber = isnumber
 local math_scale = math.scale
 local draw_simple_text = draw.SimpleText
-local draw_rounded_box = draw.RoundedBox
+const rounded_box = Shadow.rounded_box
+const math_round = math.Round
 local surface_set_draw_color = surface.SetDrawColor
 local get_color = Theme.get_color
 local get_option = Theme.get_option
@@ -26,6 +27,7 @@ local slot_icon_color = Color(255, 255, 255, 70)
 local slot_badge_color = Color(10, 12, 17, 200)
 local faded_backgrounds = setmetatable({}, { __mode = 'k' })
 local tinted_colors = setmetatable({}, { __mode = 'k' })
+const outline_options = { fill = false }
 
 --- Returns a translucent copy of a color, kept so that the same copy is used every frame.
 -- @param color [Color]
@@ -116,7 +118,7 @@ function PANEL:Paint(w, h)
 
   local is_dragging = self:IsDragging()
 
-  draw_rounded_box(radius, 0, 0, w, h, draw_color)
+  rounded_box(0, 0, w, h, draw_color, radius)
 
   if !is_dragging then
     self:paint_item_background(w, h, radius)
@@ -143,7 +145,9 @@ function PANEL:Paint(w, h)
   Theme.hook('PaintItemSlot', self, w, h)
 
   if outline_color then
-    draw.box_outlined(radius, 0, 0, w, h, math.max(math_scale(2), 2), outline_color)
+    outline_options.border = math.max(math_scale(2), 2)
+    outline_options.border_color = outline_color
+    rounded_box(0, 0, w, h, outline_color, radius, outline_options)
   end
 
   if item_obj and item_obj.paint_slot then
@@ -168,7 +172,7 @@ function PANEL:paint_item_background(w, h, radius)
     faded_backgrounds[background_color] = faded_color
   end
 
-  draw_rounded_box(radius, 0, 0, w, h, faded_color)
+  rounded_box(0, 0, w, h, faded_color, radius)
 end
 
 --- Draws a small rounded label with a text on the slot.
@@ -181,13 +185,15 @@ function PANEL:draw_badge(text, x, y, color, align_right)
   local font = Theme.get_font('text_smallest')
   local text_w, text_h = util.text_size(text, font)
   local padding = math_scale(4)
-  local w, h = text_w + padding * 2, text_h + padding
+  local w, h = math_round(text_w + padding * 2), math_round(text_h + padding)
 
   if align_right then
     x -= w
   end
 
-  draw_rounded_box(math.floor(h * 0.5), x, y, w, h, slot_badge_color)
+  x, y = math_round(x), math_round(y)
+
+  rounded_box(x, y, w, h, slot_badge_color, math.floor(h * 0.5))
   draw_simple_text(text, font, x + padding, y + padding * 0.5, color)
 end
 

@@ -2,7 +2,6 @@
 -- the placement preview of the Text Tool and the Picture Placer. What a text or picture needs
 -- for drawing and does not change is worked out once and kept in its `draw_cache` field.
 
-local blur_texture = Material('pp/blurscreen')
 local Color = Color
 local clamp = math.Clamp
 local sqrt = math.sqrt
@@ -10,7 +9,7 @@ local abs = math.abs
 local sin = math.sin
 local start_3d2d = cam.Start3D2D
 local end_3d2d = cam.End3D2D
-local rounded_box = draw.RoundedBox
+const rounded_box = Shadow.rounded_box
 local simple_text = draw.SimpleText
 local fade_scale = 255 / 256
 local box_color = Color(0, 0, 0)
@@ -22,6 +21,7 @@ local picture_color = Color(255, 255, 255)
 local preview_bar_color = Color(255, 255, 255, 40)
 local preview_invalid_color = Color(255, 0, 0, 40)
 local placeholder_name = Material('vgui/wave'):GetName()
+const blurred_box_options = { fill = false, blur = { size = 8, live = true } }
 
 --- Draws the bars of the boxed text styles 7, 8 and 9 around a text box.
 -- @param style [Number text style]
@@ -32,21 +32,21 @@ local placeholder_name = Material('vgui/wave'):GetName()
 -- @param color [Color color of the bars]
 local function draw_text_bars(style, x, y, w, h, color)
   if style == 7 or style == 8 then
-    rounded_box(0, x, y, w, 6, color)
-    rounded_box(0, x, y + h + 26, w, 6, color)
+    rounded_box(x, y, w, 6, color)
+    rounded_box(x, y + h + 26, w, 6, color)
   elseif style == 9 then
     local rect_width = (w / 3 - w / 6) * 0.75
     local middle_width = w / 1.75
     local middle_x = -middle_width * 0.5
 
-    rounded_box(0, x, y - 6, rect_width, 10, color)
-    rounded_box(0, x, y + h + 22, rect_width, 10, color)
+    rounded_box(x, y - 6, rect_width, 10, color)
+    rounded_box(x, y + h + 22, rect_width, 10, color)
 
-    rounded_box(0, x + w - rect_width, y - 6, rect_width, 10, color)
-    rounded_box(0, x + w - rect_width, y + h + 22, rect_width, 10, color)
+    rounded_box(x + w - rect_width, y - 6, rect_width, 10, color)
+    rounded_box(x + w - rect_width, y + h + 22, rect_width, 10, color)
 
-    rounded_box(0, middle_x, y, middle_width, 4, color)
-    rounded_box(0, middle_x, y + h + 22, middle_width, 4, color)
+    rounded_box(middle_x, y, middle_width, 4, color)
+    rounded_box(middle_x, y + h + 22, middle_width, 4, color)
   end
 end
 
@@ -87,51 +87,6 @@ local function cache_picture(v)
   end
 
   return cache, material
-end
-
---- Draws the blurred box of text style 10 through the stencil, and puts the blur amount of the
--- shared screen blur material back afterwards.
--- @param x [Number left edge of the box]
--- @param y [Number top edge of the box]
--- @param w [Number width of the box]
--- @param h [Number height of the box]
--- @param back_color [Color secondary color of the text]
-local function draw_blur_box(x, y, w, h, back_color)
-  render.ClearStencil()
-  render.SetStencilEnable(true)
-  render.SetStencilCompareFunction(STENCIL_ALWAYS)
-  render.SetStencilPassOperation(STENCIL_REPLACE)
-  render.SetStencilFailOperation(STENCIL_KEEP)
-  render.SetStencilZFailOperation(STENCIL_KEEP)
-  render.SetStencilWriteMask(254)
-  render.SetStencilTestMask(254)
-  render.SetStencilReferenceValue(75)
-
-  surface.SetDrawColor(255, 255, 255, 10)
-  surface.DrawRect(x, y, w, h)
-
-  render.SetStencilCompareFunction(STENCIL_EQUAL)
-
-  render.SetMaterial(blur_texture)
-
-  local previous = blur_texture:GetFloat('$blur')
-
-  for j = 0, 1, 0.3 do
-    blur_texture:SetFloat('$blur', j * 8)
-    blur_texture:Recompute()
-    render.UpdateScreenEffectTexture()
-    render.DrawScreenQuad()
-  end
-
-  if previous then
-    blur_texture:SetFloat('$blur', previous)
-    blur_texture:Recompute()
-  end
-
-  render.SetStencilEnable(false)
-
-  surface.SetDrawColor(back_color.r, back_color.g, back_color.b, 10)
-  surface.DrawRect(x, y, w, h)
 end
 
 --- Draws every placed 3D text and picture within fade range of the local player,
@@ -197,11 +152,12 @@ function SurfaceText:PostDrawOpaqueRenderables(depth, skybox)
           end
 
           if style == 10 then
-            draw_blur_box(box_x, box_y, box_w, h + 32, back_color)
+            rounded_box(box_x, box_y, box_w, h + 32, color_white, 0, blurred_box_options)
+            rounded_box(box_x, box_y, box_w, h + 32, box_color:copy_from(back_color, 10))
           elseif style != 8 and style != 9 then
             local fill_color = box_color:copy_from(back_color, clamp(fade_alpha, 0, box_alpha))
 
-            rounded_box(0, box_x, box_y, box_w, h + 32, fill_color)
+            rounded_box(box_x, box_y, box_w, h + 32, fill_color)
           end
 
           bar_color.a = clamp(fade_alpha, 0, box_alpha)
@@ -288,7 +244,7 @@ function SurfaceText:draw_text_preview()
         box_color.b = tool:GetClientNumber('b2', 0)
         box_color.a = 40
 
-        rounded_box(0, bar_x, bar_y, wide, h + 32, box_color)
+        rounded_box(bar_x, bar_y, wide, h + 32, box_color)
       end
 
       draw_text_bars(style, bar_x, bar_y, wide, h, preview_bar_color)
@@ -321,7 +277,7 @@ function SurfaceText:draw_picture_preview()
 
       draw.textured_rect(URLMaterial(url), -width * 0.5, -height * 0.5, width, height, picture_color)
     else
-      rounded_box(0, -width * 0.5, -height * 0.5, width, height, preview_invalid_color)
+      rounded_box(-width * 0.5, -height * 0.5, width, height, preview_invalid_color)
     end
   end_3d2d()
 end

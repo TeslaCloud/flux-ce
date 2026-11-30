@@ -57,5 +57,5 @@ function Stamina:HUDPaint()
   bar_color.a = 200 * cur_alpha
 
   draw.textured_rect(Theme.get_material('gradient'), x - 2, y - 2, w + 4, h + 4, shadow_color)
-  draw.RoundedBox(0, x, y, cur_wide, h, bar_color)
+  Shadow.rounded_box(x, y, cur_wide, h, bar_color)
 end

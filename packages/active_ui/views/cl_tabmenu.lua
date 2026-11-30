@@ -11,7 +11,6 @@
 -- opened or closed goes through `Flux.TabMenu`.
 
 local IsValid = IsValid
-local blur_strength = 6
 
 local PANEL = {}
 PANEL.menu_items = {}
@@ -24,9 +23,9 @@ PANEL.active_panel = nil
 function PANEL:Init()
   local scrw, scrh = ScrW(), ScrH()
 
-  draw.set_blur_size(1)
-  Flux.blur_update_fps = 0
-  self.blur_target = blur_strength
+  Shadow.set_blur_fps(0)
+  self.blur_alpha = 0
+  self.blur_target = 1
 
   self:SetPos(0, 0)
   self:SetSize(scrw, scrh)
@@ -261,7 +260,7 @@ function PANEL:set_faded(faded)
   if self.closing or self:is_faded() == faded then return end
 
   self.faded = faded
-  self.blur_target = faded ? 0 : blur_strength
+  self.blur_target = faded ? 0 : 1
 
   self:Stop()
   self:AlphaTo(faded ? 0 : 255, Theme.get_option('menu_anim_duration') * 0.5, 0)
@@ -296,7 +295,7 @@ function PANEL:close_menu()
     self:safe_remove()
 
     if Flux.tab_menu == self or !IsValid(Flux.tab_menu) then
-      Flux.blur_update_fps = 8
+      Shadow.set_blur_fps()
     end
   end)
 

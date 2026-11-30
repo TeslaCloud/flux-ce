@@ -35,12 +35,12 @@ function PANEL:Init()
 
   Theme.hook('MainMenuCreated', self)
 
-  Flux.blur_update_fps = 0
+  Shadow.set_blur_fps(0)
 end
 
---- Restores the blur update rate that was lowered while the menu was open.
+--- Sets the update rate of the blur, raised while the menu was open, back to the default.
 function PANEL:OnRemove()
-  Flux.blur_update_fps = 8
+  Shadow.set_blur_fps()
 end
 
 --- Draws the menu through the theme's PaintMainMenu hook.

@@ -11,7 +11,7 @@
 local math_clamp = math.clamp
 local math_floor = math.floor
 local math_scale = math.scale
-local draw_box = draw.box
+const rounded_box = Shadow.rounded_box
 local draw_simple_text = draw.SimpleText
 local get_color = Theme.get_color
 
@@ -402,7 +402,7 @@ end
 function PANEL:Paint(w, h)
   if Theme.hook('PaintAttributeRow', self, w, h) != nil then return end
 
-  draw.RoundedBox(Theme.get_option('corner_radius_small'), 0, 0, w, h, get_color('surface_raised'))
+  rounded_box(0, 0, w, h, get_color('surface_raised'), Theme.get_option('corner_radius_small'))
 
   if !self.attribute_table and !self.skill_table then return end
 
@@ -456,20 +456,20 @@ function PANEL:Paint(w, h)
   local boosted_w = math_floor(bar_w * self.boosted_fraction)
   local bar_radius = math_floor(bar_h * 0.5)
 
-  draw.RoundedBox(bar_radius, x, bar_y, bar_w, bar_h, background_color)
-  draw.RoundedBox(
-    bar_radius,
+  rounded_box(x, bar_y, bar_w, bar_h, background_color, bar_radius)
+  rounded_box(
     x,
     bar_y,
     math.min(base_w, boosted_w),
     bar_h,
-    get_color('attribute_level', get_color('accent'))
+    get_color('attribute_level', get_color('accent')),
+    bar_radius
   )
 
   if boosted_w > base_w then
-    draw_box(x + base_w, bar_y, boosted_w - base_w, bar_h, boost_color)
+    rounded_box(x + base_w, bar_y, boosted_w - base_w, bar_h, boost_color)
   elseif boosted_w < base_w then
-    draw_box(x + boosted_w, bar_y, base_w - boosted_w, bar_h, hindrance_color)
+    rounded_box(x + boosted_w, bar_y, base_w - boosted_w, bar_h, hindrance_color)
   end
 
   if self.details_text != '' then

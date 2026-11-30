@@ -24,7 +24,8 @@ end
 local max, min, abs, exp, sin = math.max, math.min, math.abs, math.exp, math.sin
 local clamp, round, scale = math.Clamp, math.Round, math.scale
 local get_text_size = surface.GetTextSize
-local rounded_box, simple_text = draw.RoundedBox, draw.SimpleText
+local simple_text = draw.SimpleText
+const rounded_box = Shadow.rounded_box
 local get_font, get_color, get_option = Theme.get_font, Theme.get_color, Theme.get_option
 local hop_scale = math.pi / 0.45
 
@@ -633,7 +634,7 @@ function DisplayTyping:draw_bubble(bubble, now)
   tint(text_color, metrics.text, alpha)
   tint(background_color, metrics.background, metrics.background.a * fraction)
 
-  rounded_box(rounding, x, y, w, h, background_color)
+  rounded_box(x, y, w, h, background_color, rounding)
 
   if bubble.edge then
     local direction_x, direction_y = bubble.direction_x, bubble.direction_y
@@ -672,12 +673,12 @@ function DisplayTyping:draw_bubble(bubble, now)
       local hop = cycle < 0.45 and sin(cycle * hop_scale) or 0
 
       rounded_box(
-        half_dot,
         left + i * dot_step,
         dot_top - hop * dot * 0.6,
         dot,
         dot,
-        tint(dot_color, accent, alpha * (0.45 + 0.55 * hop))
+        tint(dot_color, accent, alpha * (0.45 + 0.55 * hop)),
+        half_dot
       )
     end
 
@@ -714,7 +715,7 @@ function DisplayTyping:draw_bubble(bubble, now)
         simple_text(lines[i].text, text_font, left, line_y + (i - 1) * line_height, text_color)
       end
 
-      draw.box(
+      rounded_box(
         left + lines[line_count].w + caret,
         line_y + (line_count - 1) * line_height + line_height * 0.15,
         caret,

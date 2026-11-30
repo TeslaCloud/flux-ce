@@ -296,8 +296,8 @@ function Cinematics:draw(scrw, scrh)
   if bar_height > 0 then
     local bar_color = get_color('cinematic_bars', color_black)
 
-    draw.RoundedBox(0, 0, 0, scrw, bar_height, bar_color)
-    draw.RoundedBox(0, 0, scrh - bar_height, scrw, bar_height, bar_color)
+    Shadow.rounded_box(0, 0, scrw, bar_height, bar_color)
+    Shadow.rounded_box(0, scrh - bar_height, scrw, bar_height, bar_color)
   end
 
   local current = self.current

@@ -5,7 +5,7 @@
 -- `GetCrosshairColor` and `GetCrosshairGap` hooks; the plugin itself uses them to tint
 -- and narrow the crosshair when the player aims at a nearby player or item.
 
-local draw_rounded_box = draw.RoundedBox
+const rounded_box = Shadow.rounded_box
 
 PLUGIN:set_name('Crosshair')
 PLUGIN:set_author('TeslaCloud Studios')
@@ -87,13 +87,13 @@ function PLUGIN:HUDPaint()
     local bar_x, bar_y = center_x - size, center_y - size
     local dot_x, dot_y = center_x - half_size, center_y - half_size
 
-    draw_rounded_box(0, dot_x, dot_y, size, size, draw_color)
+    rounded_box(dot_x, dot_y, size, size, draw_color)
 
-    draw_rounded_box(0, dot_x - cur_gap, bar_y, size, double_size, secondary_draw_color)
-    draw_rounded_box(0, dot_x + cur_gap, bar_y, size, double_size, secondary_draw_color)
+    rounded_box(dot_x - cur_gap, bar_y, size, double_size, secondary_draw_color)
+    rounded_box(dot_x + cur_gap, bar_y, size, double_size, secondary_draw_color)
 
-    draw_rounded_box(0, bar_x, dot_y - cur_gap, double_size, size, secondary_draw_color)
-    draw_rounded_box(0, bar_x, dot_y + cur_gap, double_size, size, secondary_draw_color)
+    rounded_box(bar_x, dot_y - cur_gap, double_size, size, secondary_draw_color)
+    rounded_box(bar_x, dot_y + cur_gap, double_size, size, secondary_draw_color)
   end
 end
 

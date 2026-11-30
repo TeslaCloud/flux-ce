@@ -48,7 +48,7 @@ local math_clamp = math.Clamp
 -- copies are cached by color and alpha, so asking again for the same pair creates nothing;
 -- the returned color is shared and must not be changed.
 -- ```
--- draw.RoundedBox(radius, 0, 0, w, h, Theme.with_alpha(Theme.get_color('surface'), 240 * fraction))
+-- Shadow.rounded_box(0, 0, w, h, Theme.with_alpha(Theme.get_color('surface'), 240 * fraction), radius)
 -- ```
 -- @param color [Color]
 -- @param alpha [Number from 0 to 255, rounded down]

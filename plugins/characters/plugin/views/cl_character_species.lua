@@ -67,10 +67,10 @@ function PANEL:on_open(parent)
     label:SizeToContents()
     label:SetTall(label:GetTall() + math.scale(16))
     label.Paint = function(_pnl, w, h)
-      draw.RoundedBox(0, 0, 0, w, h, label_background)
+      Shadow.rounded_box(0, 0, w, h, label_background)
 
       if line_color then
-        draw.RoundedBox(0, 0, h - label_line_height, w, label_line_height, line_color)
+        Shadow.rounded_box(0, h - label_line_height, w, label_line_height, line_color)
       end
     end
 
