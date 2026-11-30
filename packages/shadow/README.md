@@ -150,11 +150,14 @@ keeps its size for 15 frames gets a raster of 4 texels per unit for it. A draw t
 raster queues it and draws nothing; the image appears from the next frame on. Sizes are taken as
 pixels, also inside `cam.Start3D2D` or under a model matrix. Raster targets reach 1024 texels,
 so images larger than 256 units get fewer texels per unit, 2 at 512 units, and softer edges
-beyond that. A raster costs its render target alone, 4 bytes per texel: 64 KB up to 32 units,
-256 KB up to 64, 1 MB up to 128 and 4 MB above; filling uses one shared scratch target per
-size with the depth and stencil buffer. Keep the source text static: at most 64 rasters
-exist, and the one drawn least recently is reused beyond that. Joins and caps of strokes are
-always round and fills follow the even-odd rule.
+beyond that. A raster's target costs 4 bytes per texel: 64 KB up to 32 units, 256 KB up to
+64, 1 MB up to 128 and 4 MB above. With a glow or a shadow, each blurred copy (one per blur
+radius, up to 4 per raster) adds a quarter of that. Filling uses one shared scratch target per
+size with the depth and stencil buffer. Keep the source text static: at most 64 rasters exist,
+the one drawn least recently is reused beyond that, and a raster slot keeps the target of every
+size it has held, with its blurred copies, for the rest of the session. Content outside of the
+view box is not drawn. Joins and caps of strokes are always round and fills follow the
+even-odd rule.
 
 The effects of an image work differently from those of the other shapes:
 
@@ -488,7 +491,7 @@ them):
 | `circle` | | circles, rings and sectors | 53 |
 | `circle_tex` | `circle` with `TEXTURED` | the same with a texture | 62 |
 | `circle_shadow` | `circle` with `SHADOW` | shadows and glows of rings and sectors | 90 |
-| `blur`, `blur_vs20` | | the blurred background | 29 |
+| `blur`, `blur_vs20` | | the blurred background | 29, 18 |
 | `svg` | | SVG images with their effects, four samples of the raster per pixel | 92 |
 | `shape_vs20` | | the vertex shader of every shape: the vertex color turned linear | 26 |
 

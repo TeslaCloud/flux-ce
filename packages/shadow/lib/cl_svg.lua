@@ -11,8 +11,12 @@
 -- none does or when the image keeps its size for 15 frames; the shader takes four bilinear
 -- samples a quarter of the pixel apart, which at 4 texels per unit average the 4 by 4 texels
 -- under the pixel and at 2 still cover it. The blurred copies that the glow and the shadow read
--- have half the side of the raster's target and hold the image at half that side in its middle,
--- with a margin of half the image for the blur.
+-- have half the side of the raster's target, at least 16 texels, and hold the image at half
+-- that side in its middle, with a margin of half the image for the blur.
+--
+-- A raster's target costs 4 bytes per texel, and each of its blurred copies, up to 4 of them,
+-- a quarter of that. A slot keeps a target of every size it has held, with their blurred
+-- copies, for the rest of the session.
 --
 -- Documents are filled in a scratch target per size, the only targets with a depth and stencil
 -- buffer, and copied into their own targets. Filling uses the stencil buffer instead of
@@ -52,6 +56,9 @@ const surface_draw_textured_rect_uv = surface.DrawTexturedRectUV
 const surface_get_alpha_multiplier = surface.GetAlphaMultiplier
 const render_override_blend = render.OverrideBlend
 const huge = math.huge
+const math_min = math.min
+const math_ceil = math.ceil
+const math_floor = math.floor
 const max_rasters = 64
 const max_blurs = 4
 const jobs_per_frame = 2
@@ -263,7 +270,7 @@ end
 local function stroke_shape(shape, mask)
   local half = math.max(shape.stroke_width * scale * 0.5, 0.5)
   local step = half > raster_tolerance ? 2 * math.acos(1 - raster_tolerance / half) : math.pi
-  local segments = math.Clamp(math.ceil(2 * math.pi / step), 8, 64)
+  local segments = math.Clamp(math_ceil(2 * math.pi / step), 8, 64)
 
   for k = 0, segments do
     local angle = 2 * math.pi * k / segments
@@ -305,9 +312,10 @@ end
 
 --- Fills a document into a render target, its view box in a square of the given size whose
 -- top left corner lies at `origin` texels on both axes. The document is filled in the scratch
--- target of the size, with its stencil buffer, and copied into the render target. With a blur
--- radius, the target receives the coverage of the image in its color channels, white on black,
--- blurred by that radius.
+-- target of the size, with its stencil buffer, and copied into the render target. A scissor
+-- rectangle keeps the fill to the texels whose centers lie in the view box, so content outside
+-- of the view box never reaches the target. With a blur radius, the target receives the
+-- coverage of the image in its color channels, white on black, blurred by that radius.
 -- @param raster [Map the raster whose document to fill]
 -- @param texture [ITexture the render target]
 -- @param size [Number side of the render target in texels]
@@ -320,12 +328,16 @@ local function rasterize(raster, texture, size, origin, major, blur_texels)
   local view_scale = major / entry.view_major
   local document = Shadow.Svg.parse(entry.source, raster_tolerance / view_scale)
 
+  local extent = major / raster.major
+
   scale = view_scale
   offset_x = origin - document.view_x * view_scale
   offset_y = origin - document.view_y * view_scale
 
   render.PushRenderTarget(scratch_target(size))
   render.Clear(0, 0, 0, 0, true, true)
+  render.SetScissorRect(math_floor(origin + 0.5), math_floor(origin + 0.5),
+    math_floor(origin + raster.inner_w * extent + 0.5), math_floor(origin + raster.inner_h * extent + 0.5), true)
   cam.Start2D()
   render.SetMaterial(fill_material)
   render.SetStencilEnable(true)
@@ -347,6 +359,7 @@ local function rasterize(raster, texture, size, origin, major, blur_texels)
   render_override_blend(false)
   render.SetStencilEnable(false)
   cam.End2D()
+  render.SetScissorRect(0, 0, 0, 0, false)
   render.CopyRenderTargetToTexture(texture)
   render.PopRenderTarget()
 
@@ -409,15 +422,16 @@ local function enqueue(job)
   queue[#queue + 1] = job
 end
 
---- Whether a raster can draw an image of a size: it holds 2 to 4 texels per unit along the
--- larger side, or it is as large as a raster gets and the image needs more.
+--- Whether a raster can draw an image of a size: it holds at least 2 texels per unit along the
+-- larger side and no more than a raster made for that size, or it is as large as a raster gets
+-- and the image needs more.
 -- @param raster [Map]
 -- @param side [Number the larger side of the image in units]
 -- @return [Boolean]
 local function fits(raster, side)
-  local ratio = raster.major / side
+  local major = raster.major
 
-  return ratio >= 2 and ratio <= 4 or raster.major == max_target and ratio < 2
+  return major >= 2 * side and major <= math_ceil(4 * side) or major == max_target and major < 2 * side
 end
 
 --- The texels along the larger side of a raster made for an image size: 4 per unit, rounded
@@ -425,7 +439,7 @@ end
 -- @param side [Number the larger side of the image in units]
 -- @return [Number]
 local function target_major(side)
-  return math.min(math.ceil(4 * side), max_target)
+  return math_min(math_ceil(4 * side), max_target)
 end
 
 --- Removes a raster from the list of its document.
@@ -448,14 +462,19 @@ end
 --- Gives a document a raster for an image size: 4 texels per unit along the larger side,
 -- rounded up to whole texels, from the top left corner of the smallest square power-of-two
 -- target that holds it. Targets reach 1024 texels, so an image larger than 256 units gets
--- fewer than 4 texels per unit. The raster is one more slot while there are fewer than the maximum, else
--- the one drawn least recently, taken from its document, preferring one of the same target
--- size. A slot keeps a target per size it has held: its render target, the materials bound to
--- it and its blurred copies, which the next document of that size in the slot fills again and
--- draws through without binding anything.
+-- fewer than 4 texels per unit. The raster is one more slot while there are fewer than the
+-- maximum, else one taken from its document: the least recently drawn slot of the same target
+-- size that was drawn neither in this frame nor in the one before, else the least recently
+-- drawn slot of all. With `keep`, which is never taken, the raster is optional: it is only
+-- made from a free slot or one drawn neither in this frame nor in the one before. A slot keeps
+-- a target per size it has held: its render target, the materials bound to it and its blurred
+-- copies, which the next document of that size in the slot fills again and draws through
+-- without binding anything.
 -- @param entry [Map the document]
 -- @param side [Number the larger side of the image in units]
-local function assign_raster(entry, side)
+-- @param keep=nil [Map a raster that is being drawn and must stay]
+-- @return [Boolean whether the document got a raster]
+local function assign_raster(entry, side, keep)
   local major = target_major(side)
   local size = min_target
 
@@ -469,21 +488,29 @@ local function assign_raster(entry, side)
     raster = { index = #rasters + 1, targets = {} }
     rasters[raster.index] = raster
   else
+    local recent = FrameNumber() - 1
     local oldest, oldest_same
 
     for k = 1, #rasters do
       local candidate = rasters[k]
 
-      if !oldest or candidate.last_drawn < oldest.last_drawn then
-        oldest = candidate
-      end
+      if candidate != keep then
+        local drawn = candidate.last_drawn
 
-      if candidate.size == size and (!oldest_same or candidate.last_drawn < oldest_same.last_drawn) then
-        oldest_same = candidate
+        if !oldest or drawn < oldest.last_drawn then
+          oldest = candidate
+        end
+
+        if candidate.size == size and drawn < recent and (!oldest_same or drawn < oldest_same.last_drawn) then
+          oldest_same = candidate
+        end
       end
     end
 
     raster = oldest_same or oldest
+
+    if !raster or keep and raster.last_drawn >= recent then return false end
+
     detach_raster(raster.entry, raster)
   end
 
@@ -507,6 +534,9 @@ local function assign_raster(entry, side)
   raster.blur_origin = (target.blur_size - major * blur_scale) * 0.5
   raster.ready = false
   raster.last_drawn = FrameNumber()
+  raster.settle_side = nil
+  raster.settle_frame = 0
+  raster.settle_seen = 0
 
   for _, blur in ipairs(target.blurs) do
     blur.radius = nil
@@ -516,6 +546,8 @@ local function assign_raster(entry, side)
 
   entry.rasters[#entry.rasters + 1] = raster
   enqueue(raster)
+
+  return true
 end
 
 --- Finds the blurred copy of a raster for a blur radius and queues it when it is missing or
@@ -751,10 +783,14 @@ local function draw_effects(raster, x, y, w, h, opts, frame)
   draw_quad(x, y, w, h, du, dv, u0, v0, u1, v1)
 end
 
---- Moves a document that keeps its size onto a raster of 4 texels per unit. A draw with a
--- raster of fewer texels per unit for its size counts the frames for which the size stays the
--- same; after `settle_frames` of them it queues a raster of 4 texels per unit and draws with it
--- once it is filled. An image whose size changes from frame to frame keeps its raster.
+--- Moves a document that keeps its size onto a raster of 4 texels per unit. A raster drawn
+-- with fewer texels per unit than a raster made for the size counts the frames for which one
+-- size is drawn with it in every frame; after `settle_frames` of them the draw queues a raster
+-- of 4 texels per unit and draws with it once it is filled. The raster follows one size at a
+-- time and takes up another one only when the size it follows was not drawn in the frame
+-- before, so sizes that share it settle one after the other, and an image whose size changes
+-- from frame to frame keeps its raster. When every raster is taken and drawn, the count starts
+-- again instead of taking a raster another image needs.
 -- @param entry [Map the document]
 -- @param raster [Map the raster the draw found]
 -- @param side [Number the larger side of the image in units]
@@ -765,14 +801,19 @@ local function settle(entry, raster, side, frame)
 
   if raster.major >= major then return raster end
 
-  if entry.settle_side != side then
-    entry.settle_side = side
-    entry.settle_frame = frame
+  if raster.settle_side != side then
+    if raster.settle_seen >= frame - 1 then return raster end
+
+    raster.settle_side = side
+    raster.settle_frame = frame
+    raster.settle_seen = frame
 
     return raster
   end
 
-  if frame - entry.settle_frame < settle_frames then return raster end
+  raster.settle_seen = frame
+
+  if frame - raster.settle_frame < settle_frames then return raster end
 
   local list = entry.rasters
 
@@ -789,7 +830,9 @@ local function settle(entry, raster, side, frame)
     end
   end
 
-  assign_raster(entry, side)
+  if !assign_raster(entry, side, raster) then
+    raster.settle_frame = frame
+  end
 
   return raster
 end
@@ -813,32 +856,32 @@ local function add_entry(source)
   return entry
 end
 
---- Draws an SVG document. The document is cached by its source text and rasterized at 4
--- texels per unit of its drawn size, parsed each time one of its rasters or blurred copies is
--- filled, so passing the same string every frame is cheap. A draw uses a raster of the
--- document that holds 2 to 4 texels per unit, so an image whose size changes is rasterized
--- again only when it leaves that range, and one that keeps a size for 15 frames (a quarter of
--- a second at 60 frames per second) gets a raster of 4 texels per unit for it; the first draw
--- that needs a raster only queues it and draws nothing, the image appears from the next frame
--- on. The shader averages the raster over
--- each pixel with four bilinear samples, which gives edges 16 levels of coverage. Sizes are
--- taken as pixels: inside a scaled context (3D2D, a model matrix) the raster holds 4 texels per
--- unit, whatever a unit covers on the screen. Images larger than 256 units get fewer texels
--- per unit, down to 2 at 512 units, and softer edges above that. Every raster has materials
--- of its own with its textures bound once, so documents drawn in turn cost no more than one
--- drawn again and again. Documents and their rasters are kept for the rest of the session (at
--- most 64 rasters exist; beyond that, the one drawn least recently is reused, with its
--- materials): pass static assets, not text generated per frame. The image is stretched to the
--- box when `w` and `h` do not match the aspect ratio of the view box. Joins and caps of strokes
--- are always round, fills always follow the even-odd rule, and the glow and the shadow share
--- one blurred copy of the coverage of the image, whose radius is the larger of `glow.size` and
--- `shadow.blur`; the falloff of that copy is a blur of the image's outline rather than the
--- distance falloff of the other shapes. Effects reach no further than half of the image beyond
--- its edge (with the default blur of 8, a 16 unit image is at that limit). The alpha of `color`
--- fades the shadow and the glow with the image, and they show through translucent parts of it.
--- The options `fill`, `border`, `border_color`, `radius`, `tl`, `tr`, `br`, `bl`,
--- `inset_shadow`, `texture`, `blur` and the `spread` of a shadow do not apply to an image and
--- are ignored.
+--- Draws an SVG document. The document is cached by its source text and rasterized at 4 texels
+-- per unit of its drawn size, parsed each time one of its rasters or blurred copies is filled,
+-- so passing the same string every frame is cheap. A draw uses a raster of the document that
+-- holds 2 to 4 texels per unit, so an image whose size changes is rasterized again only when it
+-- leaves that range, and one that keeps a size for 15 frames (a quarter of a second at 60
+-- frames per second) gets a raster of 4 texels per unit for it; the first draw that needs a
+-- raster only queues it and draws nothing, the image appears from the next frame on. The shader
+-- averages the raster over each pixel with four bilinear samples, which gives edges 16 levels
+-- of coverage. Sizes are taken as pixels: inside a scaled context (3D2D, a model matrix) the
+-- raster holds 4 texels per unit, whatever a unit covers on the screen. Images larger than 256
+-- units get fewer texels per unit, down to 2 at 512 units, and softer edges above that. Every
+-- raster has materials of its own with its textures bound once, so documents drawn in turn cost
+-- no more than one drawn again and again. Documents and their rasters are kept for the rest of
+-- the session (at most 64 rasters exist; beyond that, the one drawn least recently is reused,
+-- with its materials, and a slot keeps the target of every size it has held): pass static
+-- assets, not text generated per frame. Content outside of the view box is not drawn. The image
+-- is stretched to the box when `w` and `h` do not match the aspect ratio of the view box. Joins
+-- and caps of strokes are always round, fills always follow the even-odd rule, and the glow and
+-- the shadow share one blurred copy of the coverage of the image, whose radius is the larger of
+-- `glow.size` and `shadow.blur`; the falloff of that copy is a blur of the image's outline
+-- rather than the distance falloff of the other shapes. Effects reach no further than half of
+-- the image beyond its edge (with the default blur of 8, a 16 unit image is at that limit). The
+-- alpha of `color` fades the shadow and the glow with the image, and they show through
+-- translucent parts of it. The options `fill`, `border`, `border_color`, `radius`, `tl`, `tr`,
+-- `br`, `bl`, `inset_shadow`, `texture`, `blur` and the `spread` of a shadow do not apply to an
+-- image and are ignored.
 -- While the shaders are unavailable the image is drawn with a stock material and without
 -- effects, with one sample per pixel and so with stepped edges: the material multiplies the
 -- colors of the document by `color` instead of replacing them.
@@ -872,7 +915,7 @@ function Shadow.svg(source, opts)
     h = w / entry.aspect
   end
 
-  if w <= 0 or h <= 0 then return end
+  if !(w > 0 and h > 0) then return end
 
   local side = w > h ? w : h
   local raster = entry.last
@@ -906,6 +949,8 @@ function Shadow.svg(source, opts)
   if !raster.ready then return end
 
   raster = settle(entry, raster, side, frame)
+
+  if !raster.ready then return end
 
   local target = raster.target
   local x, y = opts.x or 0, opts.y or 0
