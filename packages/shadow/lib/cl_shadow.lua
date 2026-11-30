@@ -8,10 +8,14 @@
 -- travels in the pixel shader constants c11 to c14 and scanlines in c15 and c16, which
 -- `Shadow.set_constants` and `Shadow.set_effect_constants` only send when they change, so a
 -- grid of equal boxes costs three engine calls per box.
--- The compiled shaders travel inside `cl_shaders.lua`; `Shadow.mount` packs them into a GMA
--- archive in `data/shadow/` and mounts it. `Shadow.available` is true once that worked; until
--- then, and below DirectX 9, boxes draw with `draw.RoundedBoxEx`, lines as plain polygons,
--- circles as polygons, and shadows, glows, scanlines, textures and blur are left out.
+-- The compiled shaders travel inside `cl_shaders.lua`, which registers them under the namespace
+-- `shadow`; plugins, schemas and other packages ship theirs the same way, built by
+-- `scripts/build.py` into a `cl_shaders.lua` of their own that calls `Shadow.register_shaders`
+-- under their own namespace. `Shadow.mount` packs every registered build into a GMA archive in
+-- `data/shadow/` and mounts it, and `Shadow.create_material` and `Shadow.create_pass_material`
+-- make materials of any namespace. `Shadow.available` is true once Shadow's own shaders are
+-- mounted; until then, and below DirectX 9, boxes draw with `draw.RoundedBoxEx`, lines as plain
+-- polygons, circles as polygons, and shadows, glows, scanlines, textures and blur are left out.
 -- ```
 -- Shadow.rounded_box(x, y, w, h, Color(30, 30, 30), 8)
 -- Shadow.box({ x = x, y = y, w = w, h = h, radius = 8, border = 2, border_color = accent_color,
@@ -34,6 +38,10 @@ const surface_set_material = surface.SetMaterial
 const surface_draw_textured_rect_uv = surface.DrawTexturedRectUV
 const surface_draw_poly = surface.DrawPoly
 const surface_get_alpha_multiplier = surface.GetAlphaMultiplier
+const render_set_material = render.SetMaterial
+const render_draw_screen_quad = render.DrawScreenQuad
+const render_push_render_target = render.PushRenderTarget
+const render_pop_render_target = render.PopRenderTarget
 const draw_rounded_box_ex = draw.RoundedBoxEx
 const draw_no_texture = draw.NoTexture
 const constants = Matrix()
@@ -74,14 +82,28 @@ Shadow.defaults = defaults
 
 --- Internal state that lives as long as the materials do, across a refresh of the code: the
 -- materials by name (`Shadow.materials`), the last numbers sent to c11 to c14
--- (`Shadow.constants_sent`) and to c15 and c16 (`Shadow.effects_sent`) of each material, and the
--- texture bound as `$texture1` of each textured material (`Shadow.bound_textures`). A material
--- has had scanlines when it has an entry in `Shadow.effects_sent`.
+-- (`Shadow.constants_sent`) and to c15 to c18 (`Shadow.effects_sent`) of each material, the
+-- texture bound as `$texture1` of each textured material (`Shadow.bound_textures`), the owners of
+-- shaders by namespace (`Shadow.shader_owners`: the namespace, the file that first registered it,
+-- the registered build, the hash, token and shader list of the mounted build, the hash of a build
+-- that does not decode, the time of its next mount attempt) and their namespaces in the order they
+-- registered (`Shadow.shader_owner_order`), the archives mounted in this session
+-- (`Shadow.mounted_archives`), the problems reported about registrations
+-- (`Shadow.shader_reports`) and the time stamp in the token of the last mount that succeeded
+-- (`Shadow.token_stamp`). A material has had scanlines when it has an entry in
+-- `Shadow.effects_sent`.
 local materials = Shadow.materials or {}
 local sent = Shadow.constants_sent or {}
 local effects_sent = Shadow.effects_sent or {}
 local bound_textures = Shadow.bound_textures or {}
-local next_mount = 0
+local owners = Shadow.shader_owners or {}
+local owner_order = Shadow.shader_owner_order or {}
+local mounted_archives = Shadow.mounted_archives or {}
+local reports = Shadow.shader_reports or {}
+local id_namespaces, id_names = {}, {}
+local shader_keys = {}
+local found_materials, found_passes = {}, {}
+local below_directx9 = false
 local box_material, plain_box_material, round_box_material, shadow_material, textured_box_material
 local shape_x, shape_y, shape_w, shape_h = 0, 0, 0, 0
 local shape_turned, shape_sin, shape_cos = false, 0, 1
@@ -91,17 +113,101 @@ Shadow.materials = materials
 Shadow.constants_sent = sent
 Shadow.effects_sent = effects_sent
 Shadow.bound_textures = bound_textures
+Shadow.shader_owners = owners
+Shadow.shader_owner_order = owner_order
+Shadow.mounted_archives = mounted_archives
+Shadow.shader_reports = reports
 Shadow.available = Shadow.available or false
 
 local function uint32(n)
   return string_char(n & 0xFF, (n >> 8) & 0xFF, (n >> 16) & 0xFF, (n >> 24) & 0xFF)
 end
 
---- Packs the compiled shaders into a GMA archive, named `shaders/fxc/shadow_<name>_<token>_<suffix>.vcs`.
+--- Joins the parts of a name that is unique to the session: `<namespace>_<name>_<token>`, then
+-- `_<suffix>` when there is one. The one place that knows the format.
+-- @param namespace [String]
+-- @param name [String]
+-- @param token [String]
+-- @param suffix=nil [String]
+-- @return [String]
+local function join(namespace, name, token, suffix)
+  local joined = namespace..'_'..name..'_'..token
+
+  if suffix then
+    joined ..= '_'..suffix
+  end
+
+  return joined
+end
+
+--- Splits a shader id into its namespace and its name: `'specter/grade'` into `specter` and
+-- `grade`, while an id without a namespace (`'blur'`) belongs to `namespace`. An id is split once
+-- and remembered, so a repeated id costs two lookups.
+-- @param id [String]
+-- @param namespace [String the namespace of an id without one]
+-- @return [String namespace, String name]
+local function split_id(id, namespace)
+  if id_namespaces[id] == nil then
+    local prefix, name = id:match('^([%w_]+)/([%w_]+)$')
+
+    id_namespaces[id] = prefix or false
+    id_names[id] = name or id
+  end
+
+  return id_namespaces[id] or namespace, id_names[id]
+end
+
+--- The key of a compiled shader in a build, `<name>_<suffix>`, joined once per name and suffix and
+-- remembered, so a repeated lookup builds no string.
+-- @param name [String]
+-- @param suffix [String `ps20b` or `vs20`]
+-- @return [String]
+local function shader_key(name, suffix)
+  local keys = shader_keys[suffix]
+
+  if !keys then
+    keys = {}
+    shader_keys[suffix] = keys
+  end
+
+  local key = keys[name]
+
+  if !key then
+    key = name..'_'..suffix
+    keys[name] = key
+  end
+
+  return key
+end
+
+--- Whether the mounted build of an owner has a compiled shader.
+-- @param owner [Map an entry of `Shadow.shader_owners`, or nil]
+-- @param name [String]
+-- @param suffix [String `ps20b` or `vs20`]
+-- @return [Boolean]
+local function has_shader(owner, name, suffix)
+  local shaders = owner and owner.shaders
+
+  return shaders != nil and shaders[shader_key(name, suffix)] != nil
+end
+
+--- Reports a problem with a registration of shaders through `ErrorNoHalt`, once per message for
+-- the session.
+-- @param message [String]
+local function report(message)
+  if reports[message] then return end
+
+  reports[message] = true
+  ErrorNoHalt('[Shadow] '..message..'\n')
+end
+
+--- Packs the compiled shaders of an owner into a GMA archive, each named
+-- `shaders/fxc/<namespace>_<name>_<token>_<suffix>.vcs`.
+-- @param namespace [String]
 -- @param shaders [Map key `<name>_<suffix>` to String the .vcs file as base64]
 -- @param token [String]
 -- @return [String the archive, nil if a file does not decode]
-local function pack_archive(shaders, token)
+local function pack_archive(namespace, shaders, token)
   local keys = {}
 
   for key in pairs(shaders) do
@@ -110,7 +216,7 @@ local function pack_archive(shaders, token)
 
   table.sort(keys)
 
-  local head = { 'GMAD\3', string.rep('\0', 17), 'shadow\0Shadow shaders\0Flux\0', uint32(1) }
+  local head = { 'GMAD\3', string.rep('\0', 17), namespace..'\0Shadow shaders\0Flux\0', uint32(1) }
   local contents = {}
 
   for index, key in ipairs(keys) do
@@ -119,7 +225,7 @@ local function pack_archive(shaders, token)
 
     if !data then return end
 
-    head[#head + 1] = uint32(index)..'shaders/fxc/shadow_'..name..'_'..token..'_'..suffix..'.vcs\0'..
+    head[#head + 1] = uint32(index)..'shaders/fxc/'..join(namespace, name, token, suffix)..'.vcs\0'..
       uint32(#data)..'\0\0\0\0'..uint32(tonumber(util.CRC(data)))
     contents[index] = data
   end
@@ -131,139 +237,427 @@ local function pack_archive(shaders, token)
   return body..uint32(tonumber(util.CRC(body)))
 end
 
---- Packs the shaders into a GMA archive in `data/shadow/`, mounts it and deletes the archives
--- of earlier sessions (one that is still mounted stays). Does nothing once the current build
--- is mounted. A failed attempt is retried at most once per second, which lets the draw
--- functions call this until it works; below DirectX 9 it never succeeds. A failed attempt
--- deletes the archive it wrote.
--- The Linux and macOS clients precompile, at startup and before any Lua runs, the shaders the
--- previous session used (listed in `glshaders.cfg`); a custom shader whose name is in that
--- list fails to load and stays unusable for the whole session. The mounted shader and
--- material names therefore carry a token taken from the time of the mount (`Shadow.token`),
--- which differs whenever the Lua state starts.
--- @return [Boolean whether the shaders are available]
-function Shadow.mount()
-  local build = Shadow.build
+--- Whether the registered build of an owner waits to be mounted: it differs from the mounted one
+-- and decodes.
+-- @param owner [Map an entry of `Shadow.shader_owners`]
+-- @return [Boolean]
+local function is_pending(owner)
+  local hash = owner.build.hash
 
-  if !build then return false end
+  return owner.hash != hash and owner.broken != hash
+end
 
-  if Shadow.mounted_hash == build.hash then
-    Shadow.available = true
-    return true
+--- Packs the registered build of an owner into an archive of its own,
+-- `data/shadow/<namespace>_<token>.gma`, and mounts it. The token is the time of the attempt in
+-- seconds, as eight hexadecimal digits, and always later than the token of the last mount of the
+-- session that succeeded, so names of two mounts never collide, whatever their namespaces, and a
+-- token runs ahead of the clock by at most the number of mounts that succeeded. A failed attempt
+-- deletes the archive it wrote and, since none of its names was loaded, leaves its token to the
+-- next attempt. A build that does not decode is reported once and never packed again.
+-- @param owner [Map an entry of `Shadow.shader_owners`]
+-- @return [Boolean true once mounted, false when the attempt failed; nil when the build does not
+--   decode]
+local function mount_owner(owner)
+  local namespace, build = owner.namespace, owner.build
+  local stamp = math_max(os.time(), (Shadow.token_stamp or 0) + 1)
+  local token = string.format('%08x', stamp)
+  local archive = pack_archive(namespace, build.shaders, token)
+
+  if !archive then
+    owner.broken = build.hash
+    ErrorNoHalt('[Shadow] The compiled shaders of '..namespace..' do not decode; rebuild them\n')
+
+    return
   end
 
-  local now = RealTime()
-
-  if now < next_mount then return false end
-
-  next_mount = now + 1
-
-  if render.GetDXLevel() < 90 then
-    next_mount = math.huge
-    return false
-  end
-
-  local token = string.format('%08x', os.time())
-  local archive = pack_archive(build.shaders, token)
-  local filename = 'shadow/shaders_'..token..'.gma'
-
-  if !archive then return false end
+  local filename = 'shadow/'..namespace..'_'..token..'.gma'
 
   file.CreateDir('shadow')
   file.Write(filename, archive)
 
   if file.Size(filename, 'DATA') != #archive or !game.MountGMA('data/'..filename) then
     file.Delete(filename)
+
     return false
   end
 
-  for _, name in ipairs(file.Find('shadow/shaders_*.gma', 'DATA')) do
-    if 'shadow/'..name != filename then
-      file.Delete('shadow/'..name)
-    end
-  end
-
-  Shadow.token = token
-  Shadow.mounted_hash = build.hash
-  Shadow.available = true
+  Shadow.token_stamp = stamp
+  mounted_archives[filename] = true
+  owner.hash, owner.token, owner.shaders = build.hash, token, build.shaders
 
   return true
 end
 
---- Stores the build of the shaders and mounts it. Called by `cl_shaders.lua`.
+--- Deletes every archive in `data/shadow/` that this session did not mount: those of earlier
+-- sessions.
+local function delete_stale_archives()
+  for _, name in ipairs(file.Find('shadow/*.gma', 'DATA')) do
+    local filename = 'shadow/'..name
+
+    if !mounted_archives[filename] then
+      file.Delete(filename)
+    end
+  end
+end
+
+--- Mounts every registered build that is not mounted yet, one archive per owner, in the order the
+-- owners registered, then deletes the archives of earlier sessions. An owner whose build is
+-- mounted costs nothing, and a refresh that registers the same build again packs nothing. A
+-- changed build of an owner is mounted under a token of its own, so the names, and with them the
+-- materials, of every other owner stay as they are; until it is mounted, the build mounted before
+-- keeps serving the owner. An owner whose attempt failed is skipped for a second while the run
+-- goes on with the next owner, so an owner that keeps failing delays no other. Below DirectX 9
+-- nothing is ever attempted.
+-- Retries come from the calls that run this: a registration, the draw functions of Shadow while
+-- they have no materials (until Shadow's own shaders are available), and `Shadow.create_material`
+-- and `Shadow.create_pass_material` for a namespace whose build waits. Once Shadow's own shaders
+-- are available its draws stop calling this, so the failed mount of an owner that registered later
+-- is retried by the material calls of that owner.
+-- The Linux and macOS clients precompile, at startup and before any Lua runs, the shaders the
+-- previous session used (listed in `glshaders.cfg`); a custom shader whose name is in that list
+-- fails to load and stays unusable for the whole session. Mounted shader and material names
+-- therefore carry the token of their mount, which no earlier session used.
+-- @return [Boolean whether Shadow's own shaders are available (`Shadow.available`)]
+function Shadow.mount()
+  local now, mounted = RealTime(), false
+
+  for i = 1, #owner_order do
+    local owner = owners[owner_order[i]]
+
+    if is_pending(owner) and now >= owner.next_mount then
+      if below_directx9 or render.GetDXLevel() < 90 then
+        below_directx9 = true
+        break
+      end
+
+      local result = mount_owner(owner)
+
+      if result == false then
+        owner.next_mount = now + 1
+      elseif result then
+        mounted = true
+      end
+    end
+  end
+
+  if mounted then
+    delete_stale_archives()
+  end
+
+  local own = owners.shadow
+
+  if own and own.token then
+    Shadow.available = true
+  end
+
+  return Shadow.available
+end
+
+--- Registers the compiled shaders of an owner under its namespace and mounts them. The
+-- `cl_shaders.lua` that `scripts/build.py` generates for an owner calls it when it loads, and
+-- again on every refresh of the code; a build whose hash is mounted already is not packed again.
+-- A namespace belongs to the file that registered it first, for the whole session: a registration
+-- of it from another file, and one whose namespace is not lowercase letters, digits and
+-- underscores starting with a letter, is reported once with `ErrorNoHalt` and ignored.
 -- @warning [Internal]
+-- @param namespace [String the namespace of the owner: the id of its plugin, schema or package,
+--   unique among all of them]
 -- @param build [Map with the fields hash (String) and shaders (Map key `<name>_<suffix>` to
 --   String the .vcs file as base64)]
-function Shadow.load_shaders(build)
-  Shadow.build = build
+function Shadow.register_shaders(namespace, build)
+  local source = (debug.getinfo(2, 'S').source:gsub('^@', ''))
+
+  if !isstring(namespace) or !namespace:match('^[a-z][a-z0-9_]*$') then
+    report('The shaders of '..source..' are ignored: their namespace '..tostring(namespace)..
+      ' is not lowercase letters, digits and underscores starting with a letter')
+
+    return
+  end
+
+  local owner = owners[namespace]
+
+  if !owner then
+    owner = { namespace = namespace, source = source, next_mount = 0 }
+    owners[namespace] = owner
+    owner_order[#owner_order + 1] = namespace
+  elseif owner.source != source then
+    report('The shaders of '..source..' are ignored: their namespace '..namespace..' belongs to '..owner.source)
+
+    return
+  end
+
+  owner.build = build
   Shadow.mount()
 end
 
---- Finds or creates the `screenspace_general` material of a shader of the package, once per shader
--- name; the material survives a refresh of the code. The material uses the vertex transform and the
--- vertex color, ignores the depth buffer, blends by alpha and writes through the sRGB conversion of
--- the frame buffer, as stock draws do, so its pixel shader outputs linear color: with
--- `$vertexshader = 'shape'` the vertex shader turns the vertex color linear, and colors sent as
--- constants are turned linear in Lua (`Shadow.linear_color`). Textures are read through the sRGB
--- conversion unless a `$linearread_*` parameter says otherwise. Without `$vertexshader` the stock
--- vertex shader passes the vertex color unconverted. For a material without `$basetexture` also
--- returns the texture coordinates to give to `surface.DrawTexturedRectUV` so that the pixel shader
--- sees exactly 0 to 1 across the quad (the surface library shifts its UVs by half a texel of 32). A
--- material with `$basetexture` corrects its texture coordinates per bound texture, since the shift
--- follows the size of the texture, and gets none. Vertices of `surface.DrawPoly` need no
--- correction. A created material gets zeros in `$invviewprojmat` (c15 to c18), which draw no
--- scanlines, without an entry in `Shadow.effects_sent`.
+--- The name a shader, material or render target of an owner carries in this session:
+-- `<namespace>_<name>_<token>_<suffix>` with the token of the build of the namespace that is
+-- mounted, or `0` while none is. Names of render targets and materials that belong to a shader
+-- go through it, so that they change with the shaders.
 -- ```
--- local material, u0, v0, u1, v1 = Shadow.create_material('blur', {
---   ['$vertexshader'] = 'blur',
---   ['$texture1'] = target:GetName()
--- })
+-- Shadow.session_name('svg', 'overflow_256') -- 'shadow_svg_656d1f0a_overflow_256'
 -- ```
--- @param shader [String name of `shaders/<name>_ps20b.hlsl`]
--- @param parameters=nil [Map extra material parameters; `$vertexshader` is given by the name of
---   `shaders/<name>_vs20.hlsl`]
--- @return [IMaterial the material or nil while the shaders are unavailable, Number u0, Number v0,
---   Number u1, Number v1, the texture coordinates, only for a material without `$basetexture`]
-function Shadow.create_material(shader, parameters)
-  if !Shadow.available and !Shadow.mount() then return end
-  if !Shadow.build.shaders[shader..'_ps20b'] then return end
+-- @warning [Internal]
+-- @param shader [String a shader id: `<name>` for Shadow's own, `<namespace>/<name>` for another
+--   owner's]
+-- @param suffix=nil [String]
+-- @return [String]
+function Shadow.session_name(shader, suffix)
+  local namespace, name = split_id(shader, 'shadow')
+  local owner = owners[namespace]
 
-  local token = Shadow.token
-  local name = 'shadow_'..shader..'_'..token
-  local entry = materials[name]
+  return join(namespace, name, owner and owner.token or '0', suffix)
+end
 
-  if !entry then
-    local values = {
-      ['$pixshader']       = name..'_ps20b',
+--- The mounted name of a compiled shader of a namespace, nil while the namespace has no mounted
+-- build or its mounted build lacks the shader.
+-- @param namespace [String]
+-- @param name [String]
+-- @param suffix [String `ps20b` or `vs20`]
+-- @return [String]
+local function mounted_name(namespace, name, suffix)
+  local owner = owners[namespace]
+
+  if !has_shader(owner, name, suffix) then return end
+
+  return join(namespace, name, owner.token, suffix)
+end
+
+--- The mounted name of a compiled shader, for a material built by hand: the value of
+-- `$pixshader` (suffix `ps20b`) or `$vertexshader` (suffix `vs20`).
+-- ```
+-- Shadow.shader_name('shape', 'vs20') -- 'shadow_shape_656d1f0a_vs20'
+-- ```
+-- @warning [Internal]
+-- @param shader [String a shader id: `<name>` for Shadow's own, `<namespace>/<name>` for another
+--   owner's]
+-- @param suffix [String `ps20b` or `vs20`]
+-- @return [String the name, nil while the namespace has no mounted build or its build lacks the
+--   shader]
+function Shadow.shader_name(shader, suffix)
+  local namespace, name = split_id(shader, 'shadow')
+
+  return mounted_name(namespace, name, suffix)
+end
+
+--- Creates the material of a pixel shader. A pass material reads the screen effect texture as
+-- `$basetexture` and draws opaque; any other material uses the vertex color and blends by alpha.
+-- @param key [String name of the material]
+-- @param pixel_shader [String mounted name of the pixel shader]
+-- @param vertex_shader [String mounted name of the vertex shader, nil for the stock one]
+-- @param parameters [Map extra material parameters, or nil]
+-- @param pass [Boolean whether to create a pass material]
+-- @return [List<Any> the material followed by the texture coordinates of a material without
+--   `$basetexture`]
+local function new_material(key, pixel_shader, vertex_shader, parameters, pass)
+  local values
+
+  if pass then
+    values = {
+      ['$pixshader']       = pixel_shader,
+      ['$basetexture']     = render.GetScreenEffectTexture():GetName(),
+      ['$vertextransform'] = 1,
+      ['$ignorez']         = 1
+    }
+  else
+    values = {
+      ['$pixshader']       = pixel_shader,
       ['$vertextransform'] = 1,
       ['$vertexcolor']     = 1,
       ['$ignorez']         = 1,
       ['$alpha_blend']     = 1
     }
-
-    if parameters then
-      for key, value in pairs(parameters) do
-        values[key] = value
-      end
-
-      local vertex_shader = parameters['$vertexshader']
-
-      if vertex_shader then
-        values['$vertexshader'] = 'shadow_'..vertex_shader..'_'..token..'_vs20'
-      end
-    end
-
-    local material = CreateMaterial(name, 'screenspace_general', values)
-
-    constants:SetUnpacked(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-    material:SetMatrix('$invviewprojmat', constants)
-
-    entry = values['$basetexture'] ? { material } : { material, uv_low, uv_low, uv_high, uv_high }
-
-    materials[name] = entry
   end
 
+  if parameters then
+    for key_name, value in pairs(parameters) do
+      values[key_name] = value
+    end
+  end
+
+  values['$vertexshader'] = vertex_shader
+
+  local material = CreateMaterial(key, 'screenspace_general', values)
+
+  constants:SetUnpacked(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+  material:SetMatrix('$invviewprojmat', constants)
+
+  return values['$basetexture'] ? { material } : { material, uv_low, uv_low, uv_high, uv_high }
+end
+
+--- Finds or creates the material of a pixel shader, once per mounted build of its namespace.
+-- Mounts the registered build of the namespace first when it is not mounted yet. The entry found
+-- for an id is remembered with the token it was made under, so finding it again builds no name.
+-- The pixel and the vertex shader are looked up in the mounted builds before any name or table is
+-- built, so a repeated call that finds no material allocates nothing either, except for the mount
+-- attempt it makes while the build of the namespace waits.
+-- @param shader [String a shader id]
+-- @param parameters [Map extra material parameters, or nil]
+-- @param pass [Boolean whether the material is a pass material]
+-- @return [IMaterial the material or nil, Number u0, Number v0, Number u1, Number v1]
+local function find_material(shader, parameters, pass)
+  local namespace, name = split_id(shader, 'shadow')
+  local owner = owners[namespace]
+
+  if !owner then return end
+
+  if is_pending(owner) then
+    Shadow.mount()
+  end
+
+  local found = pass ? found_passes : found_materials
+  local entry = found[shader]
+
+  if entry and entry.token == owner.token then
+    return unpack(entry)
+  end
+
+  if !has_shader(owner, name, 'ps20b') then return end
+
+  local vertex_id = parameters and parameters['$vertexshader']
+  local vertex_owner, vertex_name
+
+  if vertex_id then
+    local vertex_namespace
+
+    vertex_namespace, vertex_name = split_id(vertex_id, namespace)
+    vertex_owner = owners[vertex_namespace]
+
+    if !has_shader(vertex_owner, vertex_name, 'vs20') then return end
+  end
+
+  local key = join(namespace, name, owner.token, pass ? 'pass' : nil)
+
+  entry = materials[key]
+
+  if !entry then
+    local vertex_shader = vertex_owner and join(vertex_owner.namespace, vertex_name, vertex_owner.token, 'vs20')
+
+    entry = new_material(key, join(namespace, name, owner.token, 'ps20b'), vertex_shader, parameters, pass)
+    materials[key] = entry
+  end
+
+  entry.token = owner.token
+  found[shader] = entry
+
   return unpack(entry)
+end
+
+--- Finds or creates the `screenspace_general` material of a pixel shader, once per shader and
+-- mounted build; the material survives a refresh of the code. A shader is named by its id:
+-- `'<name>'` for a shader of Shadow (`shaders/<name>_ps20b.hlsl` of the package), and
+-- `'<namespace>/<name>'` for one of another owner (`'specter/grade'`, the `shaders` folder of the
+-- plugin `specter`). Returns nil while the shaders of that namespace are not mounted, which is how
+-- the owner of shaders learns whether they are usable, and while its mounted build lacks the pixel
+-- or the vertex shader; the call mounts them when they are registered and not mounted yet, at most
+-- once per second.
+-- The material is found by the shader id, so `parameters` are read only when the material is
+-- created, once per shader and mounted build: a later call with other parameters returns the same
+-- material. Keep the parameters in a file-level table, and bind a texture that changes (a render
+-- target made again after a change of resolution) on the material with
+-- `material:SetTexture('$texture1', target)`.
+-- The material uses the vertex transform and the vertex color, ignores the depth buffer, blends
+-- by alpha and writes through the sRGB conversion of the frame buffer, as stock draws do, so its
+-- pixel shader outputs linear color: with `$vertexshader = 'shape'` the vertex shader turns the
+-- vertex color linear, and colors sent as constants are turned linear in Lua
+-- (`Shadow.linear_color`). Textures are read through the sRGB conversion unless a
+-- `$linearread_*` parameter says otherwise. Without `$vertexshader` the stock vertex shader passes
+-- the vertex color unconverted. `$vertexshader` names a vertex shader by its id in the namespace of
+-- the material (`'shape'` in a material of Shadow, `'grade'` in one of `specter`), or of another
+-- namespace with a qualified id (`'shadow/shape'` from any owner).
+-- For a material without `$basetexture` also returns the texture coordinates to give to
+-- `surface.DrawTexturedRectUV` so that the pixel shader sees exactly 0 to 1 across the quad (the
+-- surface library shifts its UVs by half a texel of 32). A material with `$basetexture` corrects
+-- its texture coordinates per bound texture, since the shift follows the size of the texture, and
+-- gets none. Vertices of `surface.DrawPoly` need no correction. A created material gets zeros in
+-- `$invviewprojmat` (c15 to c18), which draw no scanlines, without an entry in
+-- `Shadow.effects_sent`. A repeated call allocates nothing, whether it finds a material or none,
+-- except for the mount attempt it makes while the build of the namespace waits: the first call
+-- with an id fills the caches of the id, and a call while the build waits runs `Shadow.mount`.
+-- ```
+-- const glass_parameters = { ['$vertexshader'] = 'shadow/shape' }
+--
+-- local glass, u0, v0, u1, v1 = Shadow.create_material('specter/glass', glass_parameters)
+-- ```
+-- @param shader [String id of a pixel shader: `<name>` of `shaders/<name>_ps20b.hlsl` of Shadow,
+--   `<namespace>/<name>` of another owner's]
+-- @param parameters=nil [Map extra material parameters; `$vertexshader` is given by the id of a
+--   vertex shader, resolved in the namespace of the pixel shader unless qualified]
+-- @return [IMaterial the material or nil while the shaders of the namespace (or of the vertex
+--   shader) are not mounted or lack the shader, Number u0, Number v0, Number u1, Number v1, the texture coordinates,
+--   only for a material without `$basetexture`]
+function Shadow.create_material(shader, parameters)
+  return find_material(shader, parameters, false)
+end
+
+--- Finds or creates the material of a full-screen pass, a pixel shader that reads a picture of
+-- the screen and writes every pixel, for `Shadow.draw_pass`; once per shader and mounted build.
+-- The shader is named as for `Shadow.create_material` and the material is nil under the same
+-- conditions. As there, `parameters` are read only when the material is created, once per shader
+-- and mounted build, and a later call with other parameters returns the same material; a texture
+-- that changes is bound with `material:SetTexture`. Its sampler 0 (`$basetexture`) is the screen effect texture, the
+-- copy of the frame buffer that `render.UpdateScreenEffectTexture()` refreshes, unless
+-- `parameters` names another texture; `$texture1` to `$texture3` are samplers 1 to 3. The
+-- material is opaque (no blending, no alpha test, no vertex color) and ignores the depth buffer.
+-- Without `$vertexshader` the stock vertex shader passes the texture coordinates of the quad.
+-- Color spaces: every texture is read through the sRGB conversion, so the shader receives linear
+-- values, and the output is written through it, so a shader that returns what it reads leaves the
+-- picture unchanged (the `copy` shader). A shader that wants the gamma-encoded values sets
+-- `$linearread_basetexture` (and `$linearread_texture1` to `$linearread_texture3`) to 1, which
+-- reads the stored values as they are, and `$linearwrite` to 1, which writes its output as it
+-- is; set both or neither, or the picture shifts by the power of 2.2.
+-- `Shadow.set_constants` (c11 to c14) and `Shadow.set_effect_constants` (c15 to c18) feed it.
+-- ```
+-- const combine_parameters = { ['$texture1'] = 'color/white' }
+--
+-- local grade = Shadow.create_pass_material('specter/grade')
+-- local combine = Shadow.create_pass_material('specter/combine', combine_parameters)
+--
+-- combine:SetTexture('$texture1', bloom_target)
+-- ```
+-- @param shader [String id of a pixel shader: `<name>` for Shadow's own (`copy`),
+--   `<namespace>/<name>` for another owner's]
+-- @param parameters=nil [Map extra material parameters, as for `Shadow.create_material`]
+-- @return [IMaterial the material, nil while the shaders of the namespace are not mounted or its
+--   mounted build lacks the shader]
+function Shadow.create_pass_material(shader, parameters)
+  return find_material(shader, parameters, true)
+end
+
+--- Draws a pass material over the whole screen, or over the whole of a render target. One quad
+-- covers the target with the texture coordinates 0 to 1 across it, so a pixel at x, y of a target
+-- w by h pixels large reads the texture at ((x + 0.5) / w, (y + 0.5) / h): the center of its own
+-- texel when the texture has the size of the target (a pass that returns what it reads reproduces
+-- the screen exactly). In a target half the size of the texture per side that point is the corner
+-- shared by the 2 by 2 texels the pixel covers, and one bilinear read averages them all. In a
+-- target a quarter of the screen per side a pixel covers 4 by 4 texels and one bilinear read
+-- averages only the middle 2 by 2 of them; a bright pass that must not miss small lights takes
+-- four reads, one texel from that point along each diagonal, which together average all 16.
+-- Refreshing the screen copy the material reads is
+-- the caller's: call `render.UpdateScreenEffectTexture()` before the first pass that reads the
+-- screen and after any pass whose result the next one reads, while no render target is pushed.
+-- Draw from `RenderScreenspaceEffects` or wherever stock post-processing draws.
+-- ```
+-- render.UpdateScreenEffectTexture()
+-- render.PushRenderTarget(bloom_target)
+--   Shadow.draw_pass(bright_pass)
+--   Shadow.blur_target(bloom_target, 4)
+-- render.PopRenderTarget()
+-- Shadow.draw_pass(combine)
+-- ```
+-- @param material [IMaterial a material made by `Shadow.create_pass_material`]
+-- @param target=nil [ITexture a render target to draw into instead of the screen]
+function Shadow.draw_pass(material, target)
+  if target then
+    render_push_render_target(target)
+  end
+
+  render_set_material(material)
+  render_draw_screen_quad()
+
+  if target then
+    render_pop_render_target()
+  end
 end
 
 --- Puts up to 16 numbers into the matrix parameter `parameter` of `material` ('$viewprojmat'
@@ -302,16 +696,19 @@ end
 -- register in order (the first four into c11, the next four into c12 and so on); missing
 -- numbers are 0. Skips the engine calls when the numbers equal the last ones sent to the
 -- material.
--- @param material [IMaterial a material made by `Shadow.create_material`]
+-- @param material [IMaterial a material made by `Shadow.create_material` or
+--   `Shadow.create_pass_material`]
 -- @param ... [Vararg up to 16 numbers]
 function Shadow.set_constants(material, ...)
   send(sent, '$viewprojmat', material, ...)
 end
 
---- Puts up to 8 numbers into the pixel shader constants c15 and c16 of a material, as
--- `Shadow.set_constants` does for c11 to c14. Shadow uses them for scanlines.
--- @param material [IMaterial a material made by `Shadow.create_material`]
--- @param ... [Vararg up to 8 numbers]
+--- Puts up to 16 numbers into the pixel shader constants c15 to c18 of a material, as
+-- `Shadow.set_constants` does for c11 to c14: the first four into c15, the next four into c16
+-- and so on; missing numbers are 0. Shadow uses c15 and c16 for scanlines.
+-- @param material [IMaterial a material made by `Shadow.create_material` or
+--   `Shadow.create_pass_material`]
+-- @param ... [Vararg up to 16 numbers]
 function Shadow.set_effect_constants(material, ...)
   send(effects_sent, '$invviewprojmat', material, ...)
 end

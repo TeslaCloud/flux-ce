@@ -450,7 +450,7 @@ end
 -- @param suffix [String]
 -- @return [String]
 local function target_name(raster, suffix)
-  return 'shadow_svg_'..(Shadow.token or '0')..'_'..raster.entry.crc..'_'..raster.size..'_'..raster.index..suffix
+  return Shadow.session_name('svg', raster.entry.crc..'_'..raster.size..'_'..raster.index..suffix)
 end
 
 --- Runs a few jobs of the queue: rasters first filled, then their blurred copies.
@@ -688,13 +688,16 @@ end
 -- @param name [String]
 -- @param base [ITexture the raster]
 -- @param second [ITexture its blurred copy, or the raster itself]
--- @return [IMaterial/Boolean false when the build has no `svg` shader]
+-- @return [IMaterial/Boolean false while Shadow's own build is not mounted or its mounted build
+--   lacks the `svg` or the `shape` shader]
 local function create_svg_material(name, base, second)
-  if !Shadow.build.shaders.svg_ps20b then return false end
+  local pixel_shader, vertex_shader = Shadow.shader_name('svg', 'ps20b'), Shadow.shader_name('shape', 'vs20')
+
+  if !pixel_shader or !vertex_shader then return false end
 
   local material = CreateMaterial(name, 'screenspace_general', {
-    ['$pixshader']       = 'shadow_svg_'..Shadow.token..'_ps20b',
-    ['$vertexshader']    = 'shadow_shape_'..Shadow.token..'_vs20',
+    ['$pixshader']       = pixel_shader,
+    ['$vertexshader']    = vertex_shader,
     ['$basetexture']     = base:GetName(),
     ['$texture1']        = second:GetName(),
     ['$vertextransform'] = 1,
@@ -867,7 +870,7 @@ local function overflow_target(size)
   local target = overflow_targets[size]
 
   if !target then
-    local name = 'shadow_svg_'..(Shadow.token or '0')..'_overflow_'..size
+    local name = Shadow.session_name('svg', 'overflow_'..size)
     local blur_size = math.max(size * 0.5, min_target)
 
     target = {

@@ -4,7 +4,10 @@ Shadow draws the primitives of the Flux user interface with pixel shaders: boxes
 per corner, lines, circles, rings, sectors and SVG images, with borders, drop and inset shadows,
 glows, scanlines, textures and blurred backgrounds as options. A draw is one or a few engine
 draws, cheaper than the stock rounded box; [Costs](#costs) lists what each one costs and the few
-cases that allocate. It is a client-only package with the global `Shadow`.
+cases that allocate. It is a client-only package with the global `Shadow`. Plugins, schemas and
+other packages ship compiled shaders of their own through it and draw full-screen passes with it,
+see [Shipping shaders](#shipping-shaders-from-a-plugin-or-a-schema) and
+[Full-screen passes](#full-screen-passes).
 
 Two rules cover most of what there is to know:
 
@@ -201,20 +204,77 @@ for every frame.
 
 ### Shadow.mount()
 
-Packs the compiled shaders into a GMA archive in `data/shadow/`, mounts it and returns whether
-the shaders are available (`Shadow.available`). It runs when the package loads and again, at
-most once per second, from the draw functions until it succeeds; below DirectX 9 it never
-succeeds. Calling it from a hook is safe.
+Mounts every registered build of shaders that is not mounted yet (Shadow's own and those of
+plugins, schemas and packages, see [Shipping shaders](#shipping-shaders-from-a-plugin-or-a-schema)),
+each packed into a GMA archive of its own in `data/shadow/`, deletes the archives of earlier
+sessions and returns whether Shadow's own shaders are available (`Shadow.available`). It runs
+whenever an owner registers its shaders; after that, the draw functions of Shadow run it while
+they have no materials (until Shadow's own shaders are available), and `Shadow.create_material`
+and `Shadow.create_pass_material` run it while the build of the namespace they are asked for
+waits to be mounted. An owner whose attempt failed is skipped for a second while the owners
+after it are still tried. Once Shadow's own shaders are available its draws stop running it, so
+the failed mount of an owner that registered later is retried by the material calls of that
+owner. Below DirectX 9 nothing is attempted. Calling it from a hook is safe.
 
 ### Shadow.create_material(shader, parameters)
 
-Finds or creates the `screenspace_general` material of a shader of the package
-(`shaders/<shader>_ps20b.hlsl`), once per session. Returns the material and, for a material
-without `$basetexture`, the texture coordinates `u0, v0, u1, v1` to pass to
-`surface.DrawTexturedRectUV` so that the shader sees exactly 0 to 1 across the quad. Returns
-nil while the shaders are unavailable. `parameters` adds material parameters; `$vertexshader`
-is given by the name of `shaders/<name>_vs20.hlsl` (`'shape'` turns the vertex color linear for
-the pixel shader).
+Finds or creates the `screenspace_general` material of a pixel shader, once per shader and
+mounted build. The shader is named by its id: `'<name>'` for one of Shadow
+(`shaders/<name>_ps20b.hlsl` of the package), `'<namespace>/<name>'` for one of another owner
+(`'specter/grade'` is `shaders/grade_ps20b.hlsl` of the plugin `specter`). Returns the material
+and, for a material without `$basetexture`, the texture coordinates `u0, v0, u1, v1` to pass to
+`surface.DrawTexturedRectUV` so that the shader sees exactly 0 to 1 across the quad. Returns nil
+while the shaders of the namespace are not mounted, and while its mounted build lacks the pixel
+shader or the vertex shader: that is how the owner of shaders learns whether they are usable.
+`parameters` adds material parameters; `$vertexshader` is given by the id of a vertex shader, in
+the namespace of the pixel shader unless qualified, so any owner can use Shadow's `shape` vertex
+shader (`'shadow/shape'` turns the vertex color linear for the pixel shader). A repeated call
+builds no string and allocates nothing, whether it finds a material or none, except for the mount
+attempt it makes while the build of the namespace waits: the first call with an id fills the
+caches of the id, and a call while the build waits runs `Shadow.mount`.
+
+The material is found by the shader id, so `parameters` are read only when it is created, once
+per shader and mounted build: a later call with other parameters returns the same material. Keep
+the parameters in a file-level table, and bind a texture that changes (a render target made
+again after a change of resolution) with `material:SetTexture('$texture1', target)`.
+
+```lua
+const glass_parameters = { ['$vertexshader'] = 'shadow/shape' }
+
+local glass = Shadow.create_material('specter/glass', glass_parameters)
+```
+
+The material uses the vertex transform and the vertex color, ignores the depth buffer, blends by
+alpha and writes through the sRGB conversion of the frame buffer, as stock draws do; see
+[Shaders](#shaders) for the color rules.
+
+### Shadow.create_pass_material(shader, parameters)
+
+Finds or creates the material of a full-screen pass, named as for `Shadow.create_material` and
+nil under the same conditions. Its sampler 0 (`$basetexture`) is the screen effect texture unless
+`parameters` names another texture, `$texture1` to `$texture3` are samplers 1 to 3, it is opaque
+(no blending, no alpha test, no vertex color) and ignores the depth buffer. As for
+`Shadow.create_material`, `parameters` are read only when the material is created, once per
+shader and mounted build, and a later call with other parameters returns the same material. See
+[Full-screen passes](#full-screen-passes).
+
+```lua
+const combine_parameters = { ['$texture1'] = 'color/white' }
+
+local grade = Shadow.create_pass_material('specter/grade')
+local combine = Shadow.create_pass_material('specter/combine', combine_parameters)
+```
+
+### Shadow.draw_pass(material, target)
+
+Draws a pass material over the whole screen, or with `target` (an ITexture render target) over
+the whole of that target, which it pushes and pops. It does not refresh the screen copy: see
+[Full-screen passes](#full-screen-passes).
+
+```lua
+render.UpdateScreenEffectTexture()
+Shadow.draw_pass(grade)
+```
 
 ### Shadow.defaults
 
@@ -239,8 +299,10 @@ These are public so that the files of the package share them; other code may cal
 their shape follows the shaders:
 
 - `Shadow.set_constants(material, ...)`: up to 16 numbers into the pixel shader constants c11
-  to c14, four per register; skipped when they equal the last ones sent to the material.
-- `Shadow.set_effect_constants(material, ...)`: up to 8 numbers into c15 and c16, the same way.
+  to c14, four per register in order (the first four into c11); missing numbers are 0; skipped
+  when they equal the last ones sent to the material. Works on every material Shadow makes.
+- `Shadow.set_effect_constants(material, ...)`: up to 16 numbers into c15 to c18, the same way.
+  Shadow's shapes use c15 and c16 for scanlines.
 - `Shadow.linear_color(memo, color)`: the red, green and blue of a color turned linear for a
   shader constant; `memo` (an empty table per kind of color) keeps the last result, so an
   unchanged color costs no conversion.
@@ -250,12 +312,25 @@ their shape follows the shaders:
   false for an IMaterial without a base texture.
 - `Shadow.blur_target(target, reach)`: blurs a render target smoothly by a reach in texels of
   that target (spread times the square root of the passes), with the fewest passes, 2 to 24,
-  that keep the spread at 3 texels or less; the blur and the SVG copies go through it.
+  that keep the spread at 3 texels or less; the blur and the SVG copies go through it. Call it
+  while `target` is pushed with `render.PushRenderTarget`: the engine's blur leaves its target
+  bound, and the pop puts back what was bound before.
 - `Shadow.bind_blur(blur, alpha)`: binds the `blur` option, sets the draw color to white at
   `alpha` and returns the blur material, or nil while there is nothing to show. The caller puts
   the half size and the corner radii of the shape into c11 and c12 and draws a quad one unit
   larger than the shape on every side.
-- `Shadow.load_shaders(build)`: called by the generated `lib/cl_shaders.lua`.
+- `Shadow.register_shaders(namespace, build)`: registers the compiled shaders of an owner
+  under its namespace and mounts them; what every generated `cl_shaders.lua` calls. A build
+  whose hash is mounted already is not packed again. A namespace belongs to the file that
+  registered it first, for the whole session; a registration of it from another file, and one
+  whose namespace is not lowercase letters, digits and underscores starting with a letter, is
+  reported once with `ErrorNoHalt` and ignored.
+- `Shadow.shader_name(shader, suffix)`: the mounted name of a compiled shader (suffix `ps20b`
+  or `vs20`) for a material built by hand, nil while its namespace is not mounted or the
+  shader does not exist.
+- `Shadow.session_name(shader, suffix)`: the name of this session for anything that belongs to
+  a shader, `<namespace>_<name>_<token>_<suffix>` with `0` for the token while the namespace is
+  not mounted; render targets and materials of the SVG images are named with it.
 - `Shadow.Svg.read_view_box(source)`: the view box of an SVG document (x, y, width, height).
 - `Shadow.Svg.parse(source, tolerance)`: an SVG document read into flattened shapes, with
   `view_x`, `view_y`, `view_w`, `view_h` and `shapes`.
@@ -478,8 +553,10 @@ except:
 - without the shaders, lines, circles, rings and sectors are drawn with `surface.DrawPoly` (up
   to 64 calls for a circle, 32 bytes each), and a box with a nil color reads the draw color
   back;
-- while the shaders are not mounted, the draw functions retry the mount at most once per second,
-  and each attempt packs and writes the shader archive.
+- while Shadow's own shaders are not mounted, the draw functions run `Shadow.mount`, and while the
+  build of a namespace waits, the material calls of that namespace run it too; each run tries
+  every waiting owner that has not failed within the last second, and each attempt packs and
+  writes the archive of that owner.
 
 Shadow itself avoids constructs that the client build turns into closures (a `c ? a : b` whose
 first branch is not a literal, `?.` or `??` inside a call argument or a larger expression) in
@@ -520,15 +597,29 @@ them):
 | `blur`, `blur_vs20` | | the blurred background | 29, 18 |
 | `svg` | | SVG images with their effects, four samples of the raster per pixel | 92 |
 | `shape_vs20` | | the vertex shader of every shape: the vertex color turned linear | 26 |
+| `copy` | | the full-screen pass that returns the texel it reads, the starting point of a pass | 2 |
 
 Most boxes are plain, so a large panel costs a pixel shader of 16 instructions per pixel; a
 border or scanlines switch the draw to the full shader without any extra engine call.
-`lib/cl_shaders.lua` is
-generated from them and carries every compiled shader as a base64 `.vcs` file. When the client
-mounts them, `Shadow.mount` packs them into a GMA archive in `data/shadow/` under names that
-carry a token that differs in every session: the Linux and macOS clients precompile the shaders
-of the previous session at startup, before any Lua runs, and a custom shader name in that list
-stays unusable for the whole session.
+`lib/cl_shaders.lua` is generated from them, carries every compiled shader as a base64 `.vcs`
+file and registers them under the namespace `shadow`. Every owner of shaders, Shadow included,
+gets an archive of its own, `data/shadow/<namespace>_<token>.gma`, whose files are
+`shaders/fxc/<namespace>_<name>_<token>_<suffix>.vcs`; the materials are named
+`<namespace>_<name>_<token>`, pass materials `<namespace>_<name>_<token>_pass`. The token is the
+time of the mount in seconds as eight hexadecimal digits, always later than the last token of
+the session: the Linux and macOS clients precompile the shaders of the previous session at
+startup, before any Lua runs, and a custom shader name in that list stays unusable for the whole
+session, so no name may come back in a later session; and since every mount of the session has a
+token of its own, names of two owners never collide. One archive per owner keeps a mounted build
+untouched when another owner registers or changes its build, which a single shared archive could
+only do by packing every owner again under a fresh token, invalidating every material. A build
+whose hash is mounted already is not packed again, so a refresh of the code costs nothing; a
+changed build (a shader rebuilt during the session) is mounted under a token of its own, while
+the build mounted before keeps serving its owner until then. A material obtained before a
+rebuilt build of its namespace was mounted keeps drawing the build it was made from, whose
+archive stays mounted, until it is asked for again. A mount that fails deletes the
+archive it wrote; after a successful one, every archive in `data/shadow/` that this session did
+not mount is deleted.
 
 After changing a shader, rebuild with
 
@@ -537,4 +628,275 @@ python3 scripts/build.py
 ```
 
 which needs `vkd3d-compiler` on `PATH` or Nix (`nix shell nixpkgs#vkd3d`).
-`python3 scripts/build.py --check` exits with 1 when `lib/cl_shaders.lua` is out of date.
+`python3 scripts/build.py --check` exits with 1 when `lib/cl_shaders.lua` is out of date and with
+2 when a shader fails to build. The same script builds the shaders of any other owner, see below.
+
+## Shipping shaders from a plugin or a schema
+
+Any plugin, schema or package ships pixel and vertex shaders of its own with one build command;
+the generated Lua file is the only line of Lua it needs. Shadow mounts them next to its own and
+makes materials of them.
+
+### Folder layout
+
+| owner | sources | generated file | namespace |
+|---|---|---|---|
+| plugin | `plugins/<id>/shaders/` | `plugins/<id>/plugin/lib/cl_shaders.lua` | the plugin id |
+| schema | `<schema>/shaders/` | `<schema>/schema/lib/cl_shaders.lua` | the schema id (`<id>.txt` next to `<id>.yml`) |
+| package | `packages/<id>/shaders/` | `packages/<id>/lib/cl_shaders.lua` | the package id |
+
+`shaders/` sits next to `plugin/` (or `schema/`), outside what Flux loads. It holds
+`<name>_ps20b.hlsl` for a pixel shader and `<name>_vs20.hlsl` for a vertex shader, at its top
+level, and any `*.h` (or other) files they include. The namespace is the id of its owner,
+lowercase letters, digits and underscores starting with a letter, and has to be unique among the
+packages, the plugins and the schema: Shadow keeps a namespace for the file that registered it
+first and ignores, with an error, a registration of it from any other file.
+
+### Building
+
+From the Flux checkout, for one of its plugins and for a schema checked out next to it:
+
+```
+python3 packages/shadow/scripts/build.py plugins/specter
+python3 packages/shadow/scripts/build.py ../hl2rp
+python3 packages/shadow/scripts/build.py plugins/specter --check
+```
+
+From a schema project that has Flux in `packages/flux` (installed or linked), run from the schema
+checkout, for the schema and for one of its plugins:
+
+```
+python3 packages/flux/packages/shadow/scripts/build.py .
+python3 packages/flux/packages/shadow/scripts/build.py plugins/<id>
+python3 packages/flux/packages/shadow/scripts/build.py . --check
+```
+
+The argument is the folder of the owner; the script tells a plugin (it has `plugin/`), a schema
+checkout (`schema/`) and a package (`packagespec.lua`) apart. An owner with another layout gives
+`--shaders <folder> --output <file> --namespace <id>`, which also override what the folder
+implies. For every source it prints the name, the instruction count and the bytes, fails with
+exit code 2 on an error or on a shader of more than 512 instructions, and self-tests the `.vcs`
+file it wrote. `--check` writes nothing and exits with 1 when the generated file does not match
+the sources: run it in a check before a release. The output depends on the sources and the
+layout of the owner alone (its namespace and the path of the sources inside it, which the doc
+block of the generated file names): the same sources give the same bytes on any machine, for the
+same owner layout. Nothing is ever written into a source folder. Commit the generated file with
+the sources.
+
+### Shared headers
+
+A source can include the headers of Shadow's `shaders/` folder as if they were next to it:
+`#include "gamma.h"` (`gamma_to_linear`, the conversion stock draws apply to their colors),
+`"rounded_box.h"` (the signed distance to a rounded box) and `"scanlines.h"`. A file of the same
+name in the owner's folder wins. The sources are compiled in a temporary folder that holds
+Shadow's headers with the owner's folder copied over them.
+
+### The one line of Lua
+
+The generated `cl_shaders.lua` calls `Shadow.register_shaders(namespace, build)` itself. It lies
+in the `lib/` folder of the plugin or schema, which Flux includes on its own, and the `cl_` prefix
+sends it to the clients and runs it there only; so nothing else is needed. A package, which
+loads only the files its `packagespec.lua` lists, adds it to `s.cl_files`; it depends on `flux`,
+so it loads after Shadow. On every refresh of
+the code it registers again: an unchanged build costs nothing, and a rebuilt one is mounted under
+fresh names while every other owner keeps its materials.
+
+### Materials, constants and limits
+
+`Shadow.create_material('<namespace>/<name>', parameters)` makes a material of a pixel shader
+drawn like Shadow's shapes (vertex color, alpha blend), `Shadow.create_pass_material` one for a
+full-screen pass. Both return nil until the namespace is mounted, so ask for the material where
+it is drawn (finding it again is a few table lookups and allocates nothing) and draw nothing while
+it is nil. Give it a parameter table kept at file level, never one built in the call: the
+parameters are read only when the material is created, once per shader and mounted build, and a
+table built in the call allocates on every draw.
+
+```lua
+const lens_parameters = { ['$vertexshader'] = 'shadow/shape' }
+
+function PANEL:Paint(w, h)
+  local material, u0, v0, u1, v1 = Shadow.create_material('specter/lens', lens_parameters)
+
+  if !material then return end
+
+  surface.SetMaterial(material)
+  surface.DrawTexturedRectUV(0, 0, w, h, u0, v0, u1, v1)
+end
+```
+
+`$vertexshader` names a vertex shader of the same namespace by its name (`'warp'`) or of another
+one by its id (`'shadow/shape'`).
+
+The numbers a shader takes travel in the pixel shader constants c11 to c18, through the two
+matrix parameters of `screenspace_general`:
+
+| Lua | registers | HLSL |
+|---|---|---|
+| `Shadow.set_constants(material, ...)`, up to 16 numbers | c11 to c14 | `float4 tint : register(c11);` |
+| `Shadow.set_effect_constants(material, ...)`, up to 16 numbers | c15 to c18 | `float4 lens : register(c15);` |
+
+The numbers fill the registers in order, four per register (`x`, `y`, `z`, `w`); missing numbers
+are 0, a created material starts with zeros in c15 to c18, and numbers equal to the last ones
+sent to the material cost no engine call. Samplers are `register(s0)` for `$basetexture` and
+`s1` to `s3` for `$texture1` to `$texture3`. A vertex shader receives the model, view and
+projection matrix in c4 to c7, one register per output component (see
+`shaders/shape_vs20.hlsl`). Colors given as constants should be linear: turn them with
+`Shadow.linear_color(memo, color)` once per change, or send them as they are and convert them in
+the shader with `gamma_to_linear`.
+
+Only shader model 2 works: pixel shaders compile to ps_2_b and vertex shaders to vs_2_0
+(shader model 3 breaks the GL translation of the Linux and macOS clients), at most 512
+instructions each, with what that model allows (no derivatives, no dynamic branching, loops
+unrolled). The names of mounted shaders carry the namespace and a token of the session
+(`specter_grade_656d1f0a_ps20b`), for the reasons in [Shaders](#shaders); Shadow is the only
+code that knows that format, and `Shadow.shader_name` gives the name of a shader for a material
+built by hand.
+
+### A complete example
+
+A plugin `sepia` that tones the screen. `plugins/sepia/shaders/sepia_ps20b.hlsl`:
+
+```hlsl
+// Tones the screen: the luminance of every pixel times a tint, mixed into the pixel by an
+// amount.
+// s0: the screen copy ($basetexture), linear
+// c11: the tint, gamma encoded as the surface library takes colors (xyz), the amount (w)
+
+#include "gamma.h"
+
+sampler frame : register(s0);
+float4 tint : register(c11);
+
+struct PS_INPUT {
+  float2 uv : TEXCOORD0;
+};
+
+float4 main(PS_INPUT i) : COLOR {
+  float3 rgb = tex2D(frame, i.uv).rgb;
+  float luminance = dot(rgb, float3(0.2126, 0.7152, 0.0722));
+  float3 toned = luminance * gamma_to_linear(tint.rgb);
+
+  return float4(lerp(rgb, toned, tint.w), 1);
+}
+```
+
+Build it, which writes `plugins/sepia/plugin/lib/cl_shaders.lua` (16 instructions):
+
+```
+python3 packages/shadow/scripts/build.py plugins/sepia
+```
+
+The plugin needs its `plugins/sepia/plugin.yml`:
+
+```yaml
+name: Sepia
+description: Tones the screen in sepia.
+author: Your Name
+```
+
+its main file, `plugins/sepia/plugin/sh_plugin.lua`, which makes the global and includes the
+hooks:
+
+```lua
+--- Sepia tones the picture of the world with a full-screen pass of its own shader.
+
+PLUGIN:set_global('Sepia')
+
+require_relative 'cl_hooks'
+```
+
+and the draw, in `plugins/sepia/plugin/cl_hooks.lua`:
+
+```lua
+--- Client-side hooks of the Sepia plugin: draws the sepia pass over the world.
+
+const tint = Color(255, 220, 170)
+const inverse_255 = 1 / 255
+
+--- Tones the picture of the world before the HUD is drawn.
+function Sepia:RenderScreenspaceEffects()
+  local material = Shadow.create_pass_material('sepia/sepia')
+
+  if !material then return end
+
+  Shadow.set_constants(material, tint.r * inverse_255, tint.g * inverse_255, tint.b * inverse_255, 0.8)
+  render.UpdateScreenEffectTexture()
+  Shadow.draw_pass(material)
+end
+```
+
+## Full-screen passes
+
+A pass is a pixel shader run once for every pixel of the screen, or of a render target, reading a
+picture of the screen: color grading, bloom, lens effects. `shaders/copy_ps20b.hlsl` is the
+smallest one, a pass that returns the texel it reads; start a pass from it.
+
+**The material.** `Shadow.create_pass_material(shader, parameters)` reads the screen effect
+texture (`render.GetScreenEffectTexture()`) as sampler 0, unless `$basetexture` in `parameters`
+names another texture, and takes up to three more textures as `$texture1` to `$texture3`
+(samplers 1 to 3). It is opaque: the output replaces the pixel, alpha included, without blending,
+alpha test or vertex color; the depth buffer is ignored. `Shadow.set_constants` and
+`Shadow.set_effect_constants` feed it, c11 to c18. Without `$vertexshader` the stock vertex shader
+passes the texture coordinate of the quad in `TEXCOORD0`.
+
+**The copy.** The screen effect texture is a copy of the frame buffer, refreshed only by
+`render.UpdateScreenEffectTexture()`, and never by Shadow: the caller decides. Refresh it before
+the first pass that reads the screen, and again before a pass that has to see what an earlier
+pass drew; two passes that read the same picture share one copy. Refresh it while no render
+target is pushed.
+
+**The draw.** `Shadow.draw_pass(material)` draws one quad over the whole screen with the texture
+coordinates 0 to 1 across it: the pixel at x, y of a screen w by h pixels large reads the texture
+at ((x + 0.5) / w, (y + 0.5) / h), the center of its own texel, so no half-texel correction is
+needed (unlike `surface.DrawTexturedRectUV`, which shifts its coordinates by half a texel of the
+texture bound; see [Shadow.create_material](#shadowcreate_materialshader-parameters)), and the
+`copy` pass reproduces the screen exactly. A neighbor texel is one texel away: send
+`1 / ScrW(), 1 / ScrH()` as constants to step to it.
+
+**Into a render target.** `Shadow.draw_pass(material, target)` pushes the target, draws the same
+quad over the whole of it and pops it. The texture coordinates still run from 0 to 1 across the
+target, so a target of another size than the texture scales the picture: the pixel at x, y reads
+((x + 0.5) / w, (y + 0.5) / h) with w and h the size of the target. In a target half the screen
+per side that point is the corner shared by the 2 by 2 texels the pixel covers, and one bilinear
+read averages them all. In a target a quarter of the screen per side a pixel covers 4 by 4 texels
+and one bilinear read there averages only the middle 2 by 2 of them; a bright pass that must not
+miss small lights takes four reads, one texel from that point along each diagonal (send
+`1 / ScrW(), 1 / ScrH()` as constants for the step), which together average all 16. The bright
+pass of a bloom draws the screen copy into a quarter-size target, `Shadow.blur_target` blurs it,
+and a last pass adds it to the screen. The engine's blur leaves its target bound, so the bright
+pass and the blur happen while the target is pushed, and the pop puts the screen back for the last
+pass:
+
+```lua
+const combine_parameters = { ['$texture1'] = 'color/white' }
+
+local function draw_bloom(bloom_target)
+  local bright = Shadow.create_pass_material('specter/bright')
+  local combine = Shadow.create_pass_material('specter/combine', combine_parameters)
+
+  if !bright or !combine then return end
+
+  combine:SetTexture('$texture1', bloom_target)
+  render.UpdateScreenEffectTexture()
+  render.PushRenderTarget(bloom_target)
+    Shadow.draw_pass(bright)
+    Shadow.blur_target(bloom_target, 4)
+  render.PopRenderTarget()
+  Shadow.draw_pass(combine)
+end
+```
+
+`combine` reads the screen copy as sampler 0 and the blurred target as sampler 1. Its parameter
+table lives at file level, and the target is bound with `combine:SetTexture('$texture1',
+bloom_target)` rather than named in the parameters: the parameters are read only when the
+material is created, and the target changes when it is made again after a change of resolution.
+
+**Color spaces.** Textures are read through the sRGB conversion, so the shader receives linear
+values, and the output is written through it: a pass that returns what it reads leaves the
+picture unchanged, and arithmetic happens in linear space, where light adds up. A pass that wants
+the stored, gamma-encoded values sets `$linearread_basetexture` to 1 (and
+`$linearread_texture1` to `$linearread_texture3` for the other samplers), which reads the values
+as they are stored, and `$linearwrite` to 1, which writes its output as it is. Set both or
+neither: one without the other shifts the picture by the power of 2.2. Grading curves, contrast
+and film grain usually read as intended in gamma space; light, blur and bloom belong in linear
+space.

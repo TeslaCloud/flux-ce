@@ -1,33 +1,53 @@
 #!/usr/bin/env python3
-"""Compiles the shaders of the Shadow package and writes lib/cl_shaders.lua.
+"""Compiles the shaders of an owner (a plugin, a schema, a package or Shadow itself) and writes
+the Lua file that delivers them to the clients.
 
-Every shaders/<name>_ps20b.hlsl and shaders/<name>_vs20.hlsl is compiled with vkd3d-compiler
-(from PATH, else through `nix shell nixpkgs#vkd3d`) to ps_2_b / vs_2_0 bytecode and wrapped in a
-Valve compiled shader (.vcs) file, which lib/cl_shaders.lua carries as base64 under the key
-<name>_<suffix>, together with a hash taken over all bytecode. The client packs the files into
-a GMA archive when it mounts them. With --check, nothing is written and the exit code is 1 when
-lib/cl_shaders.lua does not match what the sources produce.
+    build.py                      Shadow: shaders/ to lib/cl_shaders.lua, namespace shadow
+    build.py plugins/specter      a plugin: shaders/ to plugin/lib/cl_shaders.lua, namespace
+                                  the plugin id (the name of the folder)
+    build.py ~/code/hl2rp         a schema checkout: shaders/ to schema/lib/cl_shaders.lua,
+                                  namespace the schema id (the <id>.txt next to <id>.yml)
+    build.py packages/foo         a package: shaders/ to lib/cl_shaders.lua, namespace the
+                                  name of the folder
+    build.py [owner] --shaders DIR --output FILE --namespace ID
+                                  any other layout; the options override what the owner implies
+
+Every <name>_ps20b.hlsl and <name>_vs20.hlsl at the top of the shaders folder is compiled with
+vkd3d-compiler (from PATH, else through `nix shell nixpkgs#vkd3d`) to ps_2_b / vs_2_0 bytecode
+and wrapped in a Valve compiled shader (.vcs) file, which the generated file carries as base64
+under the key <name>_<suffix>, together with a hash taken over all bytecode. The generated file
+registers them with `Shadow.register_shaders(namespace, build)`, and the client packs them into a
+GMA archive when it mounts them. Sources compile in a temporary folder that holds the *.h files
+of Shadow's shaders folder with the owner's folder copied over them, so `#include "gamma.h"`
+works from any owner and a file of the same name in the owner's folder wins; nothing is written
+into a source folder. With --check, nothing is written and the exit code is 1 when the generated
+file does not match what the sources produce; a failed build exits with 2.
 """
 
+import argparse
 import base64
 import hashlib
 import lzma
+import os
 import re
 import shutil
 import struct
 import subprocess
 import sys
+import tempfile
+import textwrap
 import zlib
 from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parent.parent
-SHADERS = PACKAGE / 'shaders'
-OUTPUT = PACKAGE / 'lib' / 'cl_shaders.lua'
+SHARED = PACKAGE / 'shaders'
 PROFILES = {'ps20b': 'ps_2_b', 'vs20': 'vs_2_0'}
 MAX_INSTRUCTIONS = 512
 LZMA_FILTER = {'id': lzma.FILTER_LZMA1, 'dict_size': 1 << 24, 'lc': 3, 'lp': 0, 'pb': 2}
 LZMA_PROPERTIES = bytes([0x5D, 0x00, 0x00, 0x00, 0x01])
 LINE_LENGTH = 100
+COMMENT_LENGTH = 100
+NAMESPACE = re.compile(r'[a-z][a-z0-9_]*')
 
 
 def fail(message):
@@ -36,28 +56,25 @@ def fail(message):
 
 
 def find_compiler():
-    candidates = []
-
     if shutil.which('vkd3d-compiler'):
-        candidates.append(['vkd3d-compiler'])
+        return 'vkd3d-compiler'
 
     if shutil.which('nix'):
-        candidates.append(['nix', 'shell', 'nixpkgs#vkd3d', '-c', 'vkd3d-compiler'])
+        result = subprocess.run(['nix', 'shell', 'nixpkgs#vkd3d', '-c', 'sh', '-c', 'command -v vkd3d-compiler'],
+                                capture_output=True)
+        path = result.stdout.decode().strip()
 
-    for command in candidates:
-        result = subprocess.run(command + ['--version'], capture_output=True)
-
-        if result.returncode == 0:
-            return command
+        if result.returncode == 0 and path:
+            return path
 
     fail('vkd3d-compiler (vkd3d 1.12 or later) was not found on PATH and could not be run '
          'through `nix shell nixpkgs#vkd3d`')
 
 
-def compile_shader(compiler, path, profile):
+def compile_shader(compiler, folder, path, profile):
     result = subprocess.run(
-        compiler + ['-x', 'hlsl', '-p', profile, '-b', 'd3dbc', '-e', 'main', '--strip-debug', '-o', '-', path.name],
-        cwd=SHADERS, capture_output=True
+        [compiler, '-x', 'hlsl', '-p', profile, '-b', 'd3dbc', '-e', 'main', '--strip-debug', '-o', '-', path.name],
+        cwd=folder, capture_output=True
     )
 
     if result.returncode != 0 or not result.stdout:
@@ -72,7 +89,7 @@ def compile_shader(compiler, path, profile):
 
 
 def count_instructions(compiler, bytecode, name):
-    result = subprocess.run(compiler + ['-x', 'd3dbc', '-b', 'd3d-asm', '-'], input=bytecode, capture_output=True)
+    result = subprocess.run([compiler, '-x', 'd3dbc', '-b', 'd3d-asm', '-'], input=bytecode, capture_output=True)
 
     if result.returncode != 0:
         fail('disassembling %s failed:\n%s' % (name, result.stderr.decode(errors='replace')))
@@ -116,7 +133,65 @@ def read_vcs(data):
     return payload[8:]
 
 
-def lua_file(build_hash, files):
+def schema_id(root):
+    for game_file in sorted(root.glob('*.txt')):
+        if (root / (game_file.stem + '.yml')).is_file():
+            return game_file.stem
+
+    return root.resolve().name
+
+
+def package_global(root):
+    match = re.search(r"s\.global\s*=\s*'(\w+)'", (root / 'packagespec.lua').read_text())
+
+    return match.group(1) if match else None
+
+
+def resolve_owner(arguments):
+    """Returns the source folder, the output file, the namespace, the name of the owner for the
+    doc block of the generated file (None for an owner given by options alone), the folder the
+    source folder is named relative to in it, and the module the generated file belongs to (None
+    outside of a package with a global)."""
+    root = Path(arguments.owner) if arguments.owner else None
+    output, namespace, title, module = None, None, None, None
+
+    if root is None and not (arguments.shaders or arguments.output or arguments.namespace):
+        root = PACKAGE
+
+    if root is not None:
+        if not root.is_dir():
+            fail('%s is not a folder' % root)
+
+        if (root / 'plugin').is_dir():
+            output, namespace = root / 'plugin' / 'lib' / 'cl_shaders.lua', root.resolve().name
+            title = 'the `%s` plugin' % namespace
+        elif (root / 'schema').is_dir():
+            output, namespace = root / 'schema' / 'lib' / 'cl_shaders.lua', schema_id(root)
+            title = 'the `%s` schema' % namespace
+        elif (root / 'packagespec.lua').is_file():
+            output, namespace, module = root / 'lib' / 'cl_shaders.lua', root.resolve().name, package_global(root)
+            title = ('the %s package' % module) if module else ('the `%s` package' % namespace)
+
+    shaders = Path(arguments.shaders) if arguments.shaders else (root / 'shaders' if root is not None else None)
+    output = Path(arguments.output) if arguments.output else output
+    namespace = arguments.namespace or namespace
+
+    if shaders is None or output is None or namespace is None:
+        fail('%s is neither a plugin, a schema checkout nor a package; give --shaders, --output and --namespace'
+             % (root if root is not None else 'no owner'))
+
+    if not NAMESPACE.fullmatch(namespace):
+        fail('the namespace %r is not made of lowercase letters, digits and underscores' % namespace)
+
+    if not shaders.is_dir():
+        fail('%s is not a folder' % shaders)
+
+    base = root if root is not None else output.parent
+
+    return shaders, output, namespace, title, base, module
+
+
+def lua_file(namespace, title, origin, module, build_hash, files):
     entries = []
 
     for key, vcs in files:
@@ -124,43 +199,68 @@ def lua_file(build_hash, files):
         lines = '\n'.join(encoded[i:i + LINE_LENGTH] for i in range(0, len(encoded), LINE_LENGTH))
         entries.append('    %s = [[\n%s\n]]' % (key, lines))
 
+    owner = ('The compiled shaders of %s, registered' % title) if title else 'The compiled shaders registered'
+    summary = (
+        '%s under the namespace `%s`: one Valve compiled shader (.vcs) file per shader, as base64. '
+        'Generated by the build script of the Shadow package from the folder `%s`; do not edit, '
+        'rebuild instead. Shadow packs them into a GMA archive under names of its own and mounts it; '
+        "`Shadow.create_material('%s/<name>')` makes a material of a pixel shader."
+    ) % (owner, namespace, origin, namespace)
+    doc = textwrap.wrap(summary, COMMENT_LENGTH - 3, break_on_hyphens=False)
+    doc = ['--- ' + doc[0]] + ['-- ' + line for line in doc[1:]]
+
+    if module:
+        doc.append('-- @module [%s]' % module)
+
     return (
-        '--- The compiled shaders of Shadow: one Valve compiled shader (.vcs) file per shader, as\n'
-        '-- base64. Generated by `scripts/build.py` from the `shaders` folder; do not edit, rebuild\n'
-        '-- instead. `Shadow.mount` packs them into a GMA archive under names of its own.\n'
-        '-- @module [Shadow]\n'
+        '%s\n'
         '\n'
-        'Shadow.load_shaders({\n'
+        "Shadow.register_shaders('%s', {\n"
         "  hash = '%s',\n"
         '  shaders = {\n'
         '%s\n'
         '  }\n'
         '})\n'
-    ) % (build_hash, ',\n'.join(entries))
+    ) % ('\n'.join(doc), namespace, build_hash, ',\n'.join(entries))
 
 
-def build():
-    compiler = find_compiler()
-    sources = sorted(SHADERS.glob('*.hlsl'))
+def compile_all(compiler, shaders):
+    sources = sorted(shaders.glob('*.hlsl'))
     compiled = []
 
-    for path in sources:
-        match = re.fullmatch(r'(\w+)_(ps20b|vs20)\.hlsl', path.name)
+    if not sources:
+        fail('%s holds no <name>_ps20b.hlsl or <name>_vs20.hlsl' % shaders)
 
-        if not match:
-            fail('%s is not named <name>_ps20b.hlsl or <name>_vs20.hlsl' % path.name)
+    with tempfile.TemporaryDirectory(prefix='shadow-build-') as scratch:
+        folder = Path(scratch)
 
-        name, suffix = match.groups()
-        bytecode = compile_shader(compiler, path, PROFILES[suffix])
-        instructions = count_instructions(compiler, bytecode, path.name)
+        for header in SHARED.glob('*.h'):
+            shutil.copyfile(header, folder / header.name)
 
-        print('%-24s %4d instructions %5d bytes' % (path.name, instructions, len(bytecode)))
+        shutil.copytree(shaders, folder, dirs_exist_ok=True)
 
-        if instructions > MAX_INSTRUCTIONS:
-            fail('%s has %d instructions, more than %d' % (path.name, instructions, MAX_INSTRUCTIONS))
+        for path in sources:
+            match = re.fullmatch(r'(\w+)_(ps20b|vs20)\.hlsl', path.name)
 
-        compiled.append((name, suffix, bytecode, path.read_bytes()))
+            if not match:
+                fail('%s is not named <name>_ps20b.hlsl or <name>_vs20.hlsl' % path.name)
 
+            name, suffix = match.groups()
+            bytecode = compile_shader(compiler, folder, path, PROFILES[suffix])
+            instructions = count_instructions(compiler, bytecode, path.name)
+
+            print('%-24s %4d instructions %5d bytes' % (path.name, instructions, len(bytecode)))
+
+            if instructions > MAX_INSTRUCTIONS:
+                fail('%s has %d instructions, more than %d' % (path.name, instructions, MAX_INSTRUCTIONS))
+
+            compiled.append((name, suffix, bytecode, path.read_bytes()))
+
+    return compiled
+
+
+def build(shaders, namespace, title, origin, module):
+    compiled = compile_all(find_compiler(), shaders)
     digest = hashlib.sha256()
 
     for _, _, bytecode, _ in compiled:
@@ -179,22 +279,34 @@ def build():
 
     print('hash %s, %d bytes of .vcs files' % (build_hash, sum(len(vcs) for _, vcs in files)))
 
-    return lua_file(build_hash, files)
+    return lua_file(namespace, title, origin, module, build_hash, files)
 
 
 def main():
-    content = build()
+    parser = argparse.ArgumentParser(description='Compiles the shaders of a plugin, a schema or a package.')
+    parser.add_argument('owner', nargs='?', help='plugin folder, schema checkout or package folder; Shadow without')
+    parser.add_argument('--shaders', help='folder of the sources (default: <owner>/shaders)')
+    parser.add_argument('--output', help='generated Lua file (default: from the layout of the owner)')
+    parser.add_argument('--namespace', help='namespace of the shaders (default: the id of the owner)')
+    parser.add_argument('--check', action='store_true', help='exit with 1 when the generated file is stale')
+    arguments = parser.parse_args()
 
-    if '--check' in sys.argv[1:]:
-        if not OUTPUT.exists() or OUTPUT.read_text() != content:
-            print('%s does not match the shaders; run scripts/build.py' % OUTPUT.relative_to(PACKAGE))
+    shaders, output, namespace, title, base, module = resolve_owner(arguments)
+    origin = Path(os.path.relpath(shaders.resolve(), base.resolve())).as_posix()
+    content = build(shaders, namespace, title, origin, module)
+    shown = os.path.relpath(output)
+
+    if arguments.check:
+        if not output.exists() or output.read_text() != content:
+            print('%s does not match the shaders; rebuild it' % shown)
             sys.exit(1)
 
-        print('%s is up to date' % OUTPUT.relative_to(PACKAGE))
+        print('%s is up to date' % shown)
         return
 
-    OUTPUT.write_text(content)
-    print('wrote %s' % OUTPUT.relative_to(PACKAGE))
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(content)
+    print('wrote %s' % shown)
 
 
 if __name__ == '__main__':

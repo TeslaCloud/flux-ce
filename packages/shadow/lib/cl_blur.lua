@@ -70,7 +70,8 @@ end
 -- its reach grows with the spread times the square root of the passes; this takes the fewest
 -- passes (2 to 24) that keep the spread at 3 texels or less. A reach beyond 3 times the square
 -- root of 24, about 14.7 texels, takes 24 passes at a spread of 3 and blurs no further, so the
--- taps never spread into a grid.
+-- taps never spread into a grid. Call it while `target` is pushed with `render.PushRenderTarget`:
+-- `render.BlurRenderTarget` leaves the target bound, and the pop puts back what was bound before.
 -- @warning [Internal]
 -- @param target [ITexture]
 -- @param reach [Number spread times the square root of the passes, in texels]
@@ -107,13 +108,23 @@ local function refresh_live(target, size)
   DisableClipping(clipping)
 end
 
+--- The parameters of the blur material, whose `$texture1` names the shared target once it exists.
+const blur_parameters = { ['$vertexshader'] = 'blur' }
+
+--- Makes the shared target at a quarter of the screen size and names it in the parameters of the
+-- blur material.
+local function create_shared_target()
+  shared_target = quarter_target('shadow_blur')
+  blur_parameters['$texture1'] = shared_target:GetName()
+end
+
 local function load_blur_material()
-  shared_target = shared_target or quarter_target('shadow_blur')
+  if !shared_target then
+    create_shared_target()
+  end
+
   bound_texture = nil
-  blur_material = Shadow.create_material('blur', {
-    ['$vertexshader'] = 'blur',
-    ['$texture1']     = shared_target:GetName()
-  })
+  blur_material = Shadow.create_material('blur', blur_parameters)
 
   return blur_material
 end
@@ -241,6 +252,6 @@ hook.Add('OnScreenSizeChanged', 'ShadowBlur', function()
   shared_ready = false
 
   if shared_target then
-    shared_target = quarter_target('shadow_blur')
+    create_shared_target()
   end
 end)
