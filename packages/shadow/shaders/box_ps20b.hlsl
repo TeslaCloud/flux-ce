@@ -7,7 +7,10 @@
 // c16: scanline color, cosine of the rotation of the box
 // The fill color is the vertex color. With TEXTURED defined (box_tex_ps20b.hlsl), the texture in
 // s1 ($texture1), stretched over the box, multiplies the fill color and alpha.
+// Colors are converted to linear (gamma.h) and the output is linear, for the sRGB write; a
+// texture is read through the sRGB conversion.
 
+#include "gamma.h"
 #include "rounded_box.h"
 #include "scanlines.h"
 
@@ -32,7 +35,7 @@ float4 main(PS_INPUT i) : COLOR {
   float border = geometry.z;
   float outer = saturate(0.5 - rounded_box(p, geometry.xy, radius));
   float inner = saturate(0.5 - rounded_box(p, geometry.xy - border, max(radius - border, 0)));
-  float4 fill = i.color;
+  float4 fill = float4(gamma_to_linear(i.color.rgb), i.color.a);
 
 #ifdef TEXTURED
   fill *= tex2D(fill_texture, saturate(p / geometry.xy * 0.5 + 0.5));
@@ -41,8 +44,8 @@ float4 main(PS_INPUT i) : COLOR {
   float fill_alpha = fill.a * inner * geometry.w;
   float border_alpha = border_color.a * saturate(outer - inner);
   float alpha = fill_alpha + border_alpha;
-  float3 rgb = (fill.rgb * fill_alpha + border_color.rgb * border_alpha) * (1 / max(alpha, 0.0001));
+  float3 rgb = (fill.rgb * fill_alpha + gamma_to_linear(border_color.rgb) * border_alpha) * (1 / max(alpha, 0.0001));
   float screen_y = p.x * scanline.w + p.y * scanline_color.w;
 
-  return float4(scanlines(rgb, screen_y, scanline, scanline_color.rgb), alpha);
+  return float4(scanlines(rgb, screen_y, scanline, gamma_to_linear(scanline_color.rgb)), alpha);
 }

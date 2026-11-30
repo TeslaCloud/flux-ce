@@ -4,7 +4,9 @@
 // s1: the blurred copy ($texture1)
 // c11: half width, half height of the box
 // c12: radius of the top left, top right, bottom right and bottom left corner
-// The vertex alpha fades the blur.
+// The copy is read through the sRGB conversion and written back through it, so an opaque
+// blur shows the copy unchanged and its fade blends like a stock translucent draw. The vertex
+// alpha fades the blur.
 
 #include "rounded_box.h"
 

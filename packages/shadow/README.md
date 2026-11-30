@@ -5,6 +5,13 @@ a radius per corner, borders, drop and inset shadows, glows, scanlines, blurred 
 lines, circles, rings, sectors, textured shapes and SVG images. It is a client-only package
 with the global `Shadow`.
 
+Colors come out exactly as stock draws of the same color and alpha do (`surface.DrawRect`,
+`draw.RoundedBox`, `surface.DrawTexturedRect`): the materials write through the sRGB conversion
+of the frame buffer, the shaders raise every color they are given to the power of 2.2
+(`shaders/gamma.h`), the same conversion stock draws apply to the draw color, and textures are
+read through the sRGB conversion. Translucent colors and antialiased edges therefore blend in
+linear space, as stock draws do.
+
 Coordinates are in the units of the current 2D context, exactly as for `surface.DrawRect`. A
 `nil` color draws in the current surface draw color, and the surface alpha multiplier (which
 `Panel:SetAlpha` sets) applies to everything. Draw functions allocate nothing beyond caches

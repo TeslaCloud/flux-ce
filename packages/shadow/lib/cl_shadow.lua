@@ -42,7 +42,7 @@ const inverse_255 = 1 / 255
 const uv_low = -1 / 62
 const uv_high = 63 / 62
 const poly = { { u = 0, v = 0 }, { u = 1, v = 0 }, { u = 1, v = 1 }, { u = 0, v = 1 } }
-const textured_parameters = { ['$texture1'] = 'color/white', ['$linearread_texture1'] = 1 }
+const textured_parameters = { ['$texture1'] = 'color/white' }
 const resolved_textures = setmetatable({}, { __mode = 'k' })
 
 --- Internal state that lives as long as the materials do, across a refresh of the code: the
@@ -175,7 +175,10 @@ end
 --- Finds or creates the `screenspace_general` material of a shader of the package, once per
 -- shader name; the material survives a refresh of the code. The material uses the stock
 -- vertex shader with the vertex transform and the vertex color, ignores the depth buffer,
--- blends by alpha and writes linear colors. For a material without `$basetexture` also returns
+-- blends by alpha and writes through the sRGB conversion of the frame buffer, as stock draws
+-- do: its pixel shader outputs linear color, converting the colors it is given with
+-- `shaders/gamma.h`, and reads textures through the sRGB conversion unless a
+-- `$linearread_*` parameter says otherwise. For a material without `$basetexture` also returns
 -- the texture coordinates to give to `surface.DrawTexturedRectUV` so that the pixel shader sees
 -- exactly 0 to 1 across the quad (the surface library shifts its UVs by half a texel of 32).
 -- A material with `$basetexture` corrects its texture coordinates per bound texture, since
@@ -185,8 +188,7 @@ end
 -- ```
 -- local material, u0, v0, u1, v1 = Shadow.create_material('blur', {
 --   ['$vertexshader'] = 'blur',
---   ['$texture1'] = target:GetName(),
---   ['$linearread_texture1'] = 1
+--   ['$texture1'] = target:GetName()
 -- })
 -- ```
 -- @param shader [String name of `shaders/<name>_ps20b.hlsl`]
@@ -208,8 +210,7 @@ function Shadow.create_material(shader, parameters)
       ['$vertextransform'] = 1,
       ['$vertexcolor']     = 1,
       ['$ignorez']         = 1,
-      ['$alpha_blend']     = 1,
-      ['$linearwrite']     = 1
+      ['$alpha_blend']     = 1
     }
 
     if parameters then

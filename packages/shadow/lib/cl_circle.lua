@@ -26,7 +26,7 @@ const set_texture = Shadow.set_texture
 const effects_sent = Shadow.effects_sent
 const triangle = { {}, {}, {} }
 const quad = { {}, {}, {}, {} }
-const textured_parameters = { ['$texture1'] = 'color/white', ['$linearread_texture1'] = 1 }
+const textured_parameters = { ['$texture1'] = 'color/white' }
 
 local circle_material, circle_u0, circle_v0, circle_u1, circle_v1
 local textured_circle_material

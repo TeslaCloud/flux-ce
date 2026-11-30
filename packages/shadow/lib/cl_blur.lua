@@ -7,7 +7,9 @@
 -- before, so a box that comes back after a pause never shows an old copy. A stale copy is
 -- refreshed on the next run that finds a request, whatever the rate. The live blur captures the
 -- frame buffer as it is when its box is drawn, interface included, into a render target of its
--- own, as often as the `fps` of its option table allows.
+-- own, as often as the `fps` of its option table allows. The blur material reads the copy
+-- through the sRGB conversion and writes through it, so an opaque blur shows the copy unchanged
+-- and a faded one blends like a stock translucent draw.
 -- @module [Shadow]
 
 const RealTime = RealTime
@@ -83,9 +85,8 @@ local function load_blur_material()
   shared_target = shared_target or quarter_target('shadow_blur')
   bound_texture = nil
   blur_material, blur_u0, blur_v0, blur_u1, blur_v1 = Shadow.create_material('blur', {
-    ['$vertexshader']        = 'blur',
-    ['$texture1']            = shared_target:GetName(),
-    ['$linearread_texture1'] = 1
+    ['$vertexshader'] = 'blur',
+    ['$texture1']     = shared_target:GetName()
   })
 
   return blur_material

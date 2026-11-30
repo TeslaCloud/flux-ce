@@ -9,7 +9,10 @@
 // c16: scanline color, 1
 // The color is the vertex color. With TEXTURED defined (circle_tex_ps20b.hlsl), the texture in
 // s1 ($texture1), stretched over the square around the circle, multiplies the color and alpha.
+// Colors are converted to linear (gamma.h) and the output is linear, for the sRGB write; a
+// texture is read through the sRGB conversion.
 
+#include "gamma.h"
 #include "scanlines.h"
 
 float4 ring : register(c11);
@@ -37,7 +40,7 @@ float4 main(PS_INPUT i) : COLOR {
   float coverage = saturate(ring.x + 0.5 - distance) * saturate(distance - ring.y + 0.5);
   float screen_y = p.x * scanline.w + p.y * scanline_color.w;
 
-  float4 color = i.color;
+  float4 color = float4(gamma_to_linear(i.color.rgb), i.color.a);
 
 #ifdef TEXTURED
   color *= tex2D(fill_texture, saturate(p / ring.x * 0.5 + 0.5));
@@ -45,5 +48,5 @@ float4 main(PS_INPUT i) : COLOR {
 
   coverage *= lerp(1, saturate(0.5 - sector_distance), ring.z);
 
-  return float4(scanlines(color.rgb, screen_y, scanline, scanline_color.rgb), color.a * coverage);
+  return float4(scanlines(color.rgb, screen_y, scanline, gamma_to_linear(scanline_color.rgb)), color.a * coverage);
 }

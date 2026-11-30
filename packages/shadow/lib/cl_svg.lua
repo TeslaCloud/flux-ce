@@ -1,7 +1,8 @@
 --- SVG images for the interface. A document is filled into a render target once per size
 -- bucket, parsed (`cl_svg_parser.lua`) each time one of its rasters or blurred copies is
 -- filled, and then drawn every frame as one textured quad through the `svg` shader, which adds
--- the drop shadow, the glow and the scanlines.
+-- the drop shadow, the glow and the scanlines. Every raster has its own materials with its
+-- textures bound once, one plain and one per blurred copy, so a draw only picks a material.
 --
 -- The size bucket of a draw is the smallest of 64, 128, 256, 512 and 1024 texels whose middle
 -- half covers twice the larger side of the image: the image is supersampled two times and
@@ -13,17 +14,23 @@
 -- of a shape inverts the stencil, which leaves the inside marked by the even-odd rule, and a
 -- quad over the bounds of the shape then fills where the stencil is set and clears it. A
 -- stroke marks a quad per segment and a disc at every point, so joins and caps are always
--- round. The raster holds premultiplied colors. The glow and the shadow read a blurred copy
--- of the coverage of the raster, filled the same way in white and blurred with
--- `render.BlurRenderTarget`, made once per raster and blur radius.
+-- round. The glow and the shadow read a blurred copy of the coverage of the raster, filled the
+-- same way in white and blurred with `render.BlurRenderTarget`, made once per raster and blur
+-- radius.
+--
+-- Colors follow stock draws: the fills of a raster go through a stock material, which turns
+-- their colors linear with the power of 2.2, blends them premultiplied in linear space and
+-- writes them through the sRGB conversion. The materials read rasters back through the sRGB
+-- conversion, so they get premultiplied linear colors, filtered in linear space, and the
+-- shader writes linear colors through the sRGB conversion of the frame buffer, as stock draws
+-- do: a shape of a color shows as a rectangle of that color drawn with `surface.DrawRect`.
 --
 -- Rasterizing does not depend on where `Shadow.svg` is called from: an image that is not
 -- rasterized yet is queued and drawn from the next frame on, and the queue is worked off in
 -- `PreRender`, which runs every frame before anything is drawn, also while the HUD is hidden,
 -- a few entries per frame. While the shaders are unavailable, the raster is drawn with a
--- stock material, without effects: the material multiplies the colors of the document by
--- `color` instead of replacing them, and translucent parts and edges come out darker, since
--- the raster holds premultiplied colors.
+-- stock material with a premultiplied blend, without effects; there `color` multiplies the
+-- colors of the document instead of replacing them.
 -- @module [Shadow]
 
 const FrameNumber = FrameNumber
@@ -33,6 +40,8 @@ const effects_sent = Shadow.effects_sent
 const surface_set_draw_color = surface.SetDrawColor
 const surface_set_material = surface.SetMaterial
 const surface_draw_textured_rect_uv = surface.DrawTexturedRectUV
+const surface_get_alpha_multiplier = surface.GetAlphaMultiplier
+const render_override_blend = render.OverrideBlend
 const huge = math.huge
 const bucket_sizes = { 64, 128, 256, 512, 1024 }
 const max_rasters = 64
@@ -49,7 +58,11 @@ const target_flags = 4 | 8
 const white = Color(255, 255, 255)
 const default_shadow_color = Color(0, 0, 0, 160)
 const inverse_255 = 1 / 255
+const inverse_gamma = 1 / 2.2
 const position = Vector()
+const zero_matrix = Matrix()
+
+zero_matrix:SetUnpacked(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 
 local entries = Shadow.Svg.entries or {}
 local rasters = Shadow.Svg.rasters or {}
@@ -69,9 +82,6 @@ local fill_material = CreateMaterial('shadow_svg_fill', 'UnlitGeneric', {
   ['$ignorez']     = 1,
   ['$nocull']      = 1
 })
-
-local svg_material, svg_base, svg_second, svg_du, svg_dv
-local plain_material, plain_base, plain_du, plain_dv
 
 local vertices = {}
 local vertex_count = 0
@@ -132,11 +142,15 @@ local function begin_marks(operation)
   render.SetStencilReferenceValue(1)
   render.SetStencilCompareFunction(STENCIL_ALWAYS)
   render.SetStencilPassOperation(operation)
-  render.OverrideBlend(true, BLEND_ZERO, BLEND_ONE, BLENDFUNC_ADD, BLEND_ZERO, BLEND_ONE, BLENDFUNC_ADD)
+  render_override_blend(true, BLEND_ZERO, BLEND_ONE, BLENDFUNC_ADD)
 end
 
---- Fills the marked part of a rectangle and clears the marks. The blend composes
--- premultiplied colors: the color is multiplied by its alpha, the alpha is added over.
+--- Fills the marked part of a rectangle and clears the marks. The blend adds a premultiplied
+-- color over what is there (source ONE, destination ONE_MINUS_SRC_ALPHA, for color and alpha
+-- alike), and the vertex color carries the color times the opacity to the power 1 / 2.2: the
+-- material turns it linear with the power of 2.2, which leaves the linear color times the
+-- opacity, and the alpha is the opacity, so overlapping translucent shapes compose as they do
+-- in stock draws.
 -- @param x0 [Number left, in texels]
 -- @param y0 [Number top]
 -- @param x1 [Number right]
@@ -146,16 +160,17 @@ end
 local function cover(x0, y0, x1, y1, color, mask)
   flush()
 
-  render.OverrideBlend(true, BLEND_SRC_ALPHA, BLEND_ONE_MINUS_SRC_ALPHA, BLENDFUNC_ADD, BLEND_ONE,
-    BLEND_ONE_MINUS_SRC_ALPHA, BLENDFUNC_ADD)
+  render_override_blend(true, BLEND_ONE, BLEND_ONE_MINUS_SRC_ALPHA, BLENDFUNC_ADD)
   render.SetStencilReferenceValue(0)
   render.SetStencilCompareFunction(STENCIL_NOTEQUAL)
   render.SetStencilPassOperation(STENCIL_ZERO)
 
+  local fade = (color.a * inverse_255) ^ inverse_gamma
+
   if mask then
-    red, green, blue = 255, 255, 255
+    red, green, blue = 255 * fade, 255 * fade, 255 * fade
   else
-    red, green, blue = color.r, color.g, color.b
+    red, green, blue = color.r * fade, color.g * fade, color.b * fade
   end
 
   alpha = color.a
@@ -294,7 +309,7 @@ local function rasterize(raster, texture, blur_texels)
     end
   end
 
-  render.OverrideBlend(false)
+  render_override_blend(false)
   render.SetStencilEnable(false)
   cam.End2D()
 
@@ -303,6 +318,15 @@ local function rasterize(raster, texture, blur_texels)
   end
 
   render.PopRenderTarget()
+end
+
+--- Names a render target or material after the document that first fills it, its bucket, the
+-- raster slot and the session token of the shaders.
+-- @param raster [Map]
+-- @param suffix [String]
+-- @return [String]
+local function target_name(raster, suffix)
+  return 'shadow_svg_'..(Shadow.token or '0')..'_'..raster.entry.crc..'_'..raster.bucket..'_'..raster.index..suffix
 end
 
 --- Runs a few jobs of the queue: rasters first filled, then their blurred copies.
@@ -317,16 +341,20 @@ local function run_jobs()
     local raster = job.raster
 
     if raster then
-      if job.radius and raster.ready and !job.ready then
-        local name = 'shadow_svg_'..raster.index..'_'..raster.bucket..'_blur'..job.index
-
-        job.texture = render_target(name, raster.bucket)
+      if job.radius and raster.ready and raster.target == job.target and !job.ready then
+        job.texture = job.texture or render_target(job.target.name..'_blur'..job.index, raster.bucket)
         rasterize(raster, job.texture, job.texels)
         job.ready = true
       end
     elseif job.entry and !job.ready then
-      job.texture = render_target('shadow_svg_'..job.index..'_'..job.bucket, job.bucket)
-      rasterize(job, job.texture)
+      local target = job.target
+
+      if !target.texture then
+        target.name = target_name(job, '')
+        target.texture = render_target(target.name, job.bucket)
+      end
+
+      rasterize(job, target.texture)
       job.ready = true
     end
   end
@@ -357,25 +385,42 @@ local function bucket_for(side)
 end
 
 --- Gives a document a raster of a bucket: one more while there are fewer than the maximum,
--- else the one drawn least recently, taken from its document.
+-- else the one drawn least recently, taken from its document, preferring one of the same
+-- bucket. A raster slot keeps a target per bucket it has held: its render target, the
+-- materials bound to it and its blurred copies, which the next document of that bucket in
+-- the slot fills again and draws through without binding anything.
 -- @param entry [Map the document]
 -- @param bucket [Number]
 local function assign_raster(entry, bucket)
   local raster
 
   if #rasters < max_rasters then
-    raster = { index = #rasters + 1, blurs = {} }
+    raster = { index = #rasters + 1, targets = {} }
     rasters[raster.index] = raster
   else
-    raster = rasters[1]
+    local oldest, oldest_same
 
-    for k = 2, #rasters do
-      if rasters[k].last_drawn < raster.last_drawn then
-        raster = rasters[k]
+    for k = 1, #rasters do
+      local candidate = rasters[k]
+
+      if !oldest or candidate.last_drawn < oldest.last_drawn then
+        oldest = candidate
+      end
+
+      if candidate.bucket == bucket and (!oldest_same or candidate.last_drawn < oldest_same.last_drawn) then
+        oldest_same = candidate
       end
     end
 
+    raster = oldest_same or oldest
     raster.entry.rasters[raster.bucket] = nil
+  end
+
+  local target = raster.targets[bucket]
+
+  if !target then
+    target = { blurs = {} }
+    raster.targets[bucket] = target
   end
 
   local half = bucket * 0.5
@@ -383,12 +428,13 @@ local function assign_raster(entry, bucket)
 
   raster.entry = entry
   raster.bucket = bucket
+  raster.target = target
   raster.inner_w = aspect >= 1 ? half : half * aspect
   raster.inner_h = aspect >= 1 ? half / aspect : half
   raster.ready = false
   raster.last_drawn = FrameNumber()
 
-  for _, blur in ipairs(raster.blurs) do
+  for _, blur in ipairs(target.blurs) do
     blur.radius = nil
     blur.ready = false
     blur.last_used = 0
@@ -399,14 +445,14 @@ local function assign_raster(entry, bucket)
 end
 
 --- Finds the blurred copy of a raster for a blur radius and queues it when it is missing or
--- not ready. A raster keeps a few of them; beyond that, the one used least recently is redone.
+-- not ready. A target keeps a few of them; beyond that, the one used least recently is redone.
 -- @param raster [Map]
 -- @param radius [Number blur radius in units of the draw]
 -- @param w [Number width of the image in units of the draw]
--- @return [ITexture/Nil the copy, nil while it is not ready]
-local function find_blur(raster, radius, w)
-  local blurs = raster.blurs
-  local frame = FrameNumber()
+-- @param frame [Number the current frame number]
+-- @return [Map/Nil the blurred copy, nil while it is not ready]
+local function find_blur(raster, radius, w, frame)
+  local blurs = raster.target.blurs
   local oldest
 
   for k = 1, #blurs do
@@ -416,7 +462,7 @@ local function find_blur(raster, radius, w)
       blur.last_used = frame
 
       if blur.ready then
-        return blur.texture
+        return blur
       end
 
       enqueue(blur)
@@ -432,7 +478,7 @@ local function find_blur(raster, radius, w)
   local blur = oldest
 
   if #blurs < max_blurs then
-    blur = { raster = raster, index = #blurs + 1 }
+    blur = { raster = raster, target = raster.target, index = #blurs + 1 }
     blurs[blur.index] = blur
   end
 
@@ -445,11 +491,37 @@ end
 
 --- The half texel by which `surface.DrawTexturedRectUV` moves the texture coordinates of a
 -- material whose `$basetexture` is a raster, taken as half a texel of the size the material
--- reports. Read again whenever the bound raster changes; the one place that decides it.
+-- reports. Read once per material, which keeps its raster bound for good; the one place
+-- that decides it.
 -- @param material [IMaterial]
 -- @return [Number horizontally, Number vertically, in texture coordinates]
 local function half_texel(material)
   return 0.5 / material:Width(), 0.5 / material:Height()
+end
+
+--- Creates a material of the `svg` shader with a raster and a second texture bound for good,
+-- with the settings every Shadow material has and no scanlines. Both textures are read
+-- through the sRGB conversion and the output is written through it.
+-- @param name [String]
+-- @param base [ITexture the raster]
+-- @param second [ITexture its blurred copy, or the raster itself]
+-- @return [IMaterial/Boolean false when the build has no `svg` shader]
+local function create_svg_material(name, base, second)
+  if !Shadow.build.shaders.svg_ps20b then return false end
+
+  local material = CreateMaterial(name, 'screenspace_general', {
+    ['$pixshader']              = 'shadow_svg_'..Shadow.token..'_ps20b',
+    ['$basetexture']            = base:GetName(),
+    ['$texture1']               = second:GetName(),
+    ['$vertextransform']        = 1,
+    ['$vertexcolor']            = 1,
+    ['$ignorez']                = 1,
+    ['$alpha_blend']            = 1
+  })
+
+  material:SetMatrix('$invviewprojmat', zero_matrix)
+
+  return material
 end
 
 --- Draws a part of a raster through a material, with the texture coordinates corrected for
@@ -469,7 +541,10 @@ local function draw_quad(x, y, w, h, du, dv, u_margin, v_margin)
     (1 - u_margin - du) * u_scale, (1 - v_margin - dv) * v_scale)
 end
 
---- Draws a raster with the stock material, without effects.
+--- Draws a raster with a stock material of its own, without effects. The raster holds
+-- premultiplied colors, so the blend adds them as they are; the vertex color, which the
+-- material turns linear with the power of 2.2, carries the fading of the color and of the
+-- surface alpha multiplier into them.
 -- @param raster [Map]
 -- @param x [Number]
 -- @param y [Number]
@@ -477,40 +552,46 @@ end
 -- @param h [Number]
 -- @param color [Color/Nil tint]
 local function draw_plain(raster, x, y, w, h, color)
-  local texture = raster.texture
+  local target = raster.target
+  local material = target.plain
 
-  if !plain_material then
-    plain_material = CreateMaterial('shadow_svg_plain', 'UnlitGeneric', {
-      ['$basetexture'] = texture:GetName(),
+  if !material then
+    material = CreateMaterial(target.name..'_plain', 'UnlitGeneric', {
+      ['$basetexture'] = target.texture:GetName(),
       ['$vertexcolor'] = 1,
       ['$vertexalpha'] = 1,
       ['$translucent'] = 1
     })
+    target.plain = material
+    target.plain_du, target.plain_dv = half_texel(material)
   end
 
-  if plain_base != texture then
-    plain_material:SetTexture('$basetexture', texture)
-    plain_base = texture
-    plain_du, plain_dv = half_texel(plain_material)
-  end
-
+  local tint = color or white
+  local fade = (tint.a * inverse_255 * surface_get_alpha_multiplier()) ^ inverse_gamma
   local bucket = raster.bucket
 
-  surface_set_draw_color(color or white)
-  surface_set_material(plain_material)
-  draw_quad(x, y, w, h, plain_du, plain_dv, (1 - raster.inner_w / bucket) * 0.5, (1 - raster.inner_h / bucket) * 0.5)
+  surface_set_draw_color(tint.r * fade, tint.g * fade, tint.b * fade, tint.a)
+  surface_set_material(material)
+  render_override_blend(true, BLEND_ONE, BLEND_ONE_MINUS_SRC_ALPHA, BLENDFUNC_ADD)
+  draw_quad(x, y, w, h, target.plain_du, target.plain_dv, (1 - raster.inner_w / bucket) * 0.5,
+    (1 - raster.inner_h / bucket) * 0.5)
+  render_override_blend(false)
 end
 
---- Draws a raster through the `svg` shader with its effects. Without a ready blurred copy
--- the quad covers the image only and the glow and the shadow are left out.
+--- Draws a raster through the `svg` shader with its effects, through the material of its
+-- target, or of the blurred copy when the glow or the shadow has one ready. Without a ready
+-- blurred copy the quad covers the image only and the glow and the shadow are left out.
 -- @param raster [Map]
 -- @param x [Number]
 -- @param y [Number]
 -- @param w [Number]
 -- @param h [Number]
 -- @param opts [Map the options of Shadow.svg]
-local function draw_effects(raster, x, y, w, h, opts)
+-- @param frame [Number the current frame number]
+local function draw_effects(raster, x, y, w, h, opts, frame)
   local color, glow, drop, scanlines = opts.color, opts.glow, opts.shadow, opts.scanlines
+  local target = raster.target
+  local material, du, dv = target.material, target.du, target.dv
   local blur
 
   if glow or drop then
@@ -520,66 +601,61 @@ local function draw_effects(raster, x, y, w, h, opts)
       radius = drop.blur or 4
     end
 
-    blur = find_blur(raster, radius, w)
+    blur = find_blur(raster, radius, w, frame)
   end
 
-  local texture = raster.texture
+  if blur then
+    if blur.material == nil then
+      blur.material = create_svg_material(target.name..'_blur'..blur.index..'_svg', target.texture, blur.texture)
+      blur.du, blur.dv = half_texel(blur.material)
+    end
+
+    material, du, dv = blur.material, blur.du, blur.dv
+  end
+
   local bucket = raster.bucket
   local full_w, full_h = w * bucket / raster.inner_w, h * bucket / raster.inner_h
-
-  if svg_base != texture then
-    svg_material:SetTexture('$basetexture', texture)
-    svg_base = texture
-    svg_du, svg_dv = half_texel(svg_material)
-  end
-
-  local second = blur or texture
-
-  if svg_second != second then
-    svg_material:SetTexture('$texture1', second)
-    svg_second = second
-  end
-
   local sr, sg, sb, sa, su, sv = 0, 0, 0, 0, 0, 0
   local gr, gg, gb, ga = 0, 0, 0, 0
 
   if blur and drop then
     local shadow_color = drop.color or default_shadow_color
 
+    sr, sg, sb = shadow_color.r * inverse_255, shadow_color.g * inverse_255, shadow_color.b * inverse_255
     sa = shadow_color.a * inverse_255
-    sr, sg, sb = shadow_color.r * inverse_255 * sa, shadow_color.g * inverse_255 * sa, shadow_color.b * inverse_255 * sa
     su, sv = (drop.x or 0) / full_w, (drop.y or 2) / full_h
   end
 
   if blur and glow then
     local glow_color = glow.color or color or white
 
+    gr, gg, gb = glow_color.r * inverse_255, glow_color.g * inverse_255, glow_color.b * inverse_255
     ga = glow_color.a * inverse_255 * (glow.intensity or 1)
-    gr, gg, gb = glow_color.r * inverse_255 * ga, glow_color.g * inverse_255 * ga, glow_color.b * inverse_255 * ga
   end
 
-  set_constants(svg_material, sr, sg, sb, sa, gr, gg, gb, ga, su, sv, color ? 1 : 0, full_h)
+  set_constants(material, sr, sg, sb, sa, gr, gg, gb, ga, su, sv, color ? 1 : 0, full_h)
 
-  if scanlines or effects_sent[svg_material] then
-    set_scanlines(svg_material, scanlines, y - (full_h - h) * 0.5, 0, 1)
+  if scanlines or effects_sent[material] then
+    set_scanlines(material, scanlines, y - (full_h - h) * 0.5, 0, 1)
   end
 
   surface_set_draw_color(color or white)
-  surface_set_material(svg_material)
+  surface_set_material(material)
 
   if blur then
-    draw_quad(x - (full_w - w) * 0.5, y - (full_h - h) * 0.5, full_w, full_h, svg_du, svg_dv, 0, 0)
+    draw_quad(x - (full_w - w) * 0.5, y - (full_h - h) * 0.5, full_w, full_h, du, dv, 0, 0)
   else
-    draw_quad(x, y, w, h, svg_du, svg_dv, (1 - raster.inner_w / bucket) * 0.5, (1 - raster.inner_h / bucket) * 0.5)
+    draw_quad(x, y, w, h, du, dv, (1 - raster.inner_w / bucket) * 0.5, (1 - raster.inner_h / bucket) * 0.5)
   end
 end
 
---- Reads the view box of a document drawn for the first time and stores its entry.
+--- Reads the view box of a document drawn for the first time and stores its entry, with the
+-- checksum of its text that names its render targets and materials.
 -- @param source [String]
 -- @return [Map]
 local function add_entry(source)
   local _, _, view_w, view_h = Shadow.Svg.read_view_box(source)
-  local entry = { source = source, view_w = view_w, aspect = view_w / view_h, rasters = {} }
+  local entry = { source = source, crc = util.CRC(source), view_w = view_w, aspect = view_w / view_h, rasters = {} }
 
   entries[source] = entry
 
@@ -589,13 +665,15 @@ end
 --- Draws an SVG document. The document is cached by its source text and rasterized once per
 -- size bucket, parsed each time one of its rasters or blurred copies is filled, so passing the
 -- same string every frame is cheap; the first draw at a size only queues the rasterization and
--- draws nothing, the image appears from the next frame on. Documents and their rasters are
--- kept for the rest of the session (at most 64 rasters exist; beyond that, the one drawn least
--- recently is reused): pass static assets, not text generated per frame. The image is
--- stretched to the box when `w` and `h` do not match the aspect ratio of the view box. Joins
--- and caps of strokes are always round, fills always follow the even-odd rule, and the glow
--- and the shadow share one blurred copy, whose radius is the larger of the two when both are
--- given. Effects reach no further than half of the image beyond its edge.
+-- draws nothing, the image appears from the next frame on. Every raster has materials of its
+-- own with its textures bound once, so documents drawn in turn cost no more than one drawn
+-- again and again. Documents and their rasters are kept for the rest of the session (at most
+-- 64 rasters exist; beyond that, the one drawn least recently is reused, with its materials):
+-- pass static assets, not text generated per frame. The image is stretched to the box when
+-- `w` and `h` do not match the aspect ratio of the view box. Joins and caps of strokes are
+-- always round, fills always follow the even-odd rule, and the glow and the shadow share one
+-- blurred copy, whose radius is the larger of the two when both are given. Effects reach no
+-- further than half of the image beyond its edge.
 -- While the shaders are unavailable the image is drawn with a stock material and without
 -- effects: the material multiplies the colors of the document by `color` instead of replacing
 -- them, and translucent parts and edges come out darker.
@@ -625,7 +703,8 @@ function Shadow.svg(source, opts)
 
   if w <= 0 or h <= 0 then return end
 
-  local bucket = bucket_for(w > h ? w : h)
+  local side = w > h ? w : h
+  local bucket = bucket_for(side)
   local raster = entry.rasters[bucket]
 
   if !raster then
@@ -634,32 +713,33 @@ function Shadow.svg(source, opts)
     return
   end
 
-  raster.last_drawn = FrameNumber()
+  local frame = FrameNumber()
+
+  raster.last_drawn = frame
 
   if !raster.ready then return end
 
+  local target = raster.target
   local x, y = opts.x or 0, opts.y or 0
 
-  if svg_material == nil and (Shadow.available or Shadow.mount()) then
-    local name = raster.texture:GetName()
+  if target.material == nil and (Shadow.available or Shadow.mount()) then
+    target.material = create_svg_material(target.name..'_svg', target.texture, target.texture)
 
-    svg_material = Shadow.create_material('svg', {
-      ['$basetexture'] = name,
-      ['$texture1'] = name,
-      ['$linearread_basetexture'] = 1,
-      ['$linearread_texture1'] = 1
-    }) or false
+    if target.material then
+      target.du, target.dv = half_texel(target.material)
+    end
   end
 
-  if Shadow.available and svg_material then
-    draw_effects(raster, x, y, w, h, opts)
+  if Shadow.available and target.material then
+    draw_effects(raster, x, y, w, h, opts, frame)
   else
     draw_plain(raster, x, y, w, h, opts.color)
   end
 end
 
 --- Draws an SVG file with `Shadow.svg`. The file is read once; a file that cannot be read is
--- remembered as missing and draws nothing.
+-- remembered as missing and draws nothing. Files with the same contents share one entry,
+-- since the entry is found by the text.
 -- @param path [String path in the GAME file system]
 -- @param opts [Map the options of Shadow.svg]
 function Shadow.svg_from_file(path, opts)
@@ -686,13 +766,13 @@ hook.Add('OnScreenSizeChanged', 'ShadowSvg', function()
     if raster.entry then
       raster.ready = false
       enqueue(raster)
-    end
 
-    for _, blur in ipairs(raster.blurs) do
-      blur.ready = false
+      for _, blur in ipairs(raster.target.blurs) do
+        blur.ready = false
 
-      if blur.radius then
-        enqueue(blur)
+        if blur.radius then
+          enqueue(blur)
+        end
       end
     end
   end
