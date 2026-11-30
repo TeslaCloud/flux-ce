@@ -7,7 +7,7 @@
 // shader arrives linear: the vertex color from shape_vs20.hlsl, the glow, shadow and scanline
 // colors from Lua. The output is straight linear color for the sRGB write and $alpha_blend.
 // The texture coordinates address the raster, which holds 2 to 4 texels per unit (fewer than 2
-// above 512 units) from the top left corner of its target. Four bilinear samples a quarter of
+// above 1024 units) from the top left corner of its target. Four bilinear samples a quarter of
 // the pixel's footprint away from its center average the raster over the pixel: 4 by 4 texels
 // at 4 texels per unit. A sample outside of the target reads as transparent instead of
 // repeating the edge of the image. The blurred copy is reached by a scale and an offset and

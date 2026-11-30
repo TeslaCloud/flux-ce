@@ -147,26 +147,34 @@ averages the raster over each pixel with four samples, which gives its edges 16 
 coverage. A draw reuses a raster of the same document that holds 2 to 4 texels per unit, so an
 image whose size changes is rasterized again only when it leaves that range; an image that
 keeps its size for 15 frames gets a raster of 4 texels per unit for it. A draw that needs a
-raster queues it and draws nothing; the image appears from the next frame on. Sizes are taken as
-pixels, also inside `cam.Start3D2D` or under a model matrix. Raster targets reach 1024 texels,
-so images larger than 256 units get fewer texels per unit, 2 at 512 units, and softer edges
-beyond that. A raster's target costs 4 bytes per texel: 64 KB up to 32 units, 256 KB up to
-64, 1 MB up to 128 and 4 MB above. With a glow or a shadow, each blurred copy (one per blur
-radius, up to 4 per raster) adds a quarter of that. Filling uses one shared scratch target per
-size with the depth and stencil buffer. Keep the source text static: at most 256 rasters
-exist, and a raster slot keeps the target of every size it has held, with its blurred copies,
-for the rest of the session. The worst case, 256 images above 128 units, is 1 GB of render
-targets, and as much again in blurred copies with glows or shadows. Beyond that, the raster
-drawn least recently is reused, but never one drawn in this frame or the one before: with more
-than 256 images on the screen at once, the ones that find no raster draw nothing until a
-raster goes unused. Content outside of the view box is not drawn. Joins and caps of strokes are always round and fills follow the
-even-odd rule.
+raster queues it and draws nothing; the image appears from the next frame on. Sizes are taken
+as pixels, also inside `cam.Start3D2D` or under a model matrix. Raster targets reach 2048
+texels, so images larger than 512 units get fewer texels per unit, 2 at 1024 units, and softer
+edges beyond that. Content outside of the view box is not drawn. Joins and caps of strokes are
+always round and fills follow the even-odd rule.
+
+Nothing is reclaimed below `Shadow.defaults.svg_rasters` rasters (256): every image gets a
+raster of its own. From there, a raster that has not been drawn for two frames is reused,
+preferring one of the same target size. With all of them on the screen, further images are
+drawn through the overflow path: filled into a shared target right before their quad, every
+frame, from a parse of the document kept for them, slower (a few hundred engine calls for an
+icon) but identical, until a raster can be had, which is tried every 4 frames. The engine never
+releases render targets, so their memory only grows during a session, and a raster slot keeps
+every target it has held. A raster's target costs 4 bytes per texel: 64 KB up to 32 units, 256
+KB up to 64, 1 MB up to 128, 4 MB up to 256 and 16 MB above; each blurred copy for a glow or a
+shadow (one per blur radius, up to 4 per raster) adds a quarter of that. 256 icons of 32 units
+take 16 MB, 256 images of 128 units 256 MB, one image of 512 units 16 MB. Filling uses a
+scratch target with a depth and stencil buffer per size drawn, and the overflow path a target
+per size, together at most about 70 MB. Keep the source text static.
 
 The effects of an image work differently from those of the other shapes:
 
 - the shadow and the glow share one blurred copy of the coverage of the image, whose blur radius
   is the larger of `glow.size` and `shadow.blur`; their falloff is that blur of the outline, not
   the distance falloff of the other shapes, and `shadow.spread` does not apply;
+- that blur reaches no further than about 10 units for an image whose side is a power of two in
+  units and about 5 units for one just above (more for images above 512 units): a larger
+  `glow.size` or `shadow.blur` blurs as much as that limit;
 - effects reach at most half of the image beyond its edge: with the default blur of 8, a 16 unit
   icon is at that limit, and larger blurs are cut off on smaller images;
 - the alpha of `color` fades the shadow and the glow together with the image;
@@ -208,10 +216,12 @@ the pixel shader).
 The defaults of the options, one table that every draw function reads on every draw:
 `shadow_x`, `shadow_y`, `shadow_spread` (0), `shadow_blur` (8), `shadow_color`
 (`Color(0, 0, 0, 128)`), `glow_size` (8), `glow_intensity` (1), `scanlines_spacing` (3),
-`scanlines_intensity` (0.35), `scanlines_speed` (20) and `blur_size` (8). Other code may assign
-its fields to change a default for the whole interface, for example from a theme. The table
-stays the same object, and a refresh of the package's code assigns every field again, which
-puts back the values above.
+`scanlines_intensity` (0.35), `scanlines_speed` (20), `blur_size` (8) and `svg_rasters` (256,
+how many SVG rasters exist before stale ones are reused, see
+[Shadow.svg](#shadowsvgsource-opts-and-shadowsvg_from_filepath-opts)). Other code may assign its
+fields to change a default for the whole interface, for example from a theme. The table stays
+the same object, and a refresh of the package's code assigns every field again, which puts back
+the values above.
 
 ```lua
 Shadow.defaults.shadow_color = Color(0, 0, 0, 160)
@@ -232,6 +242,9 @@ their shape follows the shaders:
   shape into c15 and c16, in the layout of `shaders/scanlines.h`.
 - `Shadow.set_texture(material, texture)`: binds the `texture` option as `$texture1`; returns
   false for an IMaterial without a base texture.
+- `Shadow.blur_target(target, reach)`: blurs a render target smoothly by a reach in texels of
+  that target (spread times the square root of the passes), with the fewest passes, 2 to 24,
+  that keep the spread at 3 texels or less; the blur and the SVG copies go through it.
 - `Shadow.bind_blur(blur, alpha)`: binds the `blur` option, sets the draw color to white at
   `alpha` and returns the blur material, or nil while there is nothing to show. The caller puts
   the half size and the corner radii of the shape into c11 and c12 and draws a quad one unit
