@@ -81,7 +81,7 @@ local sent = Shadow.constants_sent or {}
 local effects_sent = Shadow.effects_sent or {}
 local bound_textures = Shadow.bound_textures or {}
 local next_mount = 0
-local box_material, shadow_material, textured_box_material
+local box_material, plain_box_material, round_box_material, shadow_material, textured_box_material
 local shape_x, shape_y, shape_w, shape_h = 0, 0, 0, 0
 local shape_turned, shape_sin, shape_cos = false, 0, 1
 local shape_tl, shape_tr, shape_br, shape_bl = 0, 0, 0, 0
@@ -425,6 +425,8 @@ const set_texture = Shadow.set_texture
 
 local function load_box_materials()
   box_material = Shadow.create_material('box', shape_parameters)
+  plain_box_material = Shadow.create_material('box_plain', shape_parameters)
+  round_box_material = Shadow.create_material('box_round', shape_parameters)
   shadow_material = Shadow.create_material('shadow', shape_parameters)
 
   return box_material
@@ -534,6 +536,27 @@ local function draw_shadow(offset_x, offset_y, blur, spread, color, intensity, i
   draw_quad(shadow_material, center_x, center_y, w, h)
 end
 
+--- Draws the fill of the current shape when it has no border, scanlines or texture, through
+-- the lean variants of the box shader: `box_round` when the four radii are equal, with the
+-- radius folded into the half size, `box_plain` otherwise. Each material keeps its own last
+-- constants, so a shape that switches between them and the full shader resends nothing.
+-- @param color [Color fill color, nil for the current surface draw color]
+local function draw_plain_fill(color)
+  local half_w, half_h, radius = shape_w * 0.5, shape_h * 0.5, shape_tl
+
+  if color then surface_set_draw_color(color) end
+
+  if radius == shape_tr and radius == shape_br and radius == shape_bl then
+    send(sent, '$viewprojmat', round_box_material, half_w - radius, half_h - radius, 0.5 + radius, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, shape_w + 2, shape_h + 2, -half_w - 1, -half_h - 1)
+    draw_quad(round_box_material, shape_x, shape_y, shape_w + 2, shape_h + 2)
+  else
+    send(sent, '$viewprojmat', plain_box_material, half_w, half_h, 0, 1, shape_tl, shape_tr, shape_br, shape_bl,
+      0, 0, 0, 0, shape_w + 2, shape_h + 2, -half_w - 1, -half_h - 1)
+    draw_quad(plain_box_material, shape_x, shape_y, shape_w + 2, shape_h + 2)
+  end
+end
+
 --- Draws the current shape with its options in the order blur, drop shadow, glow, fill and
 -- border, inset shadow. Every layer sets the surface draw color it needs: with a fill, or with
 -- a color and a border or an inset shadow, the draw color is left at the fill color, otherwise
@@ -577,7 +600,9 @@ local function draw_layers(color, options)
       glow.intensity or defaults.glow_intensity, false)
   end
 
-  if fill or border > 0 then
+  if fill and border <= 0 and !scanlines and !texture then
+    draw_plain_fill(color)
+  elseif fill or border > 0 then
     local border_r, border_g, border_b, border_a = 0, 0, 0, 0
 
     if border > 0 then

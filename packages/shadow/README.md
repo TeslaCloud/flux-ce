@@ -141,12 +141,20 @@ system (a file that cannot be read draws nothing). `opts` holds `x`, `y` (defaul
 every fill and stroke color of the document, for monochrome icons; nil keeps the colors of the
 document) and the options `shadow`, `glow` and `scanlines`.
 
-The document is parsed and rasterized into a render target once per size bucket (64 to 1024
-texels, supersampled two times), cached by its source text, and drawn as one textured quad
-from then on, so passing the same string every frame is cheap. The first draw at a size queues
-the rasterization and draws nothing; the image appears from the next frame on. Keep the source
-text static: at most 64 rasters exist, and the one drawn least recently is reused beyond that.
-Joins and caps of strokes are always round and fills follow the even-odd rule.
+The document is cached by its source text, rasterized at 4 texels per unit of its drawn size
+and drawn as one textured quad, so passing the same string every frame is cheap. The shader
+averages the raster over each pixel with four samples, which gives its edges 16 levels of
+coverage. A draw reuses a raster of the same document that holds 2 to 4 texels per unit, so an
+image whose size changes is rasterized again only when it leaves that range; an image that
+keeps its size for 15 frames gets a raster of 4 texels per unit for it. A draw that needs a
+raster queues it and draws nothing; the image appears from the next frame on. Sizes are taken as
+pixels, also inside `cam.Start3D2D` or under a model matrix. Raster targets reach 1024 texels,
+so images larger than 256 units get fewer texels per unit, 2 at 512 units, and softer edges
+beyond that. A raster costs its render target alone, 4 bytes per texel: 64 KB up to 32 units,
+256 KB up to 64, 1 MB up to 128 and 4 MB above; filling uses one shared scratch target per
+size with the depth and stencil buffer. Keep the source text static: at most 64 rasters
+exist, and the one drawn least recently is reused beyond that. Joins and caps of strokes are
+always round and fills follow the even-odd rule.
 
 The effects of an image work differently from those of the other shapes:
 
@@ -418,6 +426,11 @@ Engine calls per draw, with the shaders available:
 | scanlines | 3 more (`RealTime` and the two calls of a constant change: the lines move every frame) |
 | texture | none, 1 more when it differs from the last one drawn with |
 
+A box or line without border, scanlines and texture is drawn by a lean variant of the box
+shader (16 instructions per pixel with four equal radii, 21 otherwise, against 61 for the full
+one, see [Shaders](#shaders)); the choice costs no engine call, and since every variant keeps
+its own last constants, a box that switches between them resends nothing.
+
 Geometry (half size, radii, border, sector, shadow) travels in shader constants that are only
 sent when they change, at 2 more calls each time; a grid of equal shapes pays them once. A
 shadow and a glow on the same shape share one material with different constants, so they send
@@ -446,9 +459,9 @@ its draw paths; code that calls Shadow every frame should do the same.
 Without the shaders (below DirectX 9, or before the archive is mounted), boxes fall back to
 `draw.RoundedBoxEx` (the outer box in the border color and the inner one in the fill color, the
 largest radius on every rounded corner), lines to plain polygons, circles, rings and sectors to
-polygons, SVG images to their raster without effects (there `color` multiplies the colors of
-the document instead of replacing them), and shadows, glows, scanlines, textures and blur are
-left out.
+polygons, SVG images to their raster without effects and with one sample per pixel, which
+leaves their edges stepped (there `color` multiplies the colors of the document instead of
+replacing them), and shadows, glows, scanlines, textures and blur are left out.
 
 ## Shaders
 
@@ -461,9 +474,27 @@ and textures are read through the sRGB conversion. Translucent colors and antial
 therefore blend in linear space, as stock draws do.
 
 The HLSL sources are in `shaders/` (`<name>_ps20b.hlsl`, `<name>_vs20.hlsl`, shader model 2;
-`*.h` files are shared includes; `box_tex_ps20b.hlsl`, `circle_tex_ps20b.hlsl` and
-`circle_shadow_ps20b.hlsl` compile the box and circle shaders with `TEXTURED` or `SHADOW`
-defined, so plain shapes keep their own shaders and materials). `lib/cl_shaders.lua` is
+`*.h` files are shared includes). Variants are one-line files that define a name and include a
+source, and every variant has its own material (instruction counts as `scripts/build.py` prints
+them):
+
+| shader | from | draws | instructions |
+|---|---|---|---|
+| `box_round` | `box` with `PLAIN` and `ROUND` | the fill of a box or line without border, scanlines or texture whose four radii are equal | 16 |
+| `box_plain` | `box` with `PLAIN` | the same with different radii | 21 |
+| `box` | | the fill with a border or scanlines | 61 |
+| `box_tex` | `box` with `TEXTURED` | the same with a texture | 69 |
+| `shadow` | | drop and inset shadows and glows of boxes, lines and full circles | 60 |
+| `circle` | | circles, rings and sectors | 53 |
+| `circle_tex` | `circle` with `TEXTURED` | the same with a texture | 62 |
+| `circle_shadow` | `circle` with `SHADOW` | shadows and glows of rings and sectors | 90 |
+| `blur`, `blur_vs20` | | the blurred background | 29 |
+| `svg` | | SVG images with their effects, four samples of the raster per pixel | 92 |
+| `shape_vs20` | | the vertex shader of every shape: the vertex color turned linear | 26 |
+
+Most boxes are plain, so a large panel costs a pixel shader of 16 instructions per pixel; a
+border or scanlines switch the draw to the full shader without any extra engine call.
+`lib/cl_shaders.lua` is
 generated from them and carries every compiled shader as a base64 `.vcs` file. When the client
 mounts them, `Shadow.mount` packs them into a GMA archive in `data/shadow/` under names that
 carry a token that differs in every session: the Linux and macOS clients precompile the shaders
