@@ -2,3 +2,7 @@ en:
   ui:
     admin:
       version: "Admin mod version: {version}"
+    hud:
+      bar_text:
+        health: HEALTH
+        armor: ARMOR

@@ -2,3 +2,7 @@ ru:
   ui:
     admin:
       version: "Версия админ-мода: {version}"
+    hud:
+      bar_text:
+        health: ЗДОРОВЬЕ
+        armor: БРОНЯ

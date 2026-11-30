@@ -30,3 +30,7 @@ fr:
       persistent:
         name: "Sauvegarder l'endurance"
         desc: "Indique si l'endurance est sauvegardée avec le personnage et restaurée à son chargement. Sinon, un personnage chargé commence toujours avec toute son endurance."
+  ui:
+    hud:
+      bar_text:
+        stamina: ENDURANCE

@@ -8,6 +8,17 @@
 -- `BAR_HIDDEN`) keep the position they were registered with and are drawn by their owner with
 -- `Flux.Bars:draw`, usually from a HUD paint hook.
 --
+-- The position, size and spacing a bar is registered without come from the defaults, which a
+-- theme sets for the top bars with its `top_bar_x`, `top_bar_y`, `top_bar_width`,
+-- `top_bar_height` and `top_bar_spacing` options (in pixels at the current resolution); the
+-- bars are laid out again whenever a theme is loaded, which includes every change of the
+-- screen resolution. A bar registered with `vital` set shows a vital, such as health, and is
+-- drawn only while the `vitals_display` option of the theme is 'bars' (see
+-- `Flux.Bars:shows_vitals`) and its value is below its `display` value, as the info display
+-- icons are; otherwise the info display shows the vitals as icons and the callback of the bar
+-- is not called. A bar registered with a `phrase` has its text translated again whenever the
+-- language changes.
+--
 -- Every `LazyTick` the top bars are repositioned and the bars that have a callback get their
 -- value refreshed; other bars are updated with `Flux.Bars:set_value`, which animates the fill
 -- toward the new value. Part of a bar can be blocked off with `Flux.Bars:hinder_value`. A bar
@@ -55,6 +66,32 @@ local function scaled(size, scale)
   return (scale or math.scale)(size)
 end
 
+--- Sets the position, size and spacing of a bar from the ones it was registered with and,
+-- for what these leave out, from the defaults, which the top bar options of the theme
+-- override for a top bar.
+-- @param bar [Map bar data with its registered sizes in `layout`]
+local function apply_layout(bar)
+  local layout = bar.layout
+  local bars = Flux.Bars
+  local x, width, height, spacing = bars.default_x, bars.default_w, bars.default_h, bars.default_spacing
+
+  if bar.type == BAR_TOP then
+    x       = Theme.get_option('top_bar_x', x)
+    width   = Theme.get_option('top_bar_width', width)
+    height  = Theme.get_option('top_bar_height', height)
+    spacing = Theme.get_option('top_bar_spacing', spacing)
+  end
+
+  bar.x             = layout.x or x
+  bar.y             = layout.y or bars.default_y
+  bar.width         = scaled(layout.width, math.scale_x) or width
+  bar.height        = scaled(layout.height) or height
+  bar.corner_radius = scaled(layout.corner_radius) or 0
+  bar.spacing       = scaled(layout.spacing) or spacing
+  bar.text_offset   = scaled(layout.text_offset or 1)
+  bar.offset_x      = nil
+end
+
 --- Registers a HUD bar. If a bar with this ID already exists it is returned untouched,
 -- unless force is set or Flux runs in development mode. The width, height, spacing, text
 -- offset and corner radius are given for a 1080p screen and scaled to the current one; the
@@ -71,9 +108,13 @@ end
 -- })
 -- ```
 -- @param id [String unique bar ID]
--- @param data [Map bar settings such as text, color, value, max_value, x, y, width, height,
---   priority, type (BAR_TOP, BAR_MANUAL or BAR_HIDDEN), font and callback (receives the bar,
---   returns its new value); missing keys get defaults]
+-- @param data [Map bar settings such as text, phrase (String phrase ID that the text is
+--   translated from, again whenever the language changes), color, value, max_value, display,
+--   min_display, x, y, width, height, spacing, priority, type (BAR_TOP, BAR_MANUAL or
+--   BAR_HIDDEN), font, vital (Boolean drawn only while the theme shows the vitals as bars, and
+--   like an info display icon only while its value is below `display`, not at it) and callback
+--   (receives the bar, returns its new value; not called for a vital while the vitals are shown
+--   as icons); missing keys get defaults]
 -- @param force=false [Boolean overwrite an existing bar with the same ID]
 -- @return [Map the stored bar, or nil if no data was given]
 function Flux.Bars:register(id, data, force)
@@ -85,9 +126,10 @@ function Flux.Bars:register(id, data, force)
     return stored[id]
   end
 
-  stored[id] = {
+  local bar = {
     id = id,
-    text = data.text or '',
+    text = data.phrase and t(data.phrase) or data.text or '',
+    phrase = data.phrase,
     color = data.color or Color(200, 90, 90),
     max_value = data.max_value or 100,
     hinder_color = data.hinder_color or Color(255, 0, 0),
@@ -97,18 +139,25 @@ function Flux.Bars:register(id, data, force)
     hinder_display = data.hinder_display or false,
     value = data.value or 0,
     hinder_value = data.hinder_value or 0,
-    x = data.x or self.default_x,
-    y = data.y or self.default_y,
-    width = scaled(data.width, math.scale_x) or self.default_w,
-    height = scaled(data.height) or self.default_h,
-    corner_radius = scaled(data.corner_radius) or 0,
     priority = data.priority or table.Count(stored),
     type = data.type or BAR_TOP,
     font = data.font or 'text_bar',
-    spacing = scaled(data.spacing) or self.default_spacing,
-    text_offset = scaled(data.text_offset or 1),
-    callback = data.callback
+    vital = data.vital or false,
+    callback = data.callback,
+    layout = {
+      x = data.x,
+      y = data.y,
+      width = data.width,
+      height = data.height,
+      corner_radius = data.corner_radius,
+      spacing = data.spacing,
+      text_offset = data.text_offset
+    }
   }
+
+  apply_layout(bar)
+
+  stored[id] = bar
 
   --- Called on the client after a HUD bar has been registered or overwritten with
   -- `Flux.Bars:register`. Not called when a bar with this ID already exists and is kept.
@@ -209,12 +258,13 @@ function Flux.Bars:prioritize()
   return sorted
 end
 
---- Recalculates the positions of all top bars, stacking them vertically in order of priority.
--- Plugins can offset each bar through the 'GetBarOffset' hook.
+--- Recalculates the positions of all top bars, stacking them vertically in order of priority
+-- from the `top_bar_y` option of the theme, or the default y position. Plugins can offset each
+-- bar through the 'GetBarOffset' hook.
 function Flux.Bars:position()
   self:prioritize()
 
-  local last_y = self.default_y
+  local last_y = Theme.get_option('top_bar_y', self.default_y)
 
   for _, priority in ipairs(priority_order) do
     local ids = sorted[priority]
@@ -261,9 +311,10 @@ function Flux.Bars:draw(id)
     --- Asks whether a HUD bar should be drawn. Called on the client by `Flux.Bars:draw` every
     -- time a bar is drawn, and by `Flux.Bars:prioritize` for every registered bar when the top
     -- bars are sorted. The bar is drawn unless a handler returns false. Flux's own handler
-    -- returns false while the value of the bar is above its `display` setting or not above
-    -- its `min_display` setting, and nothing otherwise, which leaves the decision to the
-    -- handlers that run after it.
+    -- returns false while the value of the bar is above its `display` setting (or, for a
+    -- `vital`, at it) or not above its `min_display` setting, or while the bar is a `vital`
+    -- and the theme shows the vitals as icons, and nothing otherwise, which leaves the
+    -- decision to the handlers that run after it.
     -- @param bar_info [Map bar data]
     -- @return [Boolean Return false to hide the bar]
     if hook.Run('ShouldDrawBar', bar_info) == false then
@@ -318,6 +369,15 @@ function Flux.Bars:adjust(id, data)
   end
 end
 
+--- Checks whether the vitals (health, armor, stamina and every other bar or info display icon
+-- registered as `vital`) are shown as top bars, which the `vitals_display` option of the
+-- active theme decides: 'bars' for top bars, 'icons' (or no option) for the round icons of
+-- the info display.
+-- @return [Boolean true while the vitals are shown as top bars]
+function Flux.Bars:shows_vitals()
+  return Theme.get_option('vitals_display') == 'bars'
+end
+
 do
   --- Hook handlers of the bars library, registered as `Bars`: they keep the bars
   -- positioned and up to date, animate their fill and hide them outside their display range.
@@ -325,13 +385,16 @@ do
   local upper_texts = setmetatable({}, { __mode = 'k' })
   local upper_hinder_texts = setmetatable({}, { __mode = 'k' })
 
-  --- Repositions the top bars and refreshes the value of every bar that has a callback.
+  --- Repositions the top bars and refreshes the value of every bar that has a callback,
+  -- except the vitals while the theme shows the vitals as icons.
   function Bars:LazyTick()
     if IsValid(PLAYER) then
       Flux.Bars:position()
 
+      local shows_vitals = Flux.Bars:shows_vitals()
+
       for id, bar in pairs(stored) do
-        if bar.callback then
+        if bar.callback and (shows_vitals or !bar.vital) then
           Flux.Bars:set_value(id, bar.callback(bar))
         end
 
@@ -376,12 +439,42 @@ do
     end
   end
 
-  --- Hides the bar while its value is outside of its display range.
+  --- Hides the bar while its value is outside of its display range, a vital also at its
+  -- `display` value, and a vital while the theme shows the vitals as icons.
   -- @param bar [Map bar data]
   -- @return [Boolean false if the bar should not be drawn, nothing otherwise]
   function Bars:ShouldDrawBar(bar)
-    if bar.display < bar.value or bar.min_display >= bar.value then
+    local value, display = bar.value, bar.display
+
+    if display < value or bar.min_display >= value then
       return false
+    end
+
+    if bar.vital and (display == value or !Flux.Bars:shows_vitals()) then
+      return false
+    end
+  end
+
+  --- Lays every bar out again for the theme that has been loaded, which also happens after
+  -- the screen resolution has changed, and stacks the top bars again.
+  function Bars:ThemeLoaded()
+    set_defaults()
+
+    for _, bar in pairs(stored) do
+      apply_layout(bar)
+    end
+
+    if IsValid(PLAYER) then
+      Flux.Bars:position()
+    end
+  end
+
+  --- Translates the text of every bar registered with a phrase again.
+  function Bars:LanguageChanged()
+    for _, bar in pairs(stored) do
+      if bar.phrase then
+        bar.text = t(bar.phrase)
+      end
     end
   end
 

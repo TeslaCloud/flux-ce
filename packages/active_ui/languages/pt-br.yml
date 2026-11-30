@@ -2,3 +2,7 @@ pt-br:
   ui:
     admin:
       version: "Versão do mod de administração: {version}"
+    hud:
+      bar_text:
+        health: SAÚDE
+        armor: ARMADURA

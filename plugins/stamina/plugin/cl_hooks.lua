@@ -8,35 +8,36 @@ local w, h = math.scale(512), math.scale(4)
 local y_offset = math.scale(300)
 local cur_wide = w
 local cur_alpha = 0
-local max_stamina = Config.get('stamina_max', 100)
 local full_color = Color(0, 225, 0)
 local empty_color = Color(200, 0, 0)
 local shadow_color = Color(0, 0, 0, 0)
 local bar_color = Color(0, 0, 0, 0)
 
---- Keeps the cached 'stamina_max' config in sync with the value the server has sent.
+--- Keeps the 'stamina_max' config that the HUD divides by in sync with the value the server
+-- has sent.
 -- @param key [String config key]
 -- @param _old_value [Any]
 -- @param _new_value [Any]
 function Stamina:ConfigReceived(key, _old_value, _new_value)
   if key == 'stamina_max' then
-    max_stamina = Config.get('stamina_max', 100)
+    self:refresh_max_stamina()
   end
 end
 
---- Draws the stamina bar, which fades in while stamina is below 98% of the 'stamina_max'
--- config and out otherwise, and draws nothing once it has faded out.
--- The theme can take over the drawing through its PaintStaminaBar hook.
+--- Draws the stamina bar in the middle of the screen, which fades in while stamina is below
+-- the HUD display percentage of the 'stamina_max' config and out otherwise, and draws nothing
+-- once it has faded out or while the theme shows the vitals as top bars, where the stamina
+-- top bar stands in for it. The theme can take over the drawing through its PaintStaminaBar
+-- hook.
 function Stamina:HUDPaint()
   local client = PLAYER
 
-  if !IsValid(client) or !client:Alive() then return end
+  if !IsValid(client) or !client:Alive() or Flux.Bars:shows_vitals() then return end
 
-  local stamina = client:get_nv('stamina', max_stamina)
+  local stamina, percentage = self:get_local_stamina()
   local frame_time = FrameTime() * 8
-  local percentage = stamina / math.max(max_stamina, 1)
 
-  cur_alpha = Lerp(frame_time, cur_alpha, percentage < 0.98 ? 1 : 0)
+  cur_alpha = Lerp(frame_time, cur_alpha, percentage * 100 < Stamina.hud_display ? 1 : 0)
 
   if cur_alpha < 0.01 then return end
 

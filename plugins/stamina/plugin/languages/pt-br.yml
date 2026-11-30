@@ -30,3 +30,7 @@ pt-br:
       persistent:
         name: Salvar estamina
         desc: Define se a estamina é salva com o personagem e restaurada quando ele é carregado. Caso contrário, um personagem carregado sempre começa com a estamina cheia.
+  ui:
+    hud:
+      bar_text:
+        stamina: ESTAMINA

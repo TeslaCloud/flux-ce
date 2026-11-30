@@ -5,8 +5,10 @@
 -- from the bottom up to that percentage. It is hidden while the percentage is outside of the range between
 -- `min_percentage` and `max_percentage`, so that the health icon, for example, only appears
 -- once the player is hurt. The icons are lined up from left to right in the order of their
--- `priority`. Flux registers the 'health' and 'armor' icons itself and draws all of the icons
--- with `InfoDisplay:draw_all` from its HUD paint hook while the local player is alive.
+-- `priority`. An icon added with `vital` set shows a vital and is left out while the theme
+-- shows the vitals as top bars (see `Flux.Bars:shows_vitals`). Flux adds the 'health' and
+-- 'armor' icons itself and draws all of the icons with `InfoDisplay:draw_all` from its HUD
+-- paint hook while the local player is alive.
 
 mod 'InfoDisplay'
 
@@ -62,8 +64,9 @@ end
 --   theme by default), dim_color (of the empty part, the 'text_dim' color of the theme by
 --   default), back_color (of the disc behind the icon, the 'hud_backdrop' color of the
 --   theme by default), percentage, min_percentage, max_percentage, offset_x, offset_y,
---   priority (Number icons with a lower one are drawn further left, 50 by default) and
---   callback, which is called with this hash before every draw; missing keys get defaults]
+--   priority (Number icons with a lower one are drawn further left, 50 by default), vital
+--   (Boolean left out while the theme shows the vitals as top bars) and callback, which is
+--   called with this hash before every draw; missing keys get defaults]
 -- @return [InfoDisplay self, for chaining]
 function InfoDisplay:add(id, data)
   id                  = id:to_id()
@@ -112,10 +115,13 @@ function InfoDisplay:set_margin(val)
 end
 
 --- Draws a single info display icon after running its callback. Can be prevented
--- with the 'PreDrawInfoDisplayItem' hook.
+-- with the 'PreDrawInfoDisplayItem' hook. A vital is not drawn while the theme shows the
+-- vitals as top bars.
 -- @param info [Map icon data, as stored by InfoDisplay#add]
 -- @return [Number width the icon takes up along with its margin, 0 if nothing was drawn]
 function InfoDisplay:draw(info)
+  if info.vital and Flux.Bars:shows_vitals() then return 0 end
+
   --- Called on the client before an icon of the info display is drawn, before the callback of
   -- the icon runs.
   -- @param info [Map icon data, as stored by `InfoDisplay:add`]
@@ -196,25 +202,3 @@ function InfoDisplay:draw_all()
 
   return self
 end
-
-InfoDisplay:add('health', {
-  icon = 'fa-plus',
-  max_percentage = 95,
-  size = 80,
-  priority = 10,
-  offset_x = 4,
-  callback = function(data)
-    data.percentage = (PLAYER:Health() / PLAYER:GetMaxHealth()) * 100
-  end
-})
-
-InfoDisplay:add('armor', {
-  icon = 'fa-shield-alt',
-  min_percentage = 2,
-  max_percentage = 101,
-  size = 80,
-  priority = 20,
-  callback = function(data)
-    data.percentage = (PLAYER:Armor() / 100) * 100
-  end
-})

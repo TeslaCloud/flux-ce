@@ -26,6 +26,15 @@
 -- `main`, `main_dark`, `main_light`, `outline`, `menu_background` and `schema_text` are kept
 -- for the themes and plugins that read them.
 --
+-- The HUD options are:
+--
+-- * `vitals_display`: how the vitals (health, armor, stamina) are shown, 'icons' for the round
+--   icons of the info display, which this theme keeps, or 'bars' for top bars.
+-- * `top_bar_x`, `top_bar_y`, `top_bar_width`, `top_bar_height` and `top_bar_spacing`: the
+--   position of the stack of top bars and the size of and the gap after each of them, in pixels
+--   at the current resolution, for the top bars registered without their own. This theme leaves
+--   them to the defaults of `Flux.Bars`.
+--
 -- The drawing helpers `PaintCard` and `PaintTitleTag`, and the generic hooks `PaintSurface`,
 -- `PaintSectionTitle`, `PaintRow` and `PaintTextEntry`, are what the panels of Flux use for
 -- their cards, titles, list rows and fields, so a theme that overrides them restyles all of
@@ -93,6 +102,7 @@ function THEME:on_loaded()
   self:set_option('menu_anim_duration',           0.2)
   self:set_option('tab_menu_bar_height',          math.scale(64))
   self:set_option('tab_menu_button_height',       math.scale(40))
+  self:set_option('vitals_display',               'icons')
 
   self:set_sound('button_click_success_sound',    'garrysmod/ui_click.wav')
   self:set_sound('button_click_danger_sound',     'buttons/button8.wav')

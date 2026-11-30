@@ -30,3 +30,7 @@ en:
       persistent:
         name: Save Stamina
         desc: Whether stamina is saved with the character and restored when it is loaded. Otherwise a loaded character always starts with full stamina.
+  ui:
+    hud:
+      bar_text:
+        stamina: STAMINA

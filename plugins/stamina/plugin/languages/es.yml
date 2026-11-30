@@ -30,3 +30,7 @@ es:
       persistent:
         name: Guardar aguante
         desc: Si el aguante se guarda con el personaje y se restaura al cargarlo. De lo contrario, un personaje cargado siempre empieza con el aguante al máximo.
+  ui:
+    hud:
+      bar_text:
+        stamina: AGUANTE
