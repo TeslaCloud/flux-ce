@@ -17,6 +17,7 @@ Package:describe(function(s)
   s.depends     'utf8'
   s.depends     'yaml'
   s.depends     'tween'
+  s.depends     'shadow'
   s.depends     'lib/flux.lua'
   s.depends     'active_record'
   s.depends     'active_network'
