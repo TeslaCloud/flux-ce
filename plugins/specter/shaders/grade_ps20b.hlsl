@@ -9,7 +9,7 @@
 //      blue are scaled from the center (z), bloom strength (w)
 // c16: grain amplitude (x), grain phase (y), grain cells per unit of u and of v (zw)
 // c17: sharpening strength (x), how far the four neighbors are in u and v (yz): one pixel of a
-//      1080p picture, at least one texel
+//      1080p picture, at least one texel, 0 (w), so that yw and wz are the offsets along u and v
 // c18: vignette strength (x), vignette offset (y), vignette scale of u and v (zw)
 // Every feature is neutral when its constants are 0 except the gain, the tints, the contrast and
 // the saturation, which Lua always sends; c17 and c18 hold sharpening and the vignette, so a
@@ -33,6 +33,15 @@
 // With LEAN defined (grade_lean_ps20b.hlsl), steps 1 and 2 read the pixel alone and steps 5, 7
 // (sharpening) and 8 are left out: one texture read, and c15.zw, c16, c17 and c18 are not read.
 // Every square root is x * rsqrt(max(x, 1e-10)), which is 0 at 0 (see perceptual.h).
+//
+// Constant registers: ps_2_b has c0 to c31, the uniforms take c11 to c18, and the compiler gives
+// every literal a def register of its own unless an earlier def holds the same value in as many
+// lanes (Shadow's build fails above c31). So the grain is computed first: its 0.5 of three lanes
+// then serves the positions, and its phase step, a vector of four kept in a local so that the
+// multiply reads it whole, holds every scalar 1 and, in its spare lanes, the -3 and 2 of the
+// shoulder. Signs are flipped where that spares a negated literal (the position relative to the
+// center, the sharpening limit, the grain), which changes no result: negation is exact. The
+// shoulder takes its excess as max(x, s) - s, which equals max(x - s, 0) and needs no 0.
 //
 // The grain hash. A grain cell has whole coordinates, moved by the phase between grain frames.
 // Four fractions of linear forms of them, x * a + y * b with constants below 0.1, are four
@@ -74,6 +83,7 @@ static const float grain_chroma = 0.3;
 static const float grain_highlights = 0.65;
 static const float grain_edge = 8;
 
+static const float4 phase_step = float4(1, 0.618034, -3, 2);
 static const float4 grain_x = float4(0.0386, 0.0748, 0.0885, 0.0547);
 static const float4 grain_y = float4(0.0575, 0.0987, 0.0671, 0.0493);
 
@@ -96,16 +106,22 @@ float4 main(PS_INPUT i) : COLOR {
 #ifdef LEAN
   float3 rgb = center.rgb * gain.rgb;
 #else
-  float2 from_center = uv - 0.5;
-  float red = tex2D(frame, mad(from_center, 1 - tone.z, 0.5)).r;
-  float blue = tex2D(frame, saturate(mad(from_center, 1 + tone.z, 0.5))).b;
-  float3 around = tex2D(frame, uv + float2(sharpening.y, 0)).rgb + tex2D(frame, uv - float2(sharpening.y, 0)).rgb
-    + tex2D(frame, uv + float2(0, sharpening.z)).rgb + tex2D(frame, uv - float2(0, sharpening.z)).rgb;
-  float2 levels = float2(dot(center.rgb, luma_weights), dot(around, luma_weights) * 0.25);
+  float2 cell = uv * grain.zw;
+  float4 phase = grain.y * phase_step;
+  float3 noise = grain_noise(cell - frac(cell) + phase.xy);
+  float common = dot(noise, 1.0 / 3);
+  float3 inverted_grain = 0.5 - mad(grain_chroma, noise - common, common);
+  float2 to_center = 0.5 - uv;
+  float red = tex2D(frame, mad(to_center, -(1 - tone.z), 0.5)).r;
+  float blue = tex2D(frame, saturate(mad(to_center, -(1 + tone.z), 0.5))).b;
+  float3 around = tex2D(frame, uv + sharpening.yw).rgb + tex2D(frame, uv - sharpening.yw).rgb
+    + tex2D(frame, uv + sharpening.wz).rgb + tex2D(frame, uv - sharpening.wz).rgb;
+  float2 levels = float2(dot(center.rgb, luma_weights), dot(around, luma_weights * 0.25));
 
   levels *= rsqrt(max(levels, 1e-10));
 
-  float detail = clamp((levels.x - levels.y) * sharpening.x, -sharpen_limit, sharpen_limit);
+  float negated_detail = min((levels.y - levels.x) * sharpening.x, sharpen_limit);
+  float detail = min(-negated_detail, sharpen_limit);
   float3 rgb = (float3(red, center.g, blue) + tex2D(bloom_map, uv).rgb * tone.w) * gain.rgb;
 #endif
 
@@ -117,13 +133,13 @@ float4 main(PS_INPUT i) : COLOR {
   rgb *= mad(shadow_tint.rgb, dark * dark, 1) * mad(highlight_tint.rgb, level * level, 1);
 
 #ifndef LEAN
-  float2 corner = from_center * vignette.zw;
+  float2 corner = to_center * vignette.zw;
   float falloff = saturate(dot(corner, corner) + vignette.y);
 
   rgb *= 1 - vignette.x * falloff * falloff;
 #endif
 
-  float3 over = max(rgb - tone.y, 0);
+  float3 over = max(rgb, tone.y) - tone.y;
 
   rgb -= tone.x * over * over / (mad(tone.y, tone.y - 3, 2) + over);
 
@@ -141,13 +157,10 @@ float4 main(PS_INPUT i) : COLOR {
   p = mad(gain.w, p - luma, luma) + offset.rgb;
 
 #ifndef LEAN
-  float2 cell = uv * grain.zw;
-  float3 noise = grain_noise(cell - frac(cell) + grain.y * float2(1, 0.618034));
-  float common = dot(noise, 1.0 / 3);
-  float envelope = grain.x * (1 - grain_highlights * luma) * saturate(luma * grain_edge)
-    * saturate(grain_edge - luma * grain_edge);
+  float2 scaled = luma * float2(grain_highlights, grain_edge);
+  float envelope = grain.x * (1 - scaled.x) * saturate(scaled.y) * saturate(grain_edge - scaled.y);
 
-  p += (mad(grain_chroma, noise - common, common) - 0.5) * envelope;
+  p -= inverted_grain * envelope;
 #endif
 
   return float4(to_linear(saturate(p)), center.a);

@@ -22,6 +22,16 @@ of Shadow's shaders folder with the owner's folder copied over them, so `#includ
 works from any owner and a file of the same name in the owner's folder wins; nothing is written
 into a source folder. With --check, nothing is written and the exit code is 1 when the generated
 file does not match what the sources produce; a failed build exits with 2.
+
+A shader fails the build when it goes beyond its profile: ps_2_b has 512 instruction slots and the
+float constant registers c0 to c31, vs_2_0 256 instruction slots and c0 to c255, both 16 integer
+(i#) and 16 boolean (b#) constant registers. The count of constant registers printed with every
+shader is the highest float register it declares or reads, plus 1; a read through the address
+register counts its base. vkd3d gives every literal a def register next to the registers of the
+uniforms, and reuses one only when an earlier def holds the same value in as many lanes, so a
+pixel shader with many literals reaches c31 long before 512 instructions. A literal takes no
+register of its own when it comes after a wider one of the same value (write the widest use
+first) or when it is a lane of a vector literal that an earlier instruction reads whole.
 """
 
 import argparse
@@ -42,7 +52,12 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parent.parent
 SHARED = PACKAGE / 'shaders'
 PROFILES = {'ps20b': 'ps_2_b', 'vs20': 'vs_2_0'}
-MAX_INSTRUCTIONS = 512
+LIMITS = {
+    'ps_2_b': {'instructions': 512, 'c': 32, 'i': 16, 'b': 16},
+    'vs_2_0': {'instructions': 256, 'c': 256, 'i': 16, 'b': 16},
+}
+REGISTER_KINDS = {'c': 'float', 'i': 'integer', 'b': 'boolean'}
+CONSTANT_REGISTER = re.compile(r'\b([cib])(\d+)\b')
 LZMA_FILTER = {'id': lzma.FILTER_LZMA1, 'dict_size': 1 << 24, 'lc': 3, 'lp': 0, 'pb': 2}
 LZMA_PROPERTIES = bytes([0x5D, 0x00, 0x00, 0x00, 0x01])
 LINE_LENGTH = 100
@@ -88,15 +103,37 @@ def compile_shader(compiler, folder, path, profile):
     return bytecode
 
 
-def count_instructions(compiler, bytecode, name):
+def measure(compiler, bytecode, name):
+    """Returns the instruction count of the bytecode and, by kind of constant register (c, i, b),
+    the highest index it declares or reads plus 1."""
     result = subprocess.run([compiler, '-x', 'd3dbc', '-b', 'd3d-asm', '-'], input=bytecode, capture_output=True)
 
     if result.returncode != 0:
         fail('disassembling %s failed:\n%s' % (name, result.stderr.decode(errors='replace')))
 
     lines = result.stdout.decode().splitlines()[1:]
+    instructions = sum(1 for line in lines if line.strip() and not re.match(r'\s*(dcl|def)', line))
+    registers = dict.fromkeys(REGISTER_KINDS, 0)
 
-    return sum(1 for line in lines if line.strip() and not re.match(r'\s*(dcl|def)', line))
+    for line in lines:
+        for kind, index in CONSTANT_REGISTER.findall(line):
+            registers[kind] = max(registers[kind], int(index) + 1)
+
+    return instructions, registers
+
+
+def check_limits(name, profile, instructions, registers):
+    limits = LIMITS[profile]
+
+    if instructions > limits['instructions']:
+        fail('%s has %d instructions, more than the %d of %s' % (name, instructions, limits['instructions'], profile))
+
+    for kind, label in REGISTER_KINDS.items():
+        if registers[kind] > limits[kind]:
+            fail('%s uses the %s constant register %s%d, and %s has %s0 to %s%d: every literal takes a def '
+                 'register of its own unless an earlier def holds its value in as many lanes; write the widest '
+                 'use of a value first, or put literals into the spare lanes of a vector literal that is read whole'
+                 % (name, label, kind, registers[kind] - 1, profile, kind, kind, limits[kind] - 1))
 
 
 def vcs_file(bytecode, source):
@@ -246,14 +283,13 @@ def compile_all(compiler, shaders):
                 fail('%s is not named <name>_ps20b.hlsl or <name>_vs20.hlsl' % path.name)
 
             name, suffix = match.groups()
-            bytecode = compile_shader(compiler, folder, path, PROFILES[suffix])
-            instructions = count_instructions(compiler, bytecode, path.name)
+            profile = PROFILES[suffix]
+            bytecode = compile_shader(compiler, folder, path, profile)
+            instructions, registers = measure(compiler, bytecode, path.name)
 
-            print('%-24s %4d instructions %5d bytes' % (path.name, instructions, len(bytecode)))
-
-            if instructions > MAX_INSTRUCTIONS:
-                fail('%s has %d instructions, more than %d' % (path.name, instructions, MAX_INSTRUCTIONS))
-
+            print('%-24s %4d instructions %3d constant registers %5d bytes'
+                  % (path.name, instructions, registers['c'], len(bytecode)))
+            check_limits(path.name, profile, instructions, registers)
             compiled.append((name, suffix, bytecode, path.read_bytes()))
 
     return compiled

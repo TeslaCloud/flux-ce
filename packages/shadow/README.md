@@ -674,9 +674,10 @@ python3 packages/flux/packages/shadow/scripts/build.py . --check
 The argument is the folder of the owner; the script tells a plugin (it has `plugin/`), a schema
 checkout (`schema/`) and a package (`packagespec.lua`) apart. An owner with another layout gives
 `--shaders <folder> --output <file> --namespace <id>`, which also override what the folder
-implies. For every source it prints the name, the instruction count and the bytes, fails with
-exit code 2 on an error or on a shader of more than 512 instructions, and self-tests the `.vcs`
-file it wrote. `--check` writes nothing and exits with 1 when the generated file does not match
+implies. For every source it prints the name, the instruction count, the count of float constant
+registers and the bytes, fails with exit code 2 on an error or on a shader beyond the limits of
+its profile (see [Materials, constants and limits](#materials-constants-and-limits)), and
+self-tests the `.vcs` file it wrote. `--check` writes nothing and exits with 1 when the generated file does not match
 the sources: run it in a check before a release. The output depends on the sources and the
 layout of the owner alone (its namespace and the path of the sources inside it, which the doc
 block of the generated file names): the same sources give the same bytes on any machine, for the
@@ -745,9 +746,19 @@ projection matrix in c4 to c7, one register per output component (see
 the shader with `gamma_to_linear`.
 
 Only shader model 2 works: pixel shaders compile to ps_2_b and vertex shaders to vs_2_0
-(shader model 3 breaks the GL translation of the Linux and macOS clients), at most 512
-instructions each, with what that model allows (no derivatives, no dynamic branching, loops
-unrolled). The names of mounted shaders carry the namespace and a token of the session
+(shader model 3 breaks the GL translation of the Linux and macOS clients), with what that model
+allows (no derivatives, no dynamic branching, loops unrolled). A pixel shader has at most 512
+instructions and the float constant registers c0 to c31; a vertex shader at most 256 instructions
+and c0 to c255; both have 16 integer and 16 boolean constant registers. The build script fails a
+shader beyond them: it is not valid for its profile, which the runtime of Direct3D 9 checks when
+it creates the shader, even where the GL translation accepts it.
+The count it prints is the highest float register the shader uses plus 1. The compiler puts every
+literal into a `def` register of its own next to the registers of the uniforms, and reuses one
+only when an earlier `def` holds the same value in as many lanes, so a pixel shader with many
+literals reaches c31 long before 512 instructions. A literal takes no register when a wider one of
+the same value comes before it (`max(rgb, 0)` of three lanes, then `float2(x, 0)`), or when it is
+a lane of a vector literal an earlier instruction reads whole (a `float4` multiplied into a local
+whose spare lanes go unused); flipping a sign spares a negated literal (`0.5 - uv` next to `+ 0.5`). The names of mounted shaders carry the namespace and a token of the session
 (`specter_grade_656d1f0a_ps20b`), for the reasons in [Shaders](#shaders); Shadow is the only
 code that knows that format, and `Shadow.shader_name` gives the name of a shader for a material
 built by hand.

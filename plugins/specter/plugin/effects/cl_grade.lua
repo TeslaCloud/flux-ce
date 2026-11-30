@@ -61,10 +61,11 @@
 -- black point is folded into both); c14 the added color and the midtones; c15 the shoulder
 -- strength, the shoulder start in linear light, the chromatic aberration scale and the bloom
 -- strength; c16 the grain amplitude, phase and cells per unit of u and v; c17 the sharpening
--- strength and how far the neighbors are in u and v; c18 the vignette strength, offset and scale. The lean
--- variant reads c11 to c14 and the first two numbers of c15. c17 and c18 are the registers least
--- known to arrive, so they hold the two least important features, sharpening and the vignette,
--- in numbers that leave them out when they are 0.
+-- strength, how far the neighbors are in u and v and 0, which the shader reads as the offset of 0
+-- along the other axis; c18 the vignette strength, offset and scale. The lean variant reads c11
+-- to c14 and the first two numbers of c15. c17 and c18 are the registers least known to arrive,
+-- so they hold the two least important features, sharpening and the vignette, in numbers that
+-- leave them out when they are 0.
 --
 -- The grain is procedural: a hash of the cell coordinates and a phase (see the header of the
 -- shader for how it is built), three values per cell whose mean is the grain of the luminance and
@@ -95,7 +96,7 @@
 -- * A look of colors and tone: one full-screen pass of the lean variant, 44 instructions, one
 --   texture read, one frame buffer copy. With nothing changing a frame costs the copy and the
 --   draw (three engine calls); the constants are sent only when they change.
--- * The handheld look: the full variant, 129 instructions, eight texture reads (the pixel, red,
+-- * The handheld look: the full variant, 119 instructions, eight texture reads (the pixel, red,
 --   blue, four neighbors and the bloom), and the bloom: the bright pass into a target a quarter
 --   of the screen per side (89 instructions, four reads) and the blur of that target (2 passes of
 --   the engine's blur asked for at 1080p; see `effects/cl_bloom.lua`). The bright pass leaves the
@@ -103,7 +104,7 @@
 --   quarter-size draw (the bright pass) and the blur. With grain, one call to `RealTime` per frame
 --   and a new grain phase sent 24 times a second, two engine calls each time: cheaper than a
 --   texture of noise, and the same grain at any frame rate.
--- * The underwater picture on top: one more full-screen pass before them (115 instructions,
+-- * The underwater picture on top: one more full-screen pass before them (100 instructions,
 --   nine reads) and one more copy, and its phase sent on every frame (two engine calls).
 
 const RealTime = RealTime

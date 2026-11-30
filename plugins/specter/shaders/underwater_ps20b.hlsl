@@ -23,6 +23,9 @@
 //  5. add the caustics, by the submersion and the square of the luminance (perceptual).
 // The wave of each motion has a whole number of cycles per period of the phase, so that the
 // phase wraps without a jump.
+// The position relative to the center is 0.5 - uv times the negated scale, which is exact, so
+// that the 0.5 it subtracts and the 0.5 it adds share one constant register (ps_2_b has 32; see
+// the build script of Shadow).
 
 #include "perceptual.h"
 
@@ -49,8 +52,8 @@ float4 wave(float4 x) {
 float4 main(PS_INPUT i) : COLOR {
   float2 uv = i.uv;
   float phase = water.y;
-  float4 motion = wave(float4(uv.y * 2.3, uv.y * 3.7, uv.x * 1.9, uv.x * 3.1) + phase * float4(29, -37, 31, -41));
-  float2 at = mad(uv - 0.5, fit.xy, 0.5) + float2(mad(motion.y, 0.5, motion.x), mad(motion.w, 0.5, motion.z))
+  float4 motion = wave(uv.yyxx * float4(2.3, 3.7, 1.9, 3.1) + phase * float4(29, -37, 31, -41));
+  float2 at = mad(0.5 - uv, -fit.xy, 0.5) + float2(mad(motion.y, 0.5, motion.x), mad(motion.w, 0.5, motion.z))
     * (water.zw * (2.0 / 3));
   float2 near = fit.zw * 0.5;
   float2 far = fit.zw * 0.7;
@@ -67,8 +70,8 @@ float4 main(PS_INPUT i) : COLOR {
   p = lerp(p, luma, submerged * desaturation);
   p = lerp(p, haze.rgb, submerged * murk);
 
-  float4 ripple = wave(float4(uv.x * absorb.w * 7, uv.y * 7, uv.x * absorb.w * 11, uv.y * 11)
-    + phase * float4(23, -19, -17, 13));
+  float2 square_uv = float2(uv.x * absorb.w, uv.y);
+  float4 ripple = wave(square_uv.xyxy * float4(7, 7, 11, 11) + phase * float4(23, -19, -17, 13));
 
   p += submerged * caustics * ripple.x * ripple.y * ripple.z * ripple.w * luma * luma;
 
