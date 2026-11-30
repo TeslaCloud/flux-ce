@@ -542,7 +542,7 @@ Engine calls per draw, with the shaders available:
 | texture | none, 1 more when it differs from the last one drawn with |
 
 A box or line without border, scanlines and texture is drawn by a lean variant of the box
-shader (16 instructions per pixel with four equal radii, 21 otherwise, against 61 for the full
+shader (16 instructions per pixel with four equal radii, 22 otherwise, against 64 for the full
 one, see [Shaders](#shaders)); the choice costs no engine call, and since every variant keeps
 its own last constants, a box that switches between them resends nothing.
 
@@ -598,17 +598,17 @@ them):
 | shader | from | draws | instructions |
 |---|---|---|---|
 | `box_round` | `box` with `PLAIN` and `ROUND` | the fill of a box or line without border, scanlines or texture whose four radii are equal | 16 |
-| `box_plain` | `box` with `PLAIN` | the same with different radii | 21 |
-| `box` | | the fill with a border or scanlines | 61 |
-| `box_tex` | `box` with `TEXTURED` | the same with a texture | 69 |
-| `shadow` | | drop and inset shadows and glows of boxes, lines and full circles | 60 |
-| `circle` | | circles, rings and sectors | 53 |
-| `circle_tex` | `circle` with `TEXTURED` | the same with a texture | 62 |
-| `circle_shadow` | `circle` with `SHADOW` | shadows and glows of rings and sectors | 90 |
-| `blur`, `blur_vs20` | | the blurred background | 29, 18 |
-| `svg` | | SVG images with their effects, four samples of the raster per pixel | 92 |
+| `box_plain` | `box` with `PLAIN` | the same with different radii | 22 |
+| `box` | | the fill with a border or scanlines | 64 |
+| `box_tex` | `box` with `TEXTURED` | the same with a texture | 72 |
+| `shadow` | | drop and inset shadows and glows of boxes, lines and full circles | 62 |
+| `circle` | | circles, rings and sectors | 57 |
+| `circle_tex` | `circle` with `TEXTURED` | the same with a texture | 67 |
+| `circle_shadow` | `circle` with `SHADOW` | shadows and glows of rings and sectors | 93 |
+| `blur`, `blur_vs20` | | the blurred background | 31, 18 |
+| `svg` | | SVG images with their effects, four samples of the raster per pixel | 98 |
 | `shape_vs20` | | the vertex shader of every shape: the vertex color turned linear | 26 |
-| `copy` | | the full-screen pass that returns the texel it reads, the starting point of a pass | 2 |
+| `copy` | | the full-screen pass that returns the texel it reads, the starting point of a pass | 3 |
 
 Most boxes are plain, so a large panel costs a pixel shader of 16 instructions per pixel; a
 border or scanlines switch the draw to the full shader without any extra engine call.
@@ -684,16 +684,17 @@ python3 packages/flux/packages/shadow/scripts/build.py . --check
 
 The argument is the folder of the owner; the script tells a plugin (it has `plugin/`), a schema
 checkout (`schema/`) and a package (`packagespec.lua`) apart. An owner with another layout gives
-`--shaders <folder> --output <file> --namespace <id>`, which also override what the folder
-implies. For every source it prints the name, the instruction count, the count of float constant
-registers and the bytes, fails with exit code 2 on an error or on a shader beyond the limits of
-its profile (see [Materials, constants and limits](#materials-constants-and-limits)), and
-self-tests the `.vcs` file it wrote. `--check` writes nothing and exits with 1 when the generated file does not match
-the sources: run it in a check before a release. The output depends on the sources and the
-layout of the owner alone (its namespace and the path of the sources inside it, which the doc
-block of the generated file names): the same sources give the same bytes on any machine, for the
-same owner layout. Nothing is ever written into a source folder. Commit the generated file with
-the sources.
+`--shaders <folder> --output <file> --namespace <id>`, which also override what the folder implies.
+For every source it prints the name, the instruction count, the count of float constant registers
+and the bytes, fails with exit code 2 on an error or on a shader beyond the limits of its profile
+(see [Materials, constants and limits](#materials-constants-and-limits)), and self-tests the `.vcs`
+file it wrote. Between compiling and counting it rewrites the bytecode to three rules of Direct3D 9
+that the compiler does not follow (same section), so the counts include the few `mov` instructions
+that this takes. `--check` writes nothing and exits with 1 when the generated file does not match
+the sources: run it in a check before a release. The output depends on the sources and the layout of
+the owner alone (its namespace and the path of the sources inside it, which the doc block of the
+generated file names): the same sources give the same bytes on any machine, for the same owner
+layout. Nothing is ever written into a source folder. Commit the generated file with the sources.
 
 ### Shared headers
 
@@ -770,7 +771,24 @@ only when an earlier `def` holds the same value in as many lanes, so a pixel sha
 literals reaches c31 long before 512 instructions. A literal takes no register when a wider one of
 the same value comes before it (`max(rgb, 0)` of three lanes, then `float2(x, 0)`), or when it is
 a lane of a vector literal an earlier instruction reads whole (a `float4` multiplied into a local
-whose spare lanes go unused); flipping a sign spares a negated literal (`0.5 - uv` next to `+ 0.5`). The names of mounted shaders carry the namespace and a token of the session
+whose spare lanes go unused); flipping a sign spares a negated literal (`0.5 - uv` next to `+ 0.5`).
+
+Direct3D 9 checks three more rules when it creates a shader of these profiles, and vkd3d follows
+none: an instruction reads one constant register only, however often (and likewise one input
+register and one texture coordinate register), a texture read takes its coordinate register without
+a swizzle, and a pixel shader writes its outputs with `mov` alone. A pixel shader that breaks one is
+refused without any error: its material draws opaque white, or its first texture unchanged when it
+has one (a full-screen pass then leaves the picture as it was), on Windows only, since the GL
+translation of the Linux and macOS clients accepts it. The build script rewrites the compiled
+bytecode to all three, so a shader source needs no care for them: a register read next to another of
+its kind is copied into a temporary register once, at the start of the shader, the coordinates of a
+texture read are moved into one where dropping the swizzle would change them, and an output that
+anything but a `mov` computes goes through one. Each copy is one `mov`, counted among the
+instructions the script prints; a shader that runs out of temporary registers (32 in a pixel shader,
+12 in a vertex shader) fails the build. Bytecode from another compiler has to follow the rules by
+itself.
+
+The names of mounted shaders carry the namespace and a token of the session
 (`specter_grade_656d1f0a_ps20b`), for the reasons in [Shaders](#shaders); Shadow is the only
 code that knows that format, and `Shadow.shader_name` gives the name of a shader for a material
 built by hand.
