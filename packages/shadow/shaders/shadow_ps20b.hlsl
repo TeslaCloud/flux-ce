@@ -3,14 +3,13 @@
 // falls off smoothly from full at the blur width inside its edge to zero at the blur width
 // outside. A drop shadow and a glow are clipped to the outside of the box, an inset shadow shades
 // what is inside the box and outside of the shape.
-// c11: half width, half height of the quad, center of the quad relative to the box center
+// c11: width and height of the quad, its top left corner relative to the box center
 // c12: half width, half height of the box, offset of the shadow shape
 // c13: radius of the top left, top right, bottom right and bottom left corner of the box
 // c14: spread (negative for an inset shadow), blur width, inset weight (0 or 1), intensity
 // Offsets are in the frame of the box, which turns with a rotated quad. The color is the vertex
-// color, converted to linear (gamma.h) for the sRGB write; the intensity multiplies its alpha.
+// color, linear from shape_vs20.hlsl; the intensity multiplies its alpha.
 
-#include "gamma.h"
 #include "rounded_box.h"
 
 float4 quad : register(c11);
@@ -24,7 +23,7 @@ struct PS_INPUT {
 };
 
 float4 main(PS_INPUT i) : COLOR {
-  float2 p = (i.uv * 2 - 1) * quad.xy + quad.zw;
+  float2 p = mad(i.uv, quad.xy, quad.zw);
   float2 shape_p = p - box.zw;
   float spread = shadow.x;
   float box_radius = corner_radius(p, radii);
@@ -39,5 +38,5 @@ float4 main(PS_INPUT i) : COLOR {
 
   float alpha = lerp(falloff * (1 - covered), (1 - falloff) * covered, shadow.z);
 
-  return float4(gamma_to_linear(i.color.rgb), saturate(i.color.a * alpha * shadow.w));
+  return float4(i.color.rgb, saturate(i.color.a * alpha * shadow.w));
 }

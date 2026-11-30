@@ -37,13 +37,39 @@ const surface_get_alpha_multiplier = surface.GetAlphaMultiplier
 const draw_rounded_box_ex = draw.RoundedBoxEx
 const draw_no_texture = draw.NoTexture
 const constants = Matrix()
-const default_shadow_color = Color(0, 0, 0, 128)
 const inverse_255 = 1 / 255
 const uv_low = -1 / 62
 const uv_high = 63 / 62
 const poly = { { u = 0, v = 0 }, { u = 1, v = 0 }, { u = 1, v = 1 }, { u = 0, v = 1 } }
-const textured_parameters = { ['$texture1'] = 'color/white' }
+const shape_parameters = { ['$vertexshader'] = 'shape' }
+const textured_parameters = { ['$vertexshader'] = 'shape', ['$texture1'] = 'color/white' }
+const border_memo = {}
+const scanlines_memo = {}
 const resolved_textures = setmetatable({}, { __mode = 'k' })
+
+--- The defaults of the options, one per option field, shared by every draw function (boxes,
+-- lines, circles and SVG images), which read them on every draw:
+-- `shadow_x`, `shadow_y` and `shadow_spread` 0, `shadow_blur` 8 and `shadow_color`
+-- Color(0, 0, 0, 128), for `shadow` and `inset_shadow` alike; `glow_size` 8 and
+-- `glow_intensity` 1; `scanlines_spacing` 3, `scanlines_intensity` 0.35 and `scanlines_speed`
+-- 20; `blur_size` 8. Other code may assign its fields to change a default for the whole
+-- interface; the table stays the same object, and loading this file assigns every field again,
+-- so a refresh of the code puts back the values above.
+local defaults = Shadow.defaults or {}
+
+defaults.shadow_x            = 0
+defaults.shadow_y            = 0
+defaults.shadow_blur         = 8
+defaults.shadow_spread       = 0
+defaults.shadow_color        = Color(0, 0, 0, 128)
+defaults.glow_size           = 8
+defaults.glow_intensity      = 1
+defaults.scanlines_spacing   = 3
+defaults.scanlines_intensity = 0.35
+defaults.scanlines_speed     = 20
+defaults.blur_size           = 8
+
+Shadow.defaults = defaults
 
 --- Internal state that lives as long as the materials do, across a refresh of the code: the
 -- materials by name (`Shadow.materials`), the last numbers sent to c11 to c14
@@ -172,19 +198,20 @@ function Shadow.load_shaders(build)
   Shadow.mount()
 end
 
---- Finds or creates the `screenspace_general` material of a shader of the package, once per
--- shader name; the material survives a refresh of the code. The material uses the stock
--- vertex shader with the vertex transform and the vertex color, ignores the depth buffer,
--- blends by alpha and writes through the sRGB conversion of the frame buffer, as stock draws
--- do: its pixel shader outputs linear color, converting the colors it is given with
--- `shaders/gamma.h`, and reads textures through the sRGB conversion unless a
--- `$linearread_*` parameter says otherwise. For a material without `$basetexture` also returns
--- the texture coordinates to give to `surface.DrawTexturedRectUV` so that the pixel shader sees
--- exactly 0 to 1 across the quad (the surface library shifts its UVs by half a texel of 32).
--- A material with `$basetexture` corrects its texture coordinates per bound texture, since
--- the shift follows the size of the texture, and gets none. Vertices of `surface.DrawPoly`
--- need no correction. A created material gets zeros in `$invviewprojmat` (c15 to c18), which
--- draw no scanlines, without an entry in `Shadow.effects_sent`.
+--- Finds or creates the `screenspace_general` material of a shader of the package, once per shader
+-- name; the material survives a refresh of the code. The material uses the vertex transform and the
+-- vertex color, ignores the depth buffer, blends by alpha and writes through the sRGB conversion of
+-- the frame buffer, as stock draws do, so its pixel shader outputs linear color: with
+-- `$vertexshader = 'shape'` the vertex shader turns the vertex color linear, and colors sent as
+-- constants are turned linear in Lua (`Shadow.linear_color`). Textures are read through the sRGB
+-- conversion unless a `$linearread_*` parameter says otherwise. Without `$vertexshader` the stock
+-- vertex shader passes the vertex color unconverted. For a material without `$basetexture` also
+-- returns the texture coordinates to give to `surface.DrawTexturedRectUV` so that the pixel shader
+-- sees exactly 0 to 1 across the quad (the surface library shifts its UVs by half a texel of 32). A
+-- material with `$basetexture` corrects its texture coordinates per bound texture, since the shift
+-- follows the size of the texture, and gets none. Vertices of `surface.DrawPoly` need no
+-- correction. A created material gets zeros in `$invviewprojmat` (c15 to c18), which draw no
+-- scanlines, without an entry in `Shadow.effects_sent`.
 -- ```
 -- local material, u0, v0, u1, v1 = Shadow.create_material('blur', {
 --   ['$vertexshader'] = 'blur',
@@ -288,18 +315,41 @@ function Shadow.set_effect_constants(material, ...)
   send(effects_sent, '$invviewprojmat', material, ...)
 end
 
---- Sends the scanlines of a shape to c15 and c16 of a material: spacing, phase and intensity,
--- the sine of the rotation of the shape, then the color and the cosine of the rotation. The
--- phase follows `RealTime()` and is wrapped by the spacing. Without scanlines the material
--- gets zeros, which costs nothing once they are sent. Draws without scanlines call this only
--- for a material that has an entry in `Shadow.effects_sent`; one that never had scanlines
--- keeps the constants it was created with, which draw none.
+--- Turns the red, green and blue of a color linear with the power of 2.2 that stock draws
+-- apply to their draw color, with the floor of `shaders/gamma.h`, for colors sent as shader
+-- constants. `memo` keeps the last color converted through it and its result, so a color that
+-- has not changed costs no power.
+-- @warning [Internal]
+-- @param memo [Map a table of its own per kind of color, empty at first]
+-- @param color [Color]
+-- @return [Number red, Number green, Number blue, linear, 0 to 1]
+function Shadow.linear_color(memo, color)
+  local r, g, b = color.r, color.g, color.b
+
+  if memo[1] != r or memo[2] != g or memo[3] != b then
+    memo[1], memo[2], memo[3] = r, g, b
+    memo[4] = math_max(r * inverse_255, 0.0001) ^ 2.2
+    memo[5] = math_max(g * inverse_255, 0.0001) ^ 2.2
+    memo[6] = math_max(b * inverse_255, 0.0001) ^ 2.2
+  end
+
+  return memo[4], memo[5], memo[6]
+end
+
+const linear_color = Shadow.linear_color
+
+--- Sends the scanlines of a shape to c15 and c16 of a material, in the layout of
+-- `shaders/scanlines.h`: the screen y axis in the frame of the shape divided by the spacing,
+-- minus the phase divided by the spacing and the intensity, then the linear color. The phase
+-- follows `RealTime()` and is wrapped by the spacing. Without scanlines the material gets
+-- zeros, which costs nothing once they are sent. Draws without scanlines call this only for a
+-- material that has an entry in `Shadow.effects_sent`; one that never had scanlines keeps the
+-- constants it was created with, which draw none.
 -- @warning [Internal]
 -- @param material [IMaterial]
--- @param scanlines [Boolean/Map true for the defaults, or a Map with spacing = 3, intensity =
---   0.35, speed = 20 (units per second downwards) and color = black, whose alpha multiplies the
---   intensity; nil for none]
--- @param center_y [Number y of the center of the shape]
+-- @param scanlines [Boolean/Map the `scanlines` option: true, or Map spacing = 3,
+--   intensity = 0.35, speed = 20, color = black; nil for none]
+-- @param center_y [Number screen y where the y of the frame of the shape is 0]
 -- @param sin [Number sine of the rotation of the shape, 0 when it is not turned]
 -- @param cos [Number cosine of the rotation of the shape, 1 when it is not turned]
 function Shadow.set_scanlines(material, scanlines, center_y, sin, cos)
@@ -308,21 +358,29 @@ function Shadow.set_scanlines(material, scanlines, center_y, sin, cos)
     return
   end
 
-  local spacing, intensity, speed, color = 3, 0.35, 20, nil
+  local spacing, intensity = defaults.scanlines_spacing, defaults.scanlines_intensity
+  local speed, color = defaults.scanlines_speed, nil
   local r, g, b = 0, 0, 0
 
   if scanlines != true then
-    spacing, intensity = scanlines.spacing or 3, scanlines.intensity or 0.35
-    speed, color = scanlines.speed or 20, scanlines.color
+    spacing, intensity = scanlines.spacing or spacing, scanlines.intensity or intensity
+    speed, color = scanlines.speed or speed, scanlines.color
   end
 
   if color then
-    r, g, b = color.r * inverse_255, color.g * inverse_255, color.b * inverse_255
+    r, g, b = linear_color(scanlines_memo, color)
     intensity *= color.a * inverse_255
   end
 
-  send(effects_sent, '$invviewprojmat', material, spacing, (RealTime() * speed - center_y) % spacing, intensity, sin,
-    r, g, b, cos)
+  if spacing <= 0 then
+    send(effects_sent, '$invviewprojmat', material, 0, 0, 0, 0, 0, 0, 0, 0)
+    return
+  end
+
+  local inverse_spacing = 1 / spacing
+
+  send(effects_sent, '$invviewprojmat', material, sin * inverse_spacing, cos * inverse_spacing,
+    -((RealTime() * speed - center_y) % spacing) * inverse_spacing, intensity, r, g, b, 0)
 end
 
 const set_scanlines = Shadow.set_scanlines
@@ -366,8 +424,8 @@ end
 const set_texture = Shadow.set_texture
 
 local function load_box_materials()
-  box_material = Shadow.create_material('box')
-  shadow_material = Shadow.create_material('shadow')
+  box_material = Shadow.create_material('box', shape_parameters)
+  shadow_material = Shadow.create_material('shadow', shape_parameters)
 
   return box_material
 end
@@ -456,7 +514,7 @@ local function draw_shadow(offset_x, offset_y, blur, spread, color, intensity, i
   if inset then
     w, h = w + 2, h + 2
 
-    send(sent, '$viewprojmat', shadow_material, half_w + 1, half_h + 1, 0, 0, half_w, half_h, local_x, local_y,
+    send(sent, '$viewprojmat', shadow_material, w, h, -half_w - 1, -half_h - 1, half_w, half_h, local_x, local_y,
       shape_tl, shape_tr, shape_br, shape_bl, -spread, blur, 1, intensity)
   else
     local grow = blur + spread + 1
@@ -467,8 +525,8 @@ local function draw_shadow(offset_x, offset_y, blur, spread, color, intensity, i
 
     center_x, center_y = center_x + offset_x, center_y + offset_y
 
-    send(sent, '$viewprojmat', shadow_material, w * 0.5, h * 0.5, local_x, local_y, half_w, half_h, local_x, local_y,
-      shape_tl, shape_tr, shape_br, shape_bl, spread, blur, 0, intensity)
+    send(sent, '$viewprojmat', shadow_material, w, h, local_x - w * 0.5, local_y - h * 0.5, half_w, half_h,
+      local_x, local_y, shape_tl, shape_tr, shape_br, shape_bl, spread, blur, 0, intensity)
   end
 
   if color then surface_set_draw_color(color) end
@@ -499,18 +557,24 @@ local function draw_layers(color, options)
     color = surface_get_draw_color()
   end
 
-  if blur and !shape_turned then
-    Shadow.draw_blur(shape_x - shape_w * 0.5, shape_y - shape_h * 0.5, shape_w, shape_h,
-      shape_tl, shape_tr, shape_br, shape_bl, blur, blur_alpha)
+  if blur then
+    local blur_material = Shadow.bind_blur(blur, blur_alpha)
+
+    if blur_material then
+      send(sent, '$viewprojmat', blur_material, shape_w * 0.5, shape_h * 0.5, 0, 0,
+        shape_tl, shape_tr, shape_br, shape_bl)
+      draw_quad(blur_material, shape_x, shape_y, shape_w + 2, shape_h + 2)
+    end
   end
 
   if shadow then
-    draw_shadow(shadow.x or 0, shadow.y or 0, shadow.blur or 8, shadow.spread or 0,
-      shadow.color or default_shadow_color, 1, false)
+    draw_shadow(shadow.x or defaults.shadow_x, shadow.y or defaults.shadow_y, shadow.blur or defaults.shadow_blur,
+      shadow.spread or defaults.shadow_spread, shadow.color or defaults.shadow_color, 1, false)
   end
 
   if glow then
-    draw_shadow(0, 0, glow.size or 8, 0, glow.color or color, glow.intensity or 1, false)
+    draw_shadow(0, 0, glow.size or defaults.glow_size, 0, glow.color or color,
+      glow.intensity or defaults.glow_intensity, false)
   end
 
   if fill or border > 0 then
@@ -519,8 +583,7 @@ local function draw_layers(color, options)
     if border > 0 then
       local border_color = options.border_color
 
-      border_r, border_g, border_b = border_color.r * inverse_255, border_color.g * inverse_255,
-        border_color.b * inverse_255
+      border_r, border_g, border_b = linear_color(border_memo, border_color)
       border_a = border_color.a * surface_get_alpha_multiplier() * inverse_255
     end
 
@@ -537,7 +600,8 @@ local function draw_layers(color, options)
     if color then surface_set_draw_color(color) end
 
     send(sent, '$viewprojmat', material, shape_w * 0.5, shape_h * 0.5, math_max(border, 0), fill ? 1 : 0,
-      shape_tl, shape_tr, shape_br, shape_bl, border_r, border_g, border_b, border_a)
+      shape_tl, shape_tr, shape_br, shape_bl, border_r, border_g, border_b, border_a,
+      shape_w + 2, shape_h + 2, -shape_w * 0.5 - 1, -shape_h * 0.5 - 1)
 
     if scanlines or effects_sent[material] then
       set_scanlines(material, scanlines, shape_y, shape_sin, shape_cos)
@@ -547,8 +611,9 @@ local function draw_layers(color, options)
   end
 
   if inset_shadow then
-    draw_shadow(inset_shadow.x or 0, inset_shadow.y or 0, inset_shadow.blur or 8, inset_shadow.spread or 0,
-      inset_shadow.color or default_shadow_color, 1, true)
+    draw_shadow(inset_shadow.x or defaults.shadow_x, inset_shadow.y or defaults.shadow_y,
+      inset_shadow.blur or defaults.shadow_blur, inset_shadow.spread or defaults.shadow_spread,
+      inset_shadow.color or defaults.shadow_color, 1, true)
 
     if color then surface_set_draw_color(color) end
   end
@@ -599,24 +664,42 @@ local function draw_box(x, y, w, h, color, radius, options)
   draw_layers(color, options)
 end
 
---- Draws a box from a table of its fields and options.
+--- Draws a box from a table of its fields and options. Radii are clamped to half of the smaller
+-- side; the inner edge of a border has the radius of the corner minus the border width. The
+-- layers are drawn in the order blur, drop shadow, glow, fill and border, inset shadow. Build
+-- the table once and assign the fields that change before the draw.
 -- ```
--- Shadow.box({ x = 0, y = 0, w = 200, h = 80, color = Color(20, 20, 20, 200), radius = 12,
---   bl = 0, br = 0, border = 1, border_color = Color(255, 255, 255, 30),
---   shadow = { y = 4, blur = 16, color = Color(0, 0, 0, 120) }, blur = 8, scanlines = true })
+-- local card = {
+--   x = 0, y = 0, w = 0, h = 0, color = Color(20, 20, 20, 200), radius = 12, bl = 0, br = 0,
+--   border = 1, border_color = Color(255, 255, 255, 30), shadow = { y = 4, blur = 16 }
+-- }
+--
+-- function PANEL:Paint(w, h)
+--   card.w, card.h = w, h
+--   Shadow.box(card)
+-- end
 -- ```
--- @param data [Map with x, y, w, h, color (nil for the current surface draw color), radius
---   (default 0) and the options: tl, tr, br, bl (Number radius of one corner), border (Number
---   width of a border inside the edge), border_color (Color, required with border), fill
---   (false to draw only the border and the effects), shadow and inset_shadow (Map x, y,
---   blur = 8 (width of the falloff on either side of the edge), spread = 0, color =
---   translucent black), glow (Map size = 8, color = the fill color, intensity = 1), scanlines
---   (true or a Map, see `Shadow.set_scanlines`; over the fill and the border), texture
---   (ITexture, or IMaterial standing for its `$basetexture`, stretched over the box and
---   multiplying the fill color and alpha; the border, shadows and glow ignore it), blur (Number
---   size of the shared blur, or Map size = 8, live, fps; see `Shadow.draw_blur`; fully opaque
---   under a fill, and with fill = false as opaque as the alpha of color, or fully opaque
---   without a color)]
+-- @param data [Map with x, y, w, h (Number), color (Color, nil for the current surface draw color),
+--   radius (Number corner radius, default 0) and the options:
+--   tl, tr, br, bl (Number radius of one corner, default the radius),
+--   fill (Boolean, default true; false draws no fill, only the border and the effects),
+--   border (Number width of a border inside the edge, default 0) and border_color (Color, required
+--     with border),
+--   texture (ITexture, or IMaterial standing for its `$basetexture`; stretched over the bounds of
+--     the shape, multiplies the fill color and alpha),
+--   scanlines (true, or Map spacing = 3, intensity = 0.35, speed = 20, color = black; lines
+--     scrolling down over the fill and the border),
+--   shadow (Map x = 0, y = 0, blur = 8, spread = 0, color = Color(0, 0, 0, 128); outside the shape:
+--     the shape grown by spread and moved by x and y, fading out over blur on either side of its
+--     edge),
+--   inset_shadow (Map, the fields and defaults of shadow; inside the shape: what lies outside of
+--     the shape shrunk by spread and moved by x and y is shaded),
+--   glow (Map size = 8, color = the fill color, intensity = 1; a halo reaching size beyond the edge
+--     of the shape, its alpha multiplied by intensity),
+--   blur (Number size, or Map size = 8, live = false, fps = nil; the screen behind the shape,
+--     blurred: fully opaque under a fill or without a color, as opaque as the alpha of color with
+--     fill = false and a color);
+--   see the reference in README.md]
 function Shadow.box(data)
   draw_box(data.x, data.y, data.w, data.h, data.color, data.radius or 0, data)
 end
@@ -625,7 +708,11 @@ end
 -- `surface.DrawRect`. Radii are clamped to half of the smaller side; the inner edge of a border
 -- has the radius of the corner minus the border width.
 -- ```
--- Shadow.rounded_box(x, y, w, h, Color(40, 40, 40), 6, { border = 1, border_color = color_white })
+-- local framed = { border = 1, border_color = Color(255, 255, 255, 40) }
+--
+-- function PANEL:Paint(w, h)
+--   Shadow.rounded_box(0, 0, w, h, self.color, 6, framed)
+-- end
 -- ```
 -- @param x [Number]
 -- @param y [Number]
@@ -633,9 +720,28 @@ end
 -- @param h [Number height]
 -- @param color [Color, nil for the current surface draw color]
 -- @param rounding=0 [Number corner radius]
--- @param options=nil [Map the option keys of `Shadow.box`]
-function Shadow.rounded_box(x, y, w, h, color, rounding, options)
-  if !options and (!rounding or rounding <= 0) then
+-- @param opts=nil [Map the options, nil for none:
+--   tl, tr, br, bl (Number radius of one corner, default the radius),
+--   fill (Boolean, default true; false draws no fill, only the border and the effects),
+--   border (Number width of a border inside the edge, default 0) and border_color (Color, required
+--     with border),
+--   texture (ITexture, or IMaterial standing for its `$basetexture`; stretched over the bounds of
+--     the shape, multiplies the fill color and alpha),
+--   scanlines (true, or Map spacing = 3, intensity = 0.35, speed = 20, color = black; lines
+--     scrolling down over the fill and the border),
+--   shadow (Map x = 0, y = 0, blur = 8, spread = 0, color = Color(0, 0, 0, 128); outside the shape:
+--     the shape grown by spread and moved by x and y, fading out over blur on either side of its
+--     edge),
+--   inset_shadow (Map, the fields and defaults of shadow; inside the shape: what lies outside of
+--     the shape shrunk by spread and moved by x and y is shaded),
+--   glow (Map size = 8, color = the fill color, intensity = 1; a halo reaching size beyond the edge
+--     of the shape, its alpha multiplied by intensity),
+--   blur (Number size, or Map size = 8, live = false, fps = nil; the screen behind the shape,
+--     blurred: fully opaque under a fill or without a color, as opaque as the alpha of color with
+--     fill = false and a color);
+--   see the reference in README.md]
+function Shadow.rounded_box(x, y, w, h, color, rounding, opts)
+  if !opts and (!rounding or rounding <= 0) then
     if color then surface_set_draw_color(color) end
 
     surface_draw_rect(x, y, w, h)
@@ -643,20 +749,25 @@ function Shadow.rounded_box(x, y, w, h, color, rounding, options)
     return
   end
 
-  draw_box(x, y, w, h, color, rounding or 0, options)
+  draw_box(x, y, w, h, color, rounding or 0, opts)
 end
 
 --- Draws a line between the centers of two pixels, as `surface.DrawLine` addresses them: a 1
 -- unit thick line from (10, 5) to (20, 5) covers the pixels 10 to 20 of row 5. The ends are
 -- square and reach half the thickness past the points; `radius` rounds them, and a radius of
 -- half the thickness gives round ends centered on the points. A line of no length is a dot.
--- The line is a rounded box drawn turned, so it takes the box options except blur; shadow
--- offsets are along the screen axes. Every quad of a line (the line itself and each of its
--- shadow, inset shadow and glow) is drawn with `surface.DrawPoly`, which allocates 32 bytes
--- inside the engine per call. Without the shaders the line is a plain polygon, and nothing
--- with `fill = false`.
+-- The line is a rounded box of the length plus the thickness by the thickness, drawn turned,
+-- so it takes every box option; shadow offsets are along the screen axes, a texture runs along
+-- the length and scanlines stay horizontal on the screen. Every quad of a line (the line itself
+-- and each of its blur, shadow, inset shadow and glow) is drawn with `surface.DrawPoly`, which
+-- allocates 32 bytes inside the engine per call. Without the shaders the line is a plain
+-- polygon, and nothing with `fill = false`.
 -- ```
--- Shadow.line(x1, y1, x2, y2, accent_color, 2, { radius = 1, glow = { size = 6, intensity = 0.5 } })
+-- local hover_line = { radius = 1, glow = { size = 6, intensity = 0.5 } }
+--
+-- function ENT:DrawHover(x1, y1, x2, y2)
+--   Shadow.line(x1, y1, x2, y2, self.accent_color, 2, hover_line)
+-- end
 -- ```
 -- @param x1 [Number]
 -- @param y1 [Number]
@@ -664,10 +775,27 @@ end
 -- @param y2 [Number]
 -- @param color [Color, nil for the current surface draw color]
 -- @param thickness=1 [Number]
--- @param options=nil [Map radius (Number radius of the ends) and the options border,
---   border_color, fill, shadow, inset_shadow, glow, scanlines and texture of `Shadow.box`; the
---   texture runs along the length of the line]
-function Shadow.line(x1, y1, x2, y2, color, thickness, options)
+-- @param opts=nil [Map the options, nil for none: radius (Number radius of the ends, default 0, at
+--   most half the thickness),
+--   fill (Boolean, default true; false draws no fill, only the border and the effects),
+--   border (Number width of a border inside the edge, default 0) and border_color (Color, required
+--     with border),
+--   texture (ITexture, or IMaterial standing for its `$basetexture`; stretched over the bounds of
+--     the shape, multiplies the fill color and alpha),
+--   scanlines (true, or Map spacing = 3, intensity = 0.35, speed = 20, color = black; lines
+--     scrolling down over the fill and the border),
+--   shadow (Map x = 0, y = 0, blur = 8, spread = 0, color = Color(0, 0, 0, 128); outside the shape:
+--     the shape grown by spread and moved by x and y, fading out over blur on either side of its
+--     edge),
+--   inset_shadow (Map, the fields and defaults of shadow; inside the shape: what lies outside of
+--     the shape shrunk by spread and moved by x and y is shaded),
+--   glow (Map size = 8, color = the fill color, intensity = 1; a halo reaching size beyond the edge
+--     of the shape, its alpha multiplied by intensity),
+--   blur (Number size, or Map size = 8, live = false, fps = nil; the screen behind the shape,
+--     blurred: fully opaque under a fill or without a color, as opaque as the alpha of color with
+--     fill = false and a color);
+--   see the reference in README.md]
+function Shadow.line(x1, y1, x2, y2, color, thickness, opts)
   thickness = thickness or 1
 
   if thickness <= 0 then return end
@@ -686,7 +814,7 @@ function Shadow.line(x1, y1, x2, y2, color, thickness, options)
   end
 
   if !box_material and !load_box_materials() then
-    if options and options.fill == false then return end
+    if opts and opts.fill == false then return end
 
     if color then surface_set_draw_color(color) end
 
@@ -697,11 +825,11 @@ function Shadow.line(x1, y1, x2, y2, color, thickness, options)
     return
   end
 
-  if options and options.radius then
-    radius = math_min(math_max(options.radius, 0), thickness * 0.5)
+  if opts and opts.radius then
+    radius = math_min(math_max(opts.radius, 0), thickness * 0.5)
   end
 
   shape_tl, shape_tr, shape_br, shape_bl = radius, radius, radius, radius
 
-  draw_layers(color, options)
+  draw_layers(color, opts)
 end

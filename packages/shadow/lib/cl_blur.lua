@@ -1,15 +1,15 @@
 --- The blur of Shadow: a blurred copy of the screen at a quarter of its size, shown inside the
--- shape of a box. The shared blur is one copy of the world and of whatever was drawn before the
--- HUD, refreshed in `RenderScreenspaceEffects` only after a box asked for it, at most
--- `Shadow.set_blur_fps` times per second, with the strongest size asked for since the last
--- refresh. A run of the handler that finds a request serves it and records its frame; a run
--- that finds none marks the copy stale when no request was served in its frame or the one
--- before, so a box that comes back after a pause never shows an old copy. A stale copy is
--- refreshed on the next run that finds a request, whatever the rate. The live blur captures the
--- frame buffer as it is when its box is drawn, interface included, into a render target of its
--- own, as often as the `fps` of its option table allows. The blur material reads the copy
--- through the sRGB conversion and writes through it, so an opaque blur shows the copy unchanged
--- and a faded one blends like a stock translucent draw.
+-- shape of a box, a line or a full circle. The shared blur is one copy of the world and of
+-- whatever was drawn before the HUD, refreshed in `RenderScreenspaceEffects` only after a shape
+-- asked for it, at most `Shadow.set_blur_fps` times per second, with the strongest size asked
+-- for since the last refresh. A run of the handler that finds a request serves it and records
+-- its frame; a run that finds none marks the copy stale when no request was served in its frame
+-- or the one before, so a shape that comes back after a pause never shows an old copy. A stale
+-- copy is refreshed on the next run that finds a request, whatever the rate. The live blur
+-- captures the frame buffer as it is when its shape is drawn, interface included, into a render
+-- target of its own, as often as the `fps` of its option table allows. The blur material reads
+-- the copy through the sRGB conversion and writes through it, so an opaque blur shows the copy
+-- unchanged and a faded one blends like a stock translucent draw.
 -- @module [Shadow]
 
 const RealTime = RealTime
@@ -20,13 +20,11 @@ const istable = istable
 const math_max = math.max
 const math_ceil = math.ceil
 const surface_set_draw_color = surface.SetDrawColor
-const surface_set_material = surface.SetMaterial
-const surface_draw_textured_rect_uv = surface.DrawTexturedRectUV
-const set_constants = Shadow.set_constants
+const defaults = Shadow.defaults
 const max_live_targets = 16
 const blur_passes = 2
 
-local blur_material, blur_u0, blur_v0, blur_u1, blur_v1
+local blur_material
 local bound_texture
 local shared_target
 local shared_ready = false
@@ -84,7 +82,7 @@ end
 local function load_blur_material()
   shared_target = shared_target or quarter_target('shadow_blur')
   bound_texture = nil
-  blur_material, blur_u0, blur_v0, blur_u1, blur_v1 = Shadow.create_material('blur', {
+  blur_material = Shadow.create_material('blur', {
     ['$vertexshader'] = 'blur',
     ['$texture1']     = shared_target:GetName()
   })
@@ -137,27 +135,21 @@ local function refresh_live_target(options, size)
   return target
 end
 
---- Draws the blur behind a rounded box, inside its shape. A number or a table without `live`
--- shows the shared blur, which appears from the frame after the first request on. A table with
--- `live = true` captures what is behind the box now; Shadow keeps its render target and the
--- time of its next refresh in the `shadow_target`, `shadow_generation` and
--- `shadow_next_refresh` fields of the table, so the table has to live as long as the box (a
--- file-level table or a field of the panel). Live render targets come from a pool of 16 that
--- is reused in turn once it is exhausted. `alpha` is the opacity of the blur: the alpha of the
--- color of a box with `fill = false` and a color, 255 for every other box.
+--- Binds the blur a shape asks for and sets the draw color for it, and returns the material
+-- to draw the shape with; the caller puts the half size and the corner radii of the shape into
+-- c11 and c12 and draws its quad, one unit larger than the shape on every side. A number or a
+-- table without `live` shows the shared blur, which appears from the frame after the first
+-- request on. A table with `live = true` captures what is behind the shape now; Shadow keeps
+-- its render target and the time of its next refresh in the `shadow_target`,
+-- `shadow_generation` and `shadow_next_refresh` fields of the table, so the table has to live
+-- as long as the shape (a file-level table or a field of the panel). Live render targets come
+-- from a pool of 16 that is reused in turn once it is exhausted.
 -- @warning [Internal]
--- @param x [Number]
--- @param y [Number]
--- @param w [Number width]
--- @param h [Number height]
--- @param tl [Number radius of the top left corner]
--- @param tr [Number radius of the top right corner]
--- @param br [Number radius of the bottom right corner]
--- @param bl [Number radius of the bottom left corner]
--- @param blur [Number/Map blur size in texels of the quarter-size copy, about four pixels each,
---   or a Map with size = 8, live = false and fps = nil (refresh on every draw)]
+-- @param blur [Number/Map the `blur` option: a size, or a Map with size = 8, live = false and
+--   fps = nil]
 -- @param alpha [Number opacity of the blur, 0 to 255]
-function Shadow.draw_blur(x, y, w, h, tl, tr, br, bl, blur, alpha)
+-- @return [IMaterial the blur material, nil while the blur is unavailable or its copy is stale]
+function Shadow.bind_blur(blur, alpha)
   if !blur_material and !load_blur_material() then return end
 
   local target
@@ -165,9 +157,9 @@ function Shadow.draw_blur(x, y, w, h, tl, tr, br, bl, blur, alpha)
   if !istable(blur) then
     target = request_shared(blur)
   elseif blur.live then
-    target = refresh_live_target(blur, blur.size or 8)
+    target = refresh_live_target(blur, blur.size or defaults.blur_size)
   else
-    target = request_shared(blur.size or 8)
+    target = request_shared(blur.size or defaults.blur_size)
   end
 
   if !target then return end
@@ -177,17 +169,16 @@ function Shadow.draw_blur(x, y, w, h, tl, tr, br, bl, blur, alpha)
     bound_texture = target
   end
 
-  set_constants(blur_material, w * 0.5, h * 0.5, 0, 0, tl, tr, br, bl)
   surface_set_draw_color(255, 255, 255, alpha)
-  surface_set_material(blur_material)
-  surface_draw_textured_rect_uv(x - 1, y - 1, w + 2, h + 2, blur_u0, blur_v0, blur_u1, blur_v1)
+
+  return blur_material
 end
 
---- Serves the requests boxes made since the previous run: records the frame and refreshes the
+--- Serves the requests shapes made since the previous run: records the frame and refreshes the
 -- shared blur when the copy is stale, the rate is 0 or the refresh interval has passed. A run
 -- with no request marks the copy stale when no request was served in its frame or the one
--- before, so that a box drawn after a pause never shows an old copy, while a frame with several
--- runs (views rendered with post-processing) keeps the copy whichever run the boxes precede.
+-- before, so that a shape drawn after a pause never shows an old copy, while a frame with several
+-- runs (views rendered with post-processing) keeps the copy whichever run the shapes precede.
 hook.Add('RenderScreenspaceEffects', 'ShadowBlur', function()
   local frame = FrameNumber()
 

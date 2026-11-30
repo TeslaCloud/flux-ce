@@ -37,6 +37,10 @@ const FrameNumber = FrameNumber
 const set_constants = Shadow.set_constants
 const set_scanlines = Shadow.set_scanlines
 const effects_sent = Shadow.effects_sent
+const defaults = Shadow.defaults
+const linear_color = Shadow.linear_color
+const shadow_memo = {}
+const glow_memo = {}
 const surface_set_draw_color = surface.SetDrawColor
 const surface_set_material = surface.SetMaterial
 const surface_draw_textured_rect_uv = surface.DrawTexturedRectUV
@@ -56,7 +60,6 @@ const max_batch_vertices = 3072
 const target_flags = 4 | 8
 
 const white = Color(255, 255, 255)
-const default_shadow_color = Color(0, 0, 0, 160)
 const inverse_255 = 1 / 255
 const inverse_gamma = 1 / 2.2
 const position = Vector()
@@ -500,8 +503,9 @@ local function half_texel(material)
 end
 
 --- Creates a material of the `svg` shader with a raster and a second texture bound for good,
--- with the settings every Shadow material has and no scanlines. Both textures are read
--- through the sRGB conversion and the output is written through it.
+-- with the settings every Shadow material has, the vertex shader of the shapes (which turns the
+-- vertex color linear) and no scanlines. Both textures are read through the sRGB conversion and
+-- the output is written through it.
 -- @param name [String]
 -- @param base [ITexture the raster]
 -- @param second [ITexture its blurred copy, or the raster itself]
@@ -510,13 +514,14 @@ local function create_svg_material(name, base, second)
   if !Shadow.build.shaders.svg_ps20b then return false end
 
   local material = CreateMaterial(name, 'screenspace_general', {
-    ['$pixshader']              = 'shadow_svg_'..Shadow.token..'_ps20b',
-    ['$basetexture']            = base:GetName(),
-    ['$texture1']               = second:GetName(),
-    ['$vertextransform']        = 1,
-    ['$vertexcolor']            = 1,
-    ['$ignorez']                = 1,
-    ['$alpha_blend']            = 1
+    ['$pixshader']       = 'shadow_svg_'..Shadow.token..'_ps20b',
+    ['$vertexshader']    = 'shadow_shape_'..Shadow.token..'_vs20',
+    ['$basetexture']     = base:GetName(),
+    ['$texture1']        = second:GetName(),
+    ['$vertextransform'] = 1,
+    ['$vertexcolor']     = 1,
+    ['$ignorez']         = 1,
+    ['$alpha_blend']     = 1
   })
 
   material:SetMatrix('$invviewprojmat', zero_matrix)
@@ -595,10 +600,11 @@ local function draw_effects(raster, x, y, w, h, opts, frame)
   local blur
 
   if glow or drop then
-    local radius = glow ? (glow.size or 6) : 0
+    local radius = glow ? (glow.size or defaults.glow_size) : 0
+    local drop_blur = drop ? (drop.blur or defaults.shadow_blur) : 0
 
-    if drop and (drop.blur or 4) > radius then
-      radius = drop.blur or 4
+    if drop_blur > radius then
+      radius = drop_blur
     end
 
     blur = find_blur(raster, radius, w, frame)
@@ -619,18 +625,18 @@ local function draw_effects(raster, x, y, w, h, opts, frame)
   local gr, gg, gb, ga = 0, 0, 0, 0
 
   if blur and drop then
-    local shadow_color = drop.color or default_shadow_color
+    local shadow_color = drop.color or defaults.shadow_color
 
-    sr, sg, sb = shadow_color.r * inverse_255, shadow_color.g * inverse_255, shadow_color.b * inverse_255
+    sr, sg, sb = linear_color(shadow_memo, shadow_color)
     sa = shadow_color.a * inverse_255
-    su, sv = (drop.x or 0) / full_w, (drop.y or 2) / full_h
+    su, sv = (drop.x or defaults.shadow_x) / full_w, (drop.y or defaults.shadow_y) / full_h
   end
 
   if blur and glow then
     local glow_color = glow.color or color or white
 
-    gr, gg, gb = glow_color.r * inverse_255, glow_color.g * inverse_255, glow_color.b * inverse_255
-    ga = glow_color.a * inverse_255 * (glow.intensity or 1)
+    gr, gg, gb = linear_color(glow_memo, glow_color)
+    ga = glow_color.a * inverse_255 * (glow.intensity or defaults.glow_intensity)
   end
 
   set_constants(material, sr, sg, sb, sa, gr, gg, gb, ga, su, sv, color ? 1 : 0, full_h)
@@ -672,23 +678,35 @@ end
 -- pass static assets, not text generated per frame. The image is stretched to the box when
 -- `w` and `h` do not match the aspect ratio of the view box. Joins and caps of strokes are
 -- always round, fills always follow the even-odd rule, and the glow and the shadow share one
--- blurred copy, whose radius is the larger of the two when both are given. Effects reach no
--- further than half of the image beyond its edge.
+-- blurred copy of the coverage of the image, whose radius is the larger of `glow.size` and
+-- `shadow.blur`; the falloff of that copy is a blur of the image's outline rather than the
+-- distance falloff of the other shapes. Effects reach no further than half of the image beyond
+-- its edge (with the default blur of 8, a 16 unit image is at that limit). The alpha of `color`
+-- fades the shadow and the glow with the image, and they show through translucent parts of it.
+-- The options `fill`, `border`, `border_color`, `radius`, `tl`, `tr`, `br`, `bl`,
+-- `inset_shadow`, `texture`, `blur` and the `spread` of a shadow do not apply to an image and
+-- are ignored.
 -- While the shaders are unavailable the image is drawn with a stock material and without
 -- effects: the material multiplies the colors of the document by `color` instead of replacing
 -- them, and translucent parts and edges come out darker.
 -- ```
--- Shadow.svg(icon_source, { x = 8, y = 8, w = 24, color = Color(255, 200, 80),
---   glow = { color = Color(255, 160, 40), size = 6, intensity = 1.5 }, scanlines = true })
+-- local icon = { x = 8, y = 8, w = 24, color = Color(255, 200, 80),
+--   glow = { color = Color(255, 160, 40), size = 6, intensity = 1.5 }, scanlines = true }
+--
+-- function PANEL:Paint(w, h)
+--   Shadow.svg(icon_source, icon)
+-- end
 -- ```
 -- @param source [String SVG source text]
 -- @param opts [Map with x and y (Number, default 0), w (Number), h (Number, from the aspect
 --   ratio when missing; w is then optional), color (Color that replaces every color of the
---   document, nil keeps them), glow (Map with color, default `color` or white, size = 6 and
---   intensity = 1, which multiplies its alpha), shadow (Map with x = 0, y = 2, blur = 4 and
---   color, default translucent black) and scanlines (true, or a Map with spacing = 3 units,
---   intensity = 0.35, speed = 20 units per second and color, default black; the lines blend
---   over the image, not over the glow or the shadow, by intensity times the alpha of color)]
+--   document, nil keeps them) and the options:
+--   shadow (Map x = 0, y = 0 offset, blur = 8 radius of the blur of the outline, color =
+--     Color(0, 0, 0, 128); spread is ignored),
+--   glow (Map size = 8 radius of the blur of the outline, color = `color` or white,
+--     intensity = 1 multiplier of its alpha),
+--   scanlines (true, or Map spacing = 3, intensity = 0.35, speed = 20, color = black; over the
+--     image, not over the glow or the shadow); see the reference in README.md]
 function Shadow.svg(source, opts)
   local entry = entries[source] or add_entry(source)
   local w, h = opts.w, opts.h
@@ -741,7 +759,10 @@ end
 -- remembered as missing and draws nothing. Files with the same contents share one entry,
 -- since the entry is found by the text.
 -- @param path [String path in the GAME file system]
--- @param opts [Map the options of Shadow.svg]
+-- @param opts [Map with x, y, w, h, color and the options shadow (Map x = 0, y = 0, blur = 8,
+--   color = Color(0, 0, 0, 128)), glow (Map size = 8, color = `color` or white, intensity = 1)
+--   and scanlines (true, or Map spacing = 3, intensity = 0.35, speed = 20, color = black), as for
+--   `Shadow.svg`]
 function Shadow.svg_from_file(path, opts)
   local source = files[path]
 
