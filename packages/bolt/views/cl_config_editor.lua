@@ -268,7 +268,9 @@ end
 --- Creates the control of the line anew and fills it with the value of the config. A static
 -- config, a private one that has not been revealed and a color get a text that cannot be
 -- edited; any other config gets the control of its data type: a slider, a checkbox, a text
--- entry, a list editor or a dropdown.
+-- entry, a list editor or a dropdown. A dropdown offers what the `GetConfigChoices` hook
+-- returns, else the `choices` of its definition; a choice is a string or a number, shown
+-- translated when it is a language phrase.
 function PANEL:create_control()
   local key, config_table = self.key, self.config
   local data = config_table.data
@@ -403,7 +405,26 @@ function PANEL:create_control()
   elseif data_type == 'dropdown' then
     local combo_box = vgui.Create('DComboBox', self)
     local select_text = t'ui.admin.config.select'
-    local choices = istable(data.choices) and data.choices or data
+
+    --- Called on the client when the config editor builds the dropdown of a config, for choices
+    -- that are only known in game.
+    -- ```
+    -- function PLUGIN:GetConfigChoices(key, definition)
+    --   if key == 'weather_kind' then
+    --     return Weather:get_kinds()
+    --   end
+    -- end
+    -- ```
+    -- @param key [String config key]
+    -- @param definition [Map the menu entry data: the definition of the config, or the list given
+    --   to `add_dropdown`]
+    -- @return [List<String/Number> the choices to offer, or nothing to use the `choices` of the
+    --   definition]
+    local choices = hook.Run('GetConfigChoices', key, data)
+
+    if !istable(choices) then
+      choices = istable(data.choices) and data.choices or data
+    end
 
     combo_box:SetSortItems(false)
 

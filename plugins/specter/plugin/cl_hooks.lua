@@ -1,6 +1,7 @@
 --- Client-side hooks of Specter: the lazy tick that looks up the gates and runs the updates of the
 -- effects, the frame that draws the passes, the change of the screen size, the view effects, the
--- settings of the effects and the configs and settings the gates follow.
+-- settings of the effects, the configs and settings the gates follow, and the choices of the
+-- 'specter_look' config in the config editor.
 
 const FrameTime = FrameTime
 const GetViewEntity = GetViewEntity
@@ -87,6 +88,15 @@ function Specter:ConfigReceived(key, old_value, new_value)
   if self:is_gate_config(key) then
     self:update_gates()
     self:invalidate()
+  end
+end
+
+--- Gives the config editor the registered looks as the choices of the 'specter_look' config.
+-- @param key [String config key]
+-- @return [List<String> the look ids, nil for any other config]
+function Specter:GetConfigChoices(key)
+  if key == 'specter_look' then
+    return self:get_look_ids()
   end
 end
 

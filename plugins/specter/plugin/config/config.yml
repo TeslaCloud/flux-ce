@@ -13,7 +13,7 @@ configs:
     name: config.specter.look.name
     description: config.specter.look.desc
     category: specter
-    type: string
+    type: dropdown
     default_value: 'none'
   specter_look_fade:
     name: config.specter.look_fade.name

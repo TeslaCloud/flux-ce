@@ -268,9 +268,11 @@ end
 -- '0'. Strings may be given as numbers. Tables have to be tables. Colors may be given as
 -- any table with finite numbers in the r, g, b and, optionally, a fields, which are rounded
 -- and clamped between 0 and 255, or as a string that `util.string_to_color` reads; they are
--- turned into a Color with an alpha of 255 unless one is given. A
--- config without a definition expects the type of its current value, and a config whose type
--- is not one of these takes any string, number, boolean or table.
+-- turned into a Color with an alpha of 255 unless one is given. Dropdowns take a string or a
+-- number, which has to be one of the `choices` of the definition when it lists them, given as
+-- the choice itself or as its text, and is turned into that choice. A config without a
+-- definition expects the type of its current value, and a config whose type is not one of these
+-- takes any string, number, boolean or table.
 -- ```
 -- local valid, value = Config.validate('flow_walk_speed', '5000')
 -- -- true, 1024
@@ -353,6 +355,26 @@ function Config.validate(key, value)
     end
 
     return true, Color(r, g, b, a)
+  elseif data_type == 'dropdown' then
+    if !isstring(value) and !isnumber(value) then
+      return false, 'error.config.invalid_value'
+    end
+
+    local choices = definition.choices
+
+    if !istable(choices) then
+      return true, value
+    end
+
+    local text = tostring(value)
+
+    for _, choice in ipairs(choices) do
+      if tostring(choice) == text then
+        return true, choice
+      end
+    end
+
+    return false, 'error.config.invalid_value'
   end
 
   if !isstring(value) and !isnumber(value) and !isbool(value) and !istable(value) then

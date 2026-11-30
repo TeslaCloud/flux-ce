@@ -128,7 +128,8 @@
 -- that are not registered take effect once they are; a layer set with `Specter:set_layer` drops
 -- them for good. The server registers the same looks as the clients, so that it refuses to send a
 -- look that no file registers. The active look is the base layer 'look', below every other layer
--- (`Specter:set_look`). The 'specter_look' config picks the look of every player, and clients fade
+-- (`Specter:set_look`). The 'specter_look' config picks the look of every player, from a dropdown
+-- of the registered looks in the config editor (`Specter:get_look_ids`), and clients fade
 -- to it over 'specter_look_fade' seconds whenever it changes; a value that names no registered look
 -- is reported on the server console, and clients apply it if and when such a look is registered on
 -- their side.

@@ -42,3 +42,24 @@ function Specter:register_look(id, look_values)
 
   return true
 end
+
+--- Returns the ids of the registered looks: 'none' first if it is registered, then the others
+-- in alphabetical order. The config editor offers them for the 'specter_look' config.
+-- @return [List<String>]
+function Specter:get_look_ids()
+  local ids = {}
+
+  for id in pairs(looks) do
+    if id != 'none' then
+      ids[#ids + 1] = id
+    end
+  end
+
+  table.sort(ids)
+
+  if looks.none then
+    table.insert(ids, 1, 'none')
+  end
+
+  return ids
+end

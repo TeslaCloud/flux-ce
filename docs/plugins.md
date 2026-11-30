@@ -185,7 +185,7 @@ configs:
     default_value: 500
 ```
 
-The key starts with the plugin's ID and sits in a category named after it. The types are `number`, `boolean`, `string`, `table` and `color`. Read the value with `Config.get('notes_max_length')`; the `ConfigChanged` hook runs with `key, old_value, new_value` when it changes. Staff change configs in game; a schema sets them in its `<schema>.yml` (`notes_max_length: 300`). The flags `hidden`, `static`, `private` and `needs_restart` are described at the top of [`packages/flow/config/config.yml`](../packages/flow/config/config.yml). See [`plugins/hints/plugin/config/config.yml`](../plugins/hints/plugin/config/config.yml).
+The key starts with the plugin's ID and sits in a category named after it. The types are `number`, `boolean`, `string`, `table`, `color` and `dropdown`, which the config editor shows as a list of the `choices` of the definition, or of those a `GetConfigChoices(key, definition)` hook returns on the client. Read the value with `Config.get('notes_max_length')`; the `ConfigChanged` hook runs with `key, old_value, new_value` when it changes. Staff change configs in game; a schema sets them in its `<schema>.yml` (`notes_max_length: 300`). The flags `hidden`, `static`, `private` and `needs_restart` are described at the top of [`packages/flow/config/config.yml`](../packages/flow/config/config.yml). See [`plugins/hints/plugin/config/config.yml`](../plugins/hints/plugin/config/config.yml).
 
 ## Phrases
 
