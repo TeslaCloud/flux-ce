@@ -59,10 +59,11 @@ const huge = math.huge
 const math_min = math.min
 const math_ceil = math.ceil
 const math_floor = math.floor
-const max_rasters = 64
+const max_rasters = 256
 const max_blurs = 4
 const jobs_per_frame = 2
 const settle_frames = 15
+const retry_frames = 4
 const raster_tolerance = 0.25
 const blur_passes = 2
 const max_batch_vertices = 3072
@@ -465,11 +466,11 @@ end
 -- fewer than 4 texels per unit. The raster is one more slot while there are fewer than the
 -- maximum, else one taken from its document: the least recently drawn slot of the same target
 -- size that was drawn neither in this frame nor in the one before, else the least recently
--- drawn slot of all. With `keep`, which is never taken, the raster is optional: it is only
--- made from a free slot or one drawn neither in this frame nor in the one before. A slot keeps
--- a target per size it has held: its render target, the materials bound to it and its blurred
--- copies, which the next document of that size in the slot fills again and draws through
--- without binding anything.
+-- drawn slot of all, never `keep`. A slot that was drawn in this frame or the one before is
+-- never taken: when every slot is, the document gets no raster and draws nothing until a slot
+-- goes unused. A slot keeps a target per size it has held: its render target, the materials
+-- bound to it and its blurred copies, which the next document of that size in the slot fills
+-- again and draws through without binding anything.
 -- @param entry [Map the document]
 -- @param side [Number the larger side of the image in units]
 -- @param keep=nil [Map a raster that is being drawn and must stay]
@@ -509,7 +510,7 @@ local function assign_raster(entry, side, keep)
 
     raster = oldest_same or oldest
 
-    if !raster or keep and raster.last_drawn >= recent then return false end
+    if !raster or raster.last_drawn >= recent then return false end
 
     detach_raster(raster.entry, raster)
   end
@@ -787,9 +788,9 @@ end
 -- with fewer texels per unit than a raster made for the size counts the frames for which one
 -- size is drawn with it in every frame; after `settle_frames` of them the draw queues a raster
 -- of 4 texels per unit and draws with it once it is filled. The raster follows one size at a
--- time and takes up another one only when the size it follows was not drawn in the frame
--- before, so sizes that share it settle one after the other, and an image whose size changes
--- from frame to frame keeps its raster. When every raster is taken and drawn, the count starts
+-- time and takes up another one only when the size it follows was drawn neither in this frame
+-- nor in the one before, so sizes that share it settle one after the other, and an image whose
+-- size changes from frame to frame keeps its raster. When every raster is taken and drawn, the count starts
 -- again instead of taking a raster another image needs.
 -- @param entry [Map the document]
 -- @param raster [Map the raster the draw found]
@@ -802,7 +803,7 @@ local function settle(entry, raster, side, frame)
   if raster.major >= major then return raster end
 
   if raster.settle_side != side then
-    if raster.settle_seen >= frame - 1 then return raster end
+    if (raster.settle_seen or 0) >= frame - 1 then return raster end
 
     raster.settle_side = side
     raster.settle_frame = frame
@@ -869,19 +870,21 @@ end
 -- units get fewer texels per unit, down to 2 at 512 units, and softer edges above that. Every
 -- raster has materials of its own with its textures bound once, so documents drawn in turn cost
 -- no more than one drawn again and again. Documents and their rasters are kept for the rest of
--- the session (at most 64 rasters exist; beyond that, the one drawn least recently is reused,
--- with its materials, and a slot keeps the target of every size it has held): pass static
--- assets, not text generated per frame. Content outside of the view box is not drawn. The image
--- is stretched to the box when `w` and `h` do not match the aspect ratio of the view box. Joins
--- and caps of strokes are always round, fills always follow the even-odd rule, and the glow and
--- the shadow share one blurred copy of the coverage of the image, whose radius is the larger of
--- `glow.size` and `shadow.blur`; the falloff of that copy is a blur of the image's outline
--- rather than the distance falloff of the other shapes. Effects reach no further than half of
--- the image beyond its edge (with the default blur of 8, a 16 unit image is at that limit). The
--- alpha of `color` fades the shadow and the glow with the image, and they show through
--- translucent parts of it. The options `fill`, `border`, `border_color`, `radius`, `tl`, `tr`,
--- `br`, `bl`, `inset_shadow`, `texture`, `blur` and the `spread` of a shadow do not apply to an
--- image and are ignored.
+-- the session (at most 256 rasters exist; beyond that, the one drawn least recently is reused,
+-- with its materials, but never one drawn in this frame or the one before: an image that finds
+-- none draws nothing until a raster goes unused, and tries again every 4 frames; a slot keeps
+-- the target of every size it has held): pass static assets, not text generated per frame.
+-- Content outside of the view box is not drawn. The image is stretched to the box when `w` and
+-- `h` do not match the aspect ratio of the view box. Joins and caps of strokes are always
+-- round, fills always follow the even-odd rule, and the glow and the shadow share one blurred
+-- copy of the coverage of the image, whose radius is the larger of `glow.size` and
+-- `shadow.blur`; the falloff of that copy is a blur of the image's outline rather than the
+-- distance falloff of the other shapes. Effects reach no further than half of the image beyond
+-- its edge (with the default blur of 8, a 16 unit image is at that limit). The alpha of `color`
+-- fades the shadow and the glow with the image, and they show through translucent parts of it.
+-- The options `fill`, `border`, `border_color`, `radius`, `tl`, `tr`, `br`, `bl`,
+-- `inset_shadow`, `texture`, `blur` and the `spread` of a shadow do not apply to an image and
+-- are ignored.
 -- While the shaders are unavailable the image is drawn with a stock material and without
 -- effects, with one sample per pixel and so with stepped edges: the material multiplies the
 -- colors of the document by `color` instead of replacing them.
@@ -934,7 +937,11 @@ function Shadow.svg(source, opts)
     end
 
     if !raster then
-      assign_raster(entry, side)
+      local frame = FrameNumber()
+
+      if entry.wait_frame and frame - entry.wait_frame < retry_frames then return end
+
+      entry.wait_frame = !assign_raster(entry, side) ? frame : nil
 
       return
     end

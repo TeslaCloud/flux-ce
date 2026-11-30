@@ -153,10 +153,13 @@ so images larger than 256 units get fewer texels per unit, 2 at 512 units, and s
 beyond that. A raster's target costs 4 bytes per texel: 64 KB up to 32 units, 256 KB up to
 64, 1 MB up to 128 and 4 MB above. With a glow or a shadow, each blurred copy (one per blur
 radius, up to 4 per raster) adds a quarter of that. Filling uses one shared scratch target per
-size with the depth and stencil buffer. Keep the source text static: at most 64 rasters exist,
-the one drawn least recently is reused beyond that, and a raster slot keeps the target of every
-size it has held, with its blurred copies, for the rest of the session. Content outside of the
-view box is not drawn. Joins and caps of strokes are always round and fills follow the
+size with the depth and stencil buffer. Keep the source text static: at most 256 rasters
+exist, and a raster slot keeps the target of every size it has held, with its blurred copies,
+for the rest of the session. The worst case, 256 images above 128 units, is 1 GB of render
+targets, and as much again in blurred copies with glows or shadows. Beyond that, the raster
+drawn least recently is reused, but never one drawn in this frame or the one before: with more
+than 256 images on the screen at once, the ones that find no raster draw nothing until a
+raster goes unused. Content outside of the view box is not drawn. Joins and caps of strokes are always round and fills follow the
 even-odd rule.
 
 The effects of an image work differently from those of the other shapes:
