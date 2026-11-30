@@ -1,24 +1,5 @@
---- Hints shows the player a random gameplay hint as a notification from time to time.
--- Plugins register their own hints with `Hints:add`, optionally with a color, a sound and a
--- callback that decides whether the hint may be shown at the moment; `Hints:remove` takes a
--- hint out again, `Hints:find` looks one up and `Hints:all` lists them. A plugin that cannot
--- be sure that this one is loaded registers its hints from the `RegisterHints` hook, which
--- only this plugin runs. The plugin registers a few general hints itself.
---
--- Once a minute the plugin checks whether the interval has passed since the last hint. If it
--- has, a hint is picked at random among those that may be shown right now: the ones whose
--- callback allows them and which no `ShouldDisplayHint` handler holds back. When none may be
--- shown, the plugin tries again a minute later. The same hint is not shown twice in a row
--- as long as there is another one to show.
---
--- The interval is the 'hints_interval' config, in seconds, five minutes by default; a schema
--- or a plugin can override it from code with `Hints:set_interval`, and an interval of zero
--- turns the automatic hints off. Because the check runs once a minute, the interval is in
--- effect rounded up to whole minutes.
---
--- The player can turn the hints off with the 'show_hints' client setting. `Hints:display`
--- shows a hint regardless of all of the above. The whole plugin, the `Hints` global
--- included, lives on the client; only the definition of its config is read on the server.
--- @module [Hints]
+--- The main file of the Hints plugin: it includes the client file. The plugin, its `Hints`
+-- global included, lives on the client; only the definition of its config is read on the
+-- server.
 
 require_relative 'cl_plugin'
