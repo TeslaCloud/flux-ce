@@ -36,6 +36,9 @@ en:
       bloom:
         name: Allow Bloom
         desc: Allow lamps, windows and other bright light to glow as the look of the server asks for.
+      adaptation:
+        name: Allow Light Adaptation
+        desc: Allow the picture to brighten in dark places and to darken in bright ones, as the look of the server asks for.
       vignette:
         name: Allow Vignette
         desc: Allow the corners of the picture to darken as the look of the server asks for.
@@ -97,6 +100,12 @@ en:
         strength:
           name: Bloom strength
           desc: How strong the glow of bright light is, in percent.
+      adaptation:
+        name: Light adaptation
+        desc: Brighten the picture in dark places and darken it in bright ones, as your eyes would get used to the light.
+        strength:
+          name: Light adaptation strength
+          desc: How far the picture follows the light, in percent.
       motion_blur:
         name: Motion blur
         desc: Let the picture smear with the frames before it, as the low health effect and other effects ask for. Off by default.

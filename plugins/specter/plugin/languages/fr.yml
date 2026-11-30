@@ -36,6 +36,9 @@ fr:
       bloom:
         name: "Autoriser le halo lumineux"
         desc: "Autorise les lampes, les fenêtres et les autres lumières vives à rayonner comme le demande le style visuel du serveur."
+      adaptation:
+        name: "Autoriser l'adaptation à la lumière"
+        desc: "Autorise l'image à s'éclaircir dans les lieux sombres et à s'assombrir dans les lieux lumineux, comme le demande le style visuel du serveur."
       vignette:
         name: "Autoriser le vignetage"
         desc: "Autorise les coins de l'image à s'assombrir comme le demande le style visuel du serveur."
@@ -97,6 +100,12 @@ fr:
         strength:
           name: "Intensité du halo lumineux"
           desc: "Intensité du rayonnement des lumières vives, en pour cent."
+      adaptation:
+        name: "Adaptation à la lumière"
+        desc: "Éclaircit l'image dans les lieux sombres et l'assombrit dans les lieux lumineux, comme vos yeux s'habitueraient à la lumière."
+        strength:
+          name: "Intensité de l'adaptation à la lumière"
+          desc: "À quel point l'image suit la lumière, en pour cent."
       motion_blur:
         name: "Flou de mouvement"
         desc: "Brouille l'image avec les images précédentes, comme le demandent l'effet de santé faible et d'autres effets. Désactivé par défaut."

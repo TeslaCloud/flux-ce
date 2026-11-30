@@ -69,11 +69,11 @@
 -- * The place in the frame. `EFFECT.order` (1000 by default): the passes of all effects are drawn
 --   by rising order, and the updates run in the same order; effects of equal order go by id,
 --   alphabetically. The orders of passes:
---   * below 200, for plugins and schemas: passes on the picture of the world, before every pass
---     of Specter, so that the underwater picture, the bloom and the grade treat what they draw as
---     part of the world (fog, haze, wetness);
---   * 200 to 499, Specter's own: the underwater picture (200), the bloom (250), the grade (300)
---     and the motion blur (400);
+--   * below 190, for plugins and schemas: passes on the picture of the world, before every pass
+--     of Specter, so that the light meter, the underwater picture, the bloom and the grade treat
+--     what they draw as part of the world (fog, haze, wetness);
+--   * 190 to 499, Specter's own: the light meter of the adaptation (190), the underwater picture
+--     (200), the bloom (250), the grade (300) and the motion blur (400);
 --   * 500 to 599, for plugins and schemas: passes on the graded picture, before the lenses (an
 --     antialiasing);
 --   * 600 and up, for plugins and schemas: lenses and overlays on the glass, drawn last (the
@@ -158,6 +158,23 @@
 -- levels are those of the picture as the eye sees it, close to the 8-bit picture (0 black, 1
 -- white).
 --
+-- * 'adaptation', pass 190 ('shadow/copy' into its 'meter' target, a sixtieth of the screen, read
+--   back eight times a second at most): the picture follows how bright the view is, as an eye
+--   does. A really dark place brightens over several seconds and the daylight seen from it is
+--   blinding; after a view full of bright light, everything darker is very dark and comes back
+--   slowly; in between nothing changes. Allowed by 'specter_adaptation', switched and scaled by
+--   'adaptation_effect' and 'adaptation_effect_strength'. On a map with HDR lighting its pass
+--   sets the exposure of the engine itself (the goal of the tone mapping scale), which brings
+--   back what was burnt out and takes sunlight far beyond white; on other maps its `update`
+--   moves the 'adaptation' layer: 'exposure' and 'shoulder' while it brightens, 'midtones' and
+--   'bloom_exposure' while it darkens, so that white stays white.
+--   * 'adaptation' ('max', 0, 0 to 1, scaled): how far the picture follows the light.
+--   * 'adaptation_dark' ('mix', 0.2, 0.02 to 0.95, passive): how bright the view reads on average,
+--     from 0 to 1, below which the picture brightens; a third of the view in the sun reads 0.3 or
+--     more.
+--   * 'adaptation_bright' ('mix', 0.55, 0.05 to 1, passive): the reading above which it darkens.
+--   * 'adaptation_brighten' ('mix', 1, 0 to 4, passive): the most stops the picture brightens.
+--   * 'adaptation_darken' ('mix', 1, 0 to 4, passive): the most stops it darkens.
 -- * 'underwater', pass 200 ('specter/underwater'): the underwater picture, before the bloom and the
 --   grade so that both apply to it. Allowed by 'specter_underwater', switched and scaled up to 200
 --   percent by 'underwater_effect' and 'underwater_effect_strength'. Its `update` gives the
@@ -177,7 +194,10 @@
 --   Allowed by 'specter_bloom', switched and scaled by 'bloom_effect' and 'bloom_effect_strength'.
 --   * 'bloom' ('max', 0, 0 to 2, scaled): how much bright light glows; 0.5 is clear on lamps.
 --   * 'bloom_threshold' ('mix', 0.85, 0 to 1, passive): the brightness of the brightest channel
---     above which light glows; lower makes more of the picture glow.
+--     above which light glows, in the picture as the 'exposure' leaves it, so that more glows
+--     where the adaptation has brightened the picture; lower makes more of the picture glow.
+--   * 'bloom_exposure' ('add', 0, -4 to 4, passive): stops on top of the 'exposure' that only the
+--     threshold is measured with; the adaptation sets it below 0 while it darkens the picture.
 --   * 'bloom_knee' ('mix', 0.1, 0 to 0.5, passive): how softly the glow starts around the
 --     threshold.
 --   * 'bloom_radius' ('mix', 16, 1 to 64, passive): how far the glow reaches, in pixels of a 1080p
@@ -244,21 +264,25 @@
 -- 'handheld', the realistic picture of a handheld camera without any lens geometry: less
 -- saturated, slightly crushed blacks, hot highlights rolled off by the shoulder, a cool green
 -- cast, mild sharpening, sensor grain, color fringes at the edges, light bloom and a soft
--- vignette. It is the base a schema's looks start from. On sunny maps a look keeps a high
+-- vignette. It is the base a schema's looks start from. Every one of them but 'none' follows
+-- the light a little ('adaptation' with 1 stop up and half a stop down): enough to read a really
+-- dark place and to keep a view full of bright light from burning out, and less than the
+-- engine's own automatic exposure moves the picture on a map with HDR lighting; a look that
+-- wants light to have force raises the two limits. On sunny maps a look keeps a high
 -- 'bloom_threshold' (0.9) and a modest 'bloom' so that sunlit walls do not glow, and leans on the
 -- 'shoulder' to keep the sky from burning out; on overcast or night maps the lamps are the
 -- brightest things in the picture, so a lower threshold (0.75) and a stronger 'bloom' make them
 -- stand out.
 --
 -- Configs, in the 'specter' category: 'specter_enabled', 'specter_look', 'specter_look_fade' and
--- the switches 'specter_grain', 'specter_chromatic_aberration', 'specter_sharpen',
--- 'specter_bloom', 'specter_vignette', 'specter_motion_blur', 'specter_low_health',
+-- the switches 'specter_grain', 'specter_chromatic_aberration', 'specter_sharpen', 'specter_bloom',
+-- 'specter_adaptation', 'specter_vignette', 'specter_motion_blur', 'specter_low_health',
 -- 'specter_heartbeat', 'specter_underwater' and 'specter_headbob'. Client settings, in
 -- 'settings.categories.specter': 'specter_effects' (the master switch, first), then
 -- '<effect>_effect' and '<effect>_effect_strength' for 'grain', 'chromatic_aberration', 'sharpen',
--- 'bloom', 'motion_blur', 'low_health', 'heartbeat', 'underwater' and 'headbob', in that order,
--- every switch on by default but that of the motion blur; the grade and the vignette are the
--- server's look and have none. The numbers of the built-in effects are in
+-- 'bloom', 'adaptation', 'motion_blur', 'low_health', 'heartbeat', 'underwater' and 'headbob', in
+-- that order, every switch on by default but that of the motion blur; the grade and the vignette
+-- are the server's look and have none. The numbers of the built-in effects are in
 -- `Specter.defaults`, which a schema may change.
 --
 -- An effect with a gate, a parameter and a shader pass, as a schema writes it; its tint goes to the
@@ -369,6 +393,9 @@
 -- LOOK.chromatic_aberration = 2.5
 -- LOOK.bloom = 0.7
 -- LOOK.bloom_threshold = 0.75
+-- LOOK.adaptation = 1
+-- LOOK.adaptation_brighten = 1
+-- LOOK.adaptation_darken = 0.5
 -- LOOK.vignette = 0.2
 -- LOOK.vignette_radius = 0.55
 -- LOOK.add_color = Color(0, 1, 4)

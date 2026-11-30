@@ -551,17 +551,17 @@ local function evaluate_gate(id, effect)
     end
   end
 
-  --- Asks whether an effect of Specter should be applied to the local player. Called on the
-  -- client eight times a second and right after a config or a client setting changes, for every
+  --- Asks whether an effect of Specter should be applied to the local player. Called on the client
+  -- eight times a second and right after a config or a client setting changes, for every
   -- registered effect that the server allows and the player has not turned off, while the local
   -- player exists. The built-in effects are 'grade', 'grain', 'chromatic_aberration', 'sharpen',
-  -- 'bloom', 'vignette', 'motion_blur', 'low_health', 'heartbeat', 'underwater' and 'headbob'. A
-  -- vetoed effect counts as turned off: the parameters it declares read neutral, except free
-  -- ones, and its passes are not drawn, except while a free parameter of it differs from neutral
-  -- (a vetoed 'underwater' still wobbles and blurs when another plugin sets 'refraction' or
-  -- 'blur', without its tint). The id of the color grade, which has no switch of its own, is
-  -- asked as well, so a handler that returns false for every id also turns off the server's look;
-  -- the bloom is not drawn while the grade, which adds it, is vetoed.
+  -- 'bloom', 'adaptation', 'vignette', 'motion_blur', 'low_health', 'heartbeat', 'underwater' and
+  -- 'headbob'. A vetoed effect counts as turned off: the parameters it declares read neutral,
+  -- except free ones, and its passes are not drawn, except while a free parameter of it differs
+  -- from neutral (a vetoed 'underwater' still wobbles and blurs when another plugin sets
+  -- 'refraction' or 'blur', without its tint). The id of the color grade, which has no switch of
+  -- its own, is asked as well, so a handler that returns false for every id also turns off the
+  -- server's look; the bloom is not drawn while the grade, which adds it, is vetoed.
   -- ```
   -- function MyPlugin:ShouldApplyScreenEffect(id)
   --   if id == 'heartbeat' and PLAYER:get_nv('observer') then

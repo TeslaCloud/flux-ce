@@ -72,6 +72,12 @@ configs:
     category: specter
     type: boolean
     default_value: true
+  specter_adaptation:
+    name: config.specter.adaptation.name
+    description: config.specter.adaptation.desc
+    category: specter
+    type: boolean
+    default_value: true
   specter_vignette:
     name: config.specter.vignette.name
     description: config.specter.vignette.desc

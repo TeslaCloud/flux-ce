@@ -36,6 +36,9 @@ pt-br:
       bloom:
         name: Permitir brilho
         desc: Permite que lâmpadas, janelas e outras luzes fortes brilhem como o estilo visual do servidor pede.
+      adaptation:
+        name: Permitir adaptação à luz
+        desc: Permite que a imagem clareie em lugares escuros e escureça em lugares claros, como o estilo visual do servidor pede.
       vignette:
         name: Permitir vinheta
         desc: Permite que os cantos da imagem escureçam como o estilo visual do servidor pede.
@@ -97,6 +100,12 @@ pt-br:
         strength:
           name: Intensidade do brilho
           desc: A intensidade do brilho das luzes fortes, em porcentagem.
+      adaptation:
+        name: Adaptação à luz
+        desc: Clareia a imagem em lugares escuros e a escurece em lugares claros, como seus olhos se acostumariam à luz.
+        strength:
+          name: Intensidade da adaptação à luz
+          desc: O quanto a imagem acompanha a luz, em porcentagem.
       motion_blur:
         name: Desfoque de movimento
         desc: Mistura a imagem com os quadros anteriores, como pedem o efeito de vida baixa e outros efeitos. Desativado por padrão.

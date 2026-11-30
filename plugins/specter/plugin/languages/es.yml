@@ -36,6 +36,9 @@ es:
       bloom:
         name: Permitir resplandor
         desc: Permite que las lámparas, las ventanas y otras luces intensas resplandezcan como pide el estilo visual del servidor.
+      adaptation:
+        name: Permitir adaptación a la luz
+        desc: Permite que la imagen se aclare en lugares oscuros y se oscurezca en lugares luminosos, como pide el estilo visual del servidor.
       vignette:
         name: Permitir viñeta
         desc: Permite que las esquinas de la imagen se oscurezcan como pide el estilo visual del servidor.
@@ -97,6 +100,12 @@ es:
         strength:
           name: Intensidad del resplandor
           desc: Lo intenso que es el resplandor de las luces, en porcentaje.
+      adaptation:
+        name: Adaptación a la luz
+        desc: Aclara la imagen en lugares oscuros y la oscurece en lugares luminosos, como se acostumbrarían tus ojos a la luz.
+        strength:
+          name: Intensidad de la adaptación a la luz
+          desc: Hasta qué punto la imagen sigue a la luz, en porcentaje.
       motion_blur:
         name: Desenfoque de movimiento
         desc: Difumina la imagen con los fotogramas anteriores, como piden el efecto de salud baja y otros efectos. Desactivado por defecto.
