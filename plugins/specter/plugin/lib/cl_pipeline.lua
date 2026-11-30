@@ -15,7 +15,11 @@
 --   that draw with the same shader share it, with the `material_parameters` of the first one
 --   drawn, and their samplers and constants are sent again for each.
 -- * `material_parameters`: a Map of extra material parameters, read once, when the material of
---   the shader is created; keep it at file level.
+--   the shader is created; keep it at file level. Passes that draw with the same shader declare
+--   the same parameters: registering an effect reports each pass whose shader id another pass,
+--   of the effect or of another registered effect, declares with other parameters, naming both
+--   effects, and Shadow reports the conflict when the second one draws, which also covers a
+--   `shader` function.
 -- * `target`: the name of a render target of the effect (see `targets` below) that the pass
 --   draws into, pushed around it; the screen and its copy are left as they are. Without it the
 --   pass draws over the screen.
@@ -270,10 +274,62 @@ local function check_targets(id, targets)
   return true
 end
 
+--- Compares a pass with the first `last` steps of an effect and reports each that draws with the
+-- same shader id under other material parameters, naming both effects.
+-- @param other_id [String id of the effect the steps belong to]
+-- @param other_steps [List<Map> its steps]
+-- @param last [Number how many of them to compare]
+-- @param id [String id of the effect of the pass]
+-- @param step [Map the step of the pass]
+local function compare_shared_shader(other_id, other_steps, last, id, step)
+  local shader_id = step.shader_id
+
+  for i = 1, last do
+    local other = other_steps[i]
+    local differences = other.shader_id == shader_id
+      and Shadow.differing_parameters(other.material_parameters, step.material_parameters)
+
+    if differences then
+      local effects_named = other_id == id ? "two passes of the effect '"..id.."'"
+        : "the effects '"..other_id.."' and '"..id.."'"
+
+      ErrorNoHalt('Specter: '..effects_named.." draw with the shader '"..shader_id.."' under different material "
+        ..'parameters, but Shadow makes one material per shader, with the parameters of the one drawn first ('
+        ..other_id..' / '..id..'): '..differences..'\n')
+    end
+  end
+end
+
+--- Reports every pass of an effect that draws with the same shader id as an earlier pass of the
+-- effect, or as a pass of another registered effect, under material parameters that differ by
+-- `Shadow.differing_parameters`: Shadow makes one pass material per shader id with the parameters
+-- of the first call, so one of the two passes would draw with the parameters of the other. The
+-- effect is registered all the same. A pass whose shader is a function is left to the report of
+-- Shadow when it draws.
+-- @param id [String effect id]
+-- @param steps [List<Map> the steps of the effect]
+local function report_shared_shaders(id, steps)
+  for i = 1, #steps do
+    local step = steps[i]
+
+    if step.shader_id then
+      compare_shared_shader(id, steps, i - 1, id, step)
+
+      for other_id, effect in pairs(effects) do
+        if other_id != id then
+          compare_shared_shader(other_id, effect.steps, #effect.steps, id, step)
+        end
+      end
+    end
+  end
+end
+
 --- Reads the passes of an effect definition into the steps the frame draws: the list in
 -- `passes`, or the effect itself as its one pass when it has a `shader` or a `draw`, or none.
 -- Refuses the definition (`Specter:refuse_effect`) when a field of a pass or of `targets` does
--- not fit. Called by `Specter:register_effect`.
+-- not fit, and reports a pass that shares its shader id with another pass, of the effect or of
+-- another registered effect, under other material parameters (`report_shared_shaders`). Called by
+-- `Specter:register_effect`.
 -- @warning [Internal]
 -- @param id [String effect id]
 -- @param definition [Map effect definition]
@@ -312,6 +368,8 @@ function Specter:read_passes(id, definition)
 
     steps[i] = step
   end
+
+  report_shared_shaders(id, steps)
 
   return steps
 end

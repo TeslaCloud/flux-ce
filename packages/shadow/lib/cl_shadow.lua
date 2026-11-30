@@ -49,6 +49,7 @@ const inverse_255 = 1 / 255
 const uv_low = -1 / 62
 const uv_high = 63 / 62
 const poly = { { u = 0, v = 0 }, { u = 1, v = 0 }, { u = 1, v = 1 }, { u = 0, v = 1 } }
+const no_parameters = {}
 const shape_parameters = { ['$vertexshader'] = 'shape' }
 const textured_parameters = { ['$vertexshader'] = 'shape', ['$texture1'] = 'color/white' }
 const border_memo = {}
@@ -81,17 +82,17 @@ defaults.blur_size           = 8
 Shadow.defaults = defaults
 
 --- Internal state that lives as long as the materials do, across a refresh of the code: the
--- materials by name (`Shadow.materials`), the last numbers sent to c11 to c14
--- (`Shadow.constants_sent`) and to c15 to c18 (`Shadow.effects_sent`) of each material, the
--- texture bound as `$texture1` of each textured material (`Shadow.bound_textures`), the owners of
--- shaders by namespace (`Shadow.shader_owners`: the namespace, the file that first registered it,
--- the registered build, the hash, token and shader list of the mounted build, the hash of a build
--- that does not decode, the time of its next mount attempt) and their namespaces in the order they
--- registered (`Shadow.shader_owner_order`), the archives mounted in this session
--- (`Shadow.mounted_archives`), the problems reported about registrations
--- (`Shadow.shader_reports`) and the time stamp in the token of the last mount that succeeded
--- (`Shadow.token_stamp`). A material has had scanlines when it has an entry in
--- `Shadow.effects_sent`.
+-- materials by name (`Shadow.materials`, each with the parameters it was made with), the last
+-- numbers sent to c11 to c14 (`Shadow.constants_sent`) and to c15 to c18 (`Shadow.effects_sent`) of
+-- each material, the texture bound as `$texture1` of each textured material
+-- (`Shadow.bound_textures`), the owners of shaders by namespace (`Shadow.shader_owners`: the
+-- namespace, the file that first registered it, the registered build, the hash, token and shader
+-- list of the mounted build, the hash of a build that does not decode, the time of its next mount
+-- attempt) and their namespaces in the order they registered (`Shadow.shader_owner_order`), the
+-- archives mounted in this session (`Shadow.mounted_archives`), the problems reported about
+-- registrations and material parameters (`Shadow.shader_reports`) and the time stamp in the token
+-- of the last mount that succeeded (`Shadow.token_stamp`). A material has had scanlines when it has
+-- an entry in `Shadow.effects_sent`.
 local materials = Shadow.materials or {}
 local sent = Shadow.constants_sent or {}
 local effects_sent = Shadow.effects_sent or {}
@@ -191,8 +192,8 @@ local function has_shader(owner, name, suffix)
   return shaders != nil and shaders[shader_key(name, suffix)] != nil
 end
 
---- Reports a problem with a registration of shaders through `ErrorNoHalt`, once per message for
--- the session.
+--- Reports a problem with a registration of shaders or with the parameters of a material through
+-- `ErrorNoHalt`, once per message for the session.
 -- @param message [String]
 local function report(message)
   if reports[message] then return end
@@ -485,12 +486,84 @@ local function new_material(key, pixel_shader, vertex_shader, parameters, pass)
   return values['$basetexture'] ? { material } : { material, uv_low, uv_low, uv_high, uv_high }
 end
 
+local function describe_value(value)
+  return isstring(value) ? "'"..value.."'" : tostring(value)
+end
+
+--- Compares two sets of material parameters by key and value, nil being equal to an empty table,
+-- and describes where they differ: one `<key> = <value in a> / <value in b>` per differing key,
+-- sorted and joined by commas, with strings quoted and a missing key as nil.
+-- ```
+-- Shadow.differing_parameters({ ['$linearread_texture1'] = 1 }) -- '$linearread_texture1 = 1 / nil'
+-- Shadow.differing_parameters({}, nil) -- nil
+-- ```
+-- @param a [Map/Nil material parameters]
+-- @param b [Map/Nil material parameters]
+-- @return [String the differences, nil when the sets are equal]
+function Shadow.differing_parameters(a, b)
+  local differences
+
+  for key, value in pairs(a or no_parameters) do
+    local other = b and b[key]
+
+    if value != other then
+      differences = differences or {}
+      differences[#differences + 1] = tostring(key)..' = '..describe_value(value)..' / '..describe_value(other)
+    end
+  end
+
+  for key, value in pairs(b or no_parameters) do
+    if a == nil or a[key] == nil then
+      differences = differences or {}
+      differences[#differences + 1] = tostring(key)..' = nil / '..describe_value(value)
+    end
+  end
+
+  if !differences then return end
+
+  table.sort(differences)
+
+  return table.concat(differences, ', ')
+end
+
+--- Checks the parameters of a call against those the material of a shader was made with, for a
+-- call that passes another table than the entry holds, or nil where it holds one. A set equal by
+-- `Shadow.differing_parameters` takes the place of the one the entry holds, so the next call with
+-- it is found by identity. A set that differs is reported once per shader, kind of material and
+-- difference, and remembered, so the next call with the same table (or nil) does no work; the
+-- material keeps its parameters.
+-- @param shader [String a shader id]
+-- @param entry [List<Any> the entry of the material in `Shadow.materials`]
+-- @param parameters [Map extra material parameters, or nil]
+-- @param pass [Boolean whether the material is a pass material]
+local function check_parameters(shader, entry, parameters, pass)
+  local asked = parameters or false
+
+  if entry.conflicting == asked then return end
+
+  local differences = Shadow.differing_parameters(entry.parameters, parameters)
+
+  if !differences then
+    entry.parameters = parameters
+
+    return
+  end
+
+  local caller = pass ? 'Shadow.create_pass_material' : 'Shadow.create_material'
+
+  entry.conflicting = asked
+  report(caller.."('"..shader.."') returns the one material of the shader, made with other parameters than "..
+    'asked for, which it keeps (made with / asked for): '..differences)
+end
+
 --- Finds or creates the material of a pixel shader, once per mounted build of its namespace.
 -- Mounts the registered build of the namespace first when it is not mounted yet. The entry found
 -- for an id is remembered with the token it was made under, so finding it again builds no name.
 -- The pixel and the vertex shader are looked up in the mounted builds before any name or table is
 -- built, so a repeated call that finds no material allocates nothing either, except for the mount
--- attempt it makes while the build of the namespace waits.
+-- attempt it makes while the build of the namespace waits. A call that finds an existing material
+-- with the table of parameters the entry holds compares one reference; any other table, or nil
+-- where the entry holds a table, goes through `check_parameters`.
 -- @param shader [String a shader id]
 -- @param parameters [Map extra material parameters, or nil]
 -- @param pass [Boolean whether the material is a pass material]
@@ -509,6 +582,10 @@ local function find_material(shader, parameters, pass)
   local entry = found[shader]
 
   if entry and entry.token == owner.token then
+    if parameters != entry.parameters then
+      check_parameters(shader, entry, parameters, pass)
+    end
+
     return unpack(entry)
   end
 
@@ -534,7 +611,10 @@ local function find_material(shader, parameters, pass)
     local vertex_shader = vertex_owner and join(vertex_owner.namespace, vertex_name, vertex_owner.token, 'vs20')
 
     entry = new_material(key, join(namespace, name, owner.token, 'ps20b'), vertex_shader, parameters, pass)
+    entry.parameters = parameters
     materials[key] = entry
+  elseif parameters != entry.parameters then
+    check_parameters(shader, entry, parameters, pass)
   end
 
   entry.token = owner.token
@@ -551,11 +631,14 @@ end
 -- the owner of shaders learns whether they are usable, and while its mounted build lacks the pixel
 -- or the vertex shader; the call mounts them when they are registered and not mounted yet, at most
 -- once per second.
--- The material is found by the shader id, so `parameters` are read only when the material is
--- created, once per shader and mounted build: a later call with other parameters returns the same
--- material. Keep the parameters in a file-level table, and bind a texture that changes (a render
--- target made again after a change of resolution) on the material with
--- `material:SetTexture('$texture1', target)`.
+-- There is one material per shader id and mounted build, found by the id, so `parameters` are
+-- fixed by the first call: a later call returns the same material whatever it passes. A later
+-- call whose parameters differ by key or value from those the material was made with (nil and an
+-- empty table being equal, so a call without parameters after one with some differs) is reported
+-- once per shader id and difference with `ErrorNoHalt`, naming the differing keys; it never
+-- raises. A call with the same table as the last one checked does no comparison. Keep the
+-- parameters in a file-level table, and bind a texture that changes (a render target made again
+-- after a change of resolution) on the material with `material:SetTexture('$texture1', target)`.
 -- The material uses the vertex transform and the vertex color, ignores the depth buffer, blends
 -- by alpha and writes through the sRGB conversion of the frame buffer, as stock draws do, so its
 -- pixel shader outputs linear color: with `$vertexshader = 'shape'` the vertex shader turns the
@@ -590,16 +673,18 @@ function Shadow.create_material(shader, parameters)
   return find_material(shader, parameters, false)
 end
 
---- Finds or creates the material of a full-screen pass, a pixel shader that reads a picture of
--- the screen and writes every pixel, for `Shadow.draw_pass`; once per shader and mounted build.
--- The shader is named as for `Shadow.create_material` and the material is nil under the same
--- conditions. As there, `parameters` are read only when the material is created, once per shader
--- and mounted build, and a later call with other parameters returns the same material; a texture
--- that changes is bound with `material:SetTexture`. Its sampler 0 (`$basetexture`) is the screen effect texture, the
--- copy of the frame buffer that `render.UpdateScreenEffectTexture()` refreshes, unless
--- `parameters` names another texture; `$texture1` to `$texture3` are samplers 1 to 3. The
--- material is opaque (no blending, no alpha test, no vertex color) and ignores the depth buffer.
--- Without `$vertexshader` the stock vertex shader passes the texture coordinates of the quad.
+--- Finds or creates the material of a full-screen pass, a pixel shader that reads a picture of the
+-- screen and writes every pixel, for `Shadow.draw_pass`; once per shader and mounted build. The
+-- shader is named as for `Shadow.create_material` and the material is nil under the same
+-- conditions. As there, there is one pass material per shader id and mounted build, its
+-- `parameters` are fixed by the first call, and a later call whose parameters differ (nil and an
+-- empty table being equal) gets the same material and is reported once with the differing keys; a
+-- texture that changes is bound with `material:SetTexture`. Its sampler 0 (`$basetexture`) is the
+-- screen effect texture, the copy of the frame buffer that `render.UpdateScreenEffectTexture()`
+-- refreshes, unless `parameters` names another texture; `$texture1` to `$texture3` are samplers 1
+-- to 3. The material is opaque (no blending, no alpha test, no vertex color) and ignores the depth
+-- buffer. Without `$vertexshader` the stock vertex shader passes the texture coordinates of the
+-- quad.
 -- Color spaces: every texture is read through the sRGB conversion, so the shader receives linear
 -- values, and the output is written through it, so a shader that returns what it reads leaves the
 -- picture unchanged (the `copy` shader). A shader that wants the gamma-encoded values sets

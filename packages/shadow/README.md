@@ -233,8 +233,13 @@ builds no string and allocates nothing, whether it finds a material or none, exc
 attempt it makes while the build of the namespace waits: the first call with an id fills the
 caches of the id, and a call while the build waits runs `Shadow.mount`.
 
-The material is found by the shader id, so `parameters` are read only when it is created, once
-per shader and mounted build: a later call with other parameters returns the same material. Keep
+There is one material per shader id and mounted build, found by the id, so `parameters` are fixed
+by the first call: a later call returns the same material whatever it passes. A later call whose
+parameters differ by key or value from those the material was made with is reported once per
+shader id and difference with `ErrorNoHalt`, naming the differing keys with both values, and gets
+the material as it is; it never raises. Nil and an empty table are equal, so a call without
+parameters after one with some is a conflict, as is a call with some after one without. A call
+with the same table as the last one checked compares one reference and allocates nothing. Keep
 the parameters in a file-level table, and bind a texture that changes (a render target made
 again after a change of resolution) with `material:SetTexture('$texture1', target)`.
 
@@ -254,8 +259,9 @@ Finds or creates the material of a full-screen pass, named as for `Shadow.create
 nil under the same conditions. Its sampler 0 (`$basetexture`) is the screen effect texture unless
 `parameters` names another texture, `$texture1` to `$texture3` are samplers 1 to 3, it is opaque
 (no blending, no alpha test, no vertex color) and ignores the depth buffer. As for
-`Shadow.create_material`, `parameters` are read only when the material is created, once per
-shader and mounted build, and a later call with other parameters returns the same material. See
+`Shadow.create_material`, there is one pass material per shader id and mounted build, its
+`parameters` are fixed by the first call, and a later call whose parameters differ gets the same
+material and is reported once with the differing keys. See
 [Full-screen passes](#full-screen-passes).
 
 ```lua
@@ -325,6 +331,11 @@ their shape follows the shaders:
   registered it first, for the whole session; a registration of it from another file, and one
   whose namespace is not lowercase letters, digits and underscores starting with a letter, is
   reported once with `ErrorNoHalt` and ignored.
+- `Shadow.differing_parameters(a, b)`: compares two sets of material parameters by key and
+  value, nil being equal to an empty table, and describes where they differ, one
+  `<key> = <value in a> / <value in b>` per key, sorted and joined by commas
+  (`'$linearread_texture1 = 1 / nil'`); nil when they are equal. The material functions report
+  conflicts with it.
 - `Shadow.shader_name(shader, suffix)`: the mounted name of a compiled shader (suffix `ps20b`
   or `vs20`) for a material built by hand, nil while its namespace is not mounted or the
   shader does not exist.
@@ -709,8 +720,9 @@ drawn like Shadow's shapes (vertex color, alpha blend), `Shadow.create_pass_mate
 full-screen pass. Both return nil until the namespace is mounted, so ask for the material where
 it is drawn (finding it again is a few table lookups and allocates nothing) and draw nothing while
 it is nil. Give it a parameter table kept at file level, never one built in the call: the
-parameters are read only when the material is created, once per shader and mounted build, and a
-table built in the call allocates on every draw.
+parameters are fixed by the first call for the shader id, once per mounted build, a later call
+with other parameters is reported and gets the same material, and a table built in the call
+allocates on every draw.
 
 ```lua
 const lens_parameters = { ['$vertexshader'] = 'shadow/shape' }
@@ -848,7 +860,10 @@ names another texture, and takes up to three more textures as `$texture1` to `$t
 (samplers 1 to 3). It is opaque: the output replaces the pixel, alpha included, without blending,
 alpha test or vertex color; the depth buffer is ignored. `Shadow.set_constants` and
 `Shadow.set_effect_constants` feed it, c11 to c18. Without `$vertexshader` the stock vertex shader
-passes the texture coordinate of the quad in `TEXCOORD0`.
+passes the texture coordinate of the quad in `TEXCOORD0`. There is one pass material per shader
+id: its parameters are those of the first call, and a later call that asks for other ones (none
+after some included) gets the same material and is reported once with the keys that differ, so
+two passes that share a shader share their parameters too.
 
 **The copy.** The screen effect texture is a copy of the frame buffer, refreshed only by
 `render.UpdateScreenEffectTexture()`, and never by Shadow: the caller decides. Refresh it before

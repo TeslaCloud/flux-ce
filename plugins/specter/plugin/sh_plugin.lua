@@ -91,10 +91,12 @@
 --   `lib/cl_pipeline.lua` describes every field of a pass. Two things matter to an effect of
 --   several passes: Shadow makes one material per shader id, so passes that draw with the same
 --   shader, of one effect or of two, share a material, with the `material_parameters` of the
---   first one drawn, and their samplers and constants are sent again for each; and every sampler
---   is read through the sRGB conversion unless the `material_parameters` of the pass set
---   `$linearread_texture1` to `$linearread_texture3` to 1 for samplers 1 to 3, which reads what
---   they store as it is: the setting for a lookup texture that holds data rather than colors.
+--   first one drawn, and their samplers and constants are sent again for each (so they declare
+--   the same `material_parameters`: other ones are reported when the second effect registers, and
+--   by Shadow when it draws); and every sampler is read through the sRGB conversion unless the
+--   `material_parameters` of the pass set `$linearread_texture1` to `$linearread_texture3` to 1
+--   for samplers 1 to 3, which reads what they store as it is: the setting for a lookup texture
+--   that holds data rather than colors.
 -- * `EFFECT:prepare(values)`: called when the final values are computed while the passes are
 --   active (on a frame only while something changes or fades), for the work that follows the
 --   values and not the frame, such as turning them into the numbers of the constants; it may read
