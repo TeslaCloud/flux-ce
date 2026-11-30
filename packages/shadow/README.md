@@ -390,8 +390,12 @@ full circles take it.
   `shadow_`), so the table has to live as long as the shape. Render targets come from a pool of
   16 that is reused in turn beyond that.
 
-`size` is the blur radius in texels of the quarter-size copy, about four pixels each. The blur
-is fully opaque under a fill, and with `fill = false` and a nil color; with `fill = false` and a
+`size` is in screen pixels: a size blurs as much as a blur of the full-size screen with that
+size and 8 passes does (12 is a strong blur, 6 a light one). The copy is blurred in as many
+passes of `render.BlurRenderTarget` as it takes to keep its taps at most 3 texels apart, which
+keeps the blur smooth: size 6 takes 2 passes, size 12 takes 8, and sizes above about 20 take the
+maximum of 24 passes and blur no further. A larger size therefore costs more passes on every
+refresh of the copy, while the draw of the shape itself costs the same. The blur is fully opaque under a fill, and with `fill = false` and a nil color; with `fill = false` and a
 color, the alpha of `color` is its opacity, so a blurred background can fade in and out without
 a tint over it.
 

@@ -268,8 +268,9 @@ end
 --   inset_shadow (Map, the fields and defaults of shadow; inside the shape: what lies outside of
 --     the shape shrunk by spread and moved by x and y is shaded), full circles only,
 --   blur (Number size, or Map size = 8, live = false, fps = nil; the screen behind the shape,
---     blurred: fully opaque under a fill or without a color, as opaque as the alpha of color with
---     fill = false and a color), full circles only;
+--     blurred by size screen pixels, stronger up to about 20 and costing more passes per refresh
+--     the larger it is; fully opaque under a fill or without a color, as opaque as the alpha of
+--     color with fill = false and a color), full circles only;
 --   see the reference in README.md]
 function Shadow.circle(data)
   local radius, thickness = data.radius, data.thickness
@@ -310,8 +311,9 @@ end
 --   inset_shadow (Map, the fields and defaults of shadow; inside the shape: what lies outside of
 --     the shape shrunk by spread and moved by x and y is shaded), full circles only,
 --   blur (Number size, or Map size = 8, live = false, fps = nil; the screen behind the shape,
---     blurred: fully opaque under a fill or without a color, as opaque as the alpha of color with
---     fill = false and a color), full circles only;
+--     blurred by size screen pixels, stronger up to about 20 and costing more passes per refresh
+--     the larger it is; fully opaque under a fill or without a color, as opaque as the alpha of
+--     color with fill = false and a color), full circles only;
 --   see the reference in README.md]
 function Shadow.draw_circle(x, y, radius, color, opts)
   draw_circle(x, y, radius, -1, 100, 0, color, opts)
@@ -342,8 +344,9 @@ end
 --   inset_shadow (Map, the fields and defaults of shadow; inside the shape: what lies outside of
 --     the shape shrunk by spread and moved by x and y is shaded), full circles only,
 --   blur (Number size, or Map size = 8, live = false, fps = nil; the screen behind the shape,
---     blurred: fully opaque under a fill or without a color, as opaque as the alpha of color with
---     fill = false and a color), full circles only;
+--     blurred by size screen pixels, stronger up to about 20 and costing more passes per refresh
+--     the larger it is; fully opaque under a fill or without a color, as opaque as the alpha of
+--     color with fill = false and a color), full circles only;
 --   see the reference in README.md]
 function Shadow.draw_circle_partial(percentage, x, y, radius, color, opts)
   draw_circle(x, y, radius, -1, percentage, 0, color, opts)
@@ -373,8 +376,9 @@ end
 --   inset_shadow (Map, the fields and defaults of shadow; inside the shape: what lies outside of
 --     the shape shrunk by spread and moved by x and y is shaded), full circles only,
 --   blur (Number size, or Map size = 8, live = false, fps = nil; the screen behind the shape,
---     blurred: fully opaque under a fill or without a color, as opaque as the alpha of color with
---     fill = false and a color), full circles only;
+--     blurred by size screen pixels, stronger up to about 20 and costing more passes per refresh
+--     the larger it is; fully opaque under a fill or without a color, as opaque as the alpha of
+--     color with fill = false and a color), full circles only;
 --   see the reference in README.md]
 function Shadow.draw_circle_outline(x, y, radius, thickness, color, opts)
   draw_circle(x, y, radius, radius - (thickness or 1), 100, 0, color, opts)
@@ -406,8 +410,9 @@ end
 --   inset_shadow (Map, the fields and defaults of shadow; inside the shape: what lies outside of
 --     the shape shrunk by spread and moved by x and y is shaded), full circles only,
 --   blur (Number size, or Map size = 8, live = false, fps = nil; the screen behind the shape,
---     blurred: fully opaque under a fill or without a color, as opaque as the alpha of color with
---     fill = false and a color), full circles only;
+--     blurred by size screen pixels, stronger up to about 20 and costing more passes per refresh
+--     the larger it is; fully opaque under a fill or without a color, as opaque as the alpha of
+--     color with fill = false and a color), full circles only;
 --   see the reference in README.md]
 function Shadow.draw_circle_outline_partial(percentage, x, y, radius, thickness, color, opts)
   draw_circle(x, y, radius, radius - (thickness or 1), percentage, 0, color, opts)

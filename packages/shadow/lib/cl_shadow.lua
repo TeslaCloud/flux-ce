@@ -722,8 +722,9 @@ end
 --   glow (Map size = 8, color = the fill color, intensity = 1; a halo reaching size beyond the edge
 --     of the shape, its alpha multiplied by intensity),
 --   blur (Number size, or Map size = 8, live = false, fps = nil; the screen behind the shape,
---     blurred: fully opaque under a fill or without a color, as opaque as the alpha of color with
---     fill = false and a color);
+--     blurred by size screen pixels, stronger up to about 20 and costing more passes per refresh
+--     the larger it is; fully opaque under a fill or without a color, as opaque as the alpha of
+--     color with fill = false and a color);
 --   see the reference in README.md]
 function Shadow.box(data)
   draw_box(data.x, data.y, data.w, data.h, data.color, data.radius or 0, data)
@@ -762,8 +763,9 @@ end
 --   glow (Map size = 8, color = the fill color, intensity = 1; a halo reaching size beyond the edge
 --     of the shape, its alpha multiplied by intensity),
 --   blur (Number size, or Map size = 8, live = false, fps = nil; the screen behind the shape,
---     blurred: fully opaque under a fill or without a color, as opaque as the alpha of color with
---     fill = false and a color);
+--     blurred by size screen pixels, stronger up to about 20 and costing more passes per refresh
+--     the larger it is; fully opaque under a fill or without a color, as opaque as the alpha of
+--     color with fill = false and a color);
 --   see the reference in README.md]
 function Shadow.rounded_box(x, y, w, h, color, rounding, opts)
   if !opts and (!rounding or rounding <= 0) then
@@ -817,8 +819,9 @@ end
 --   glow (Map size = 8, color = the fill color, intensity = 1; a halo reaching size beyond the edge
 --     of the shape, its alpha multiplied by intensity),
 --   blur (Number size, or Map size = 8, live = false, fps = nil; the screen behind the shape,
---     blurred: fully opaque under a fill or without a color, as opaque as the alpha of color with
---     fill = false and a color);
+--     blurred by size screen pixels, stronger up to about 20 and costing more passes per refresh
+--     the larger it is; fully opaque under a fill or without a color, as opaque as the alpha of
+--     color with fill = false and a color);
 --   see the reference in README.md]
 function Shadow.line(x1, y1, x2, y2, color, thickness, opts)
   thickness = thickness or 1

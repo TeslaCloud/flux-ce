@@ -19,10 +19,18 @@ const ScrH = ScrH
 const istable = istable
 const math_max = math.max
 const math_ceil = math.ceil
+const math_min = math.min
+const math_sqrt = math.sqrt
 const surface_set_draw_color = surface.SetDrawColor
 const defaults = Shadow.defaults
 const max_live_targets = 16
-const blur_passes = 2
+const max_spread = 3
+const max_passes = 24
+
+--- The reach on the quarter-size copy of a blur size: the size is in screen pixels as a blur of
+-- the full-size frame with 8 passes measures it, so the reach is a quarter of it times the
+-- square root of 8.
+const reach_per_size = math_sqrt(8) * 0.25
 
 local blur_material
 local bound_texture
@@ -57,21 +65,41 @@ local function quarter_target(name)
   return GetRenderTarget(name..'_'..w..'x'..h, w, h)
 end
 
+--- Blurs a render target smoothly by a reach, in texels of the target. `render.BlurRenderTarget`
+-- spaces its taps a spread apart, which leaves a grid once the spread exceeds a few texels, and
+-- its reach grows with the spread times the square root of the passes; this takes the fewest
+-- passes (2 to 24) that keep the spread at 3 texels or less. A reach beyond 3 times the square
+-- root of 24, about 14.7 texels, takes 24 passes at a spread of 3 and blurs no further, so the
+-- taps never spread into a grid.
+-- @warning [Internal]
+-- @param target [ITexture]
+-- @param reach [Number spread times the square root of the passes, in texels]
+function Shadow.blur_target(target, reach)
+  if reach <= 0 then return end
+
+  local passes = math_min(math_max(math_ceil((reach / max_spread) ^ 2 - 0.000_001), 2), max_passes)
+  local spread = math_min(reach / math_sqrt(passes), max_spread)
+
+  render.BlurRenderTarget(target, spread, spread, passes)
+end
+
+const blur_target = Shadow.blur_target
+
 --- Copies the frame buffer as it is now, draws it into a target and blurs it there.
 -- @param target [ITexture a target made by `quarter_target`]
--- @param size [Number blur size in texels of the target]
+-- @param size [Number blur size in screen pixels]
 local function refresh(target, size)
   render.UpdateScreenEffectTexture()
   render.PushRenderTarget(target)
     render.DrawTextureToScreen(render.GetScreenEffectTexture())
-    render.BlurRenderTarget(target, size, size, blur_passes)
+    blur_target(target, size * reach_per_size)
   render.PopRenderTarget()
 end
 
 --- Refreshes a target while a panel or the HUD is being painted, leaving the clipping of the
 -- surface library as it was.
 -- @param target [ITexture]
--- @param size [Number blur size in texels of the target]
+-- @param size [Number blur size in screen pixels]
 local function refresh_live(target, size)
   local clipping = DisableClipping(true)
 
@@ -145,8 +173,8 @@ end
 -- as long as the shape (a file-level table or a field of the panel). Live render targets come
 -- from a pool of 16 that is reused in turn once it is exhausted.
 -- @warning [Internal]
--- @param blur [Number/Map the `blur` option: a size, or a Map with size = 8, live = false and
---   fps = nil]
+-- @param blur [Number/Map the `blur` option: a size in screen pixels, or a Map with size = 8,
+--   live = false and fps = nil]
 -- @param alpha [Number opacity of the blur, 0 to 255]
 -- @return [IMaterial the blur material, nil while the blur is unavailable or its copy is stale]
 function Shadow.bind_blur(blur, alpha)
