@@ -144,6 +144,36 @@ system (a file that cannot be read draws nothing). `opts` holds `x`, `y` (defaul
 every fill and stroke color of the document, for monochrome icons; nil keeps the colors of the
 document) and the options `shadow`, `glow` and `scanlines`.
 
+The reader takes the subset of SVG that icons and exported logos use (the file-level comment of
+`lib/cl_svg_parser.lua` has every detail): the elements `svg`, `g`, `path`, `rect`, `circle`,
+`ellipse`, `line`, `polyline` and `polygon`; `fill`, `stroke`, `stroke-width`, `opacity`,
+`fill-opacity`, `stroke-opacity` and `fill-rule` from presentation attributes, style sheets and
+the `style` attribute; `transform`; colors as `#rgb`, `#rrggbb`, `rgb()`, a few named colors and
+`currentColor`, which is white so that `color` can replace it. The XML declaration, processing
+instructions, comments and elements it does not draw (`metadata`, `defs` and the shapes in it)
+are skipped.
+
+Style sheets are the text of every `<style>` element of the document, wherever it is and in
+document order, with CDATA sections and comments handled and quoted strings stepped over. A rule
+applies through a selector that is a class (`.cls-1`), an id (`#logo`) or an element type
+(`path`) with an ASCII name, alone or in a list (`.a, .b`); an element with several classes
+(`class="a b"`) takes the rules of each. Precedence follows SVG: the `style` attribute beats the
+style sheets, which beat presentation attributes such as `fill="#222"`; among rules an id beats a
+class, which beats a type, and of equals the later rule wins; a property an element does not set
+is inherited from its group. Skipped without an error, selector by selector and rule by rule:
+combinators (`g > .a`, `g .a`), compound selectors (`path.a`), pseudo-classes, attribute
+selectors, `*`, names with escapes or other than ASCII characters, at-rules with their blocks
+(`@media`, `@import`, `@font-face`), declarations marked `!important`, values with anything
+after their number and unit (`stroke-width: 5 foo`, also in presentation attributes) and
+properties the reader does not take. The style sheets are read when the document is parsed to
+fill a raster, never per draw, in time linear in their length.
+
+Not supported: gradients and patterns (a `url(...)` paint counts as not set), `text`, `use`, clip
+paths, masks, filters, `display` and `visibility`, the `color` property (`currentColor` stays
+white), the values `inherit`, `initial` and `unset`, dashes, and group opacity as a layer: the
+opacity of a group multiplies into each shape in it, so overlapping shapes of a translucent group
+show through each other.
+
 The document is cached by its source text, rasterized at 4 texels per unit of its drawn size
 and drawn as one textured quad, so passing the same string every frame is cheap. The shader
 averages the raster over each pixel with four samples, which gives its edges 16 levels of

@@ -3,20 +3,36 @@
 -- (with `rx` and `ry`), `circle`, `ellipse`, `line`, `polyline` and `polygon`. The properties
 -- are `fill`, `stroke`, `stroke-width`, `opacity`, `fill-opacity`, `stroke-opacity`, `fill-rule`
 -- and the `transform` attribute (`matrix`, `translate`, `scale` and `rotate`, in lists), read
--- from presentation attributes and from the `style` attribute, which wins, and inherited
--- through groups. The opacity of a group multiplies into the shapes inside it. Colors are
--- `#rgb`, `#rrggbb`, `rgb(r, g, b)` with numbers or percentages, `none`, `currentColor` (which
--- is white, so that a tint can replace it) and the named colors black, white, red, green, blue,
--- yellow, cyan, magenta, gray, grey, orange, purple and transparent. Path data takes every
--- command in both cases with implicit repeats and compact numbers such as `1.5.5-2`. Curves
--- and arcs become line segments that stay within a tolerance of the curve.
+-- from presentation attributes, from the style sheets of the document and from the `style`
+-- attribute, and inherited through groups. The opacity of a group multiplies into the shapes
+-- inside it. Colors are `#rgb`, `#rrggbb`, `rgb(r, g, b)` with numbers or percentages, `none`,
+-- `currentColor` (which is white, so that a tint can replace it) and the named colors black,
+-- white, red, green, blue, yellow, cyan, magenta, gray, grey, orange, purple and transparent.
+-- Path data takes every command in both cases with implicit repeats and compact numbers such
+-- as `1.5.5-2`. Curves and arcs become line segments that stay within a tolerance of the curve.
+--
+-- The style sheets are the text of every `style` element, wherever it is (inside of `defs`
+-- too) and in document order, with CDATA sections unwrapped and XML comments left out; they
+-- are read once per parse, before the shapes. A CSS comment counts as a space and quoted
+-- strings are stepped over. A rule applies through a selector that is a class (`.name`), an id
+-- (`#name`) or an element type (`path`) with an ASCII name, alone or in a list (`.a, .b`); an
+-- element with several classes (`class="a b"`) takes the rules of each. Other selectors of a
+-- list (combinators, compound selectors, pseudo-classes, attribute selectors, `*`, names with
+-- escapes or other than ASCII characters), at-rules with their blocks, and declarations whose
+-- property or value is not understood are left out: a value marked with `!` (`!important`),
+-- one with anything after its number and unit, and the keywords `inherit`, `initial` and
+-- `unset` among them. An id rule beats a class rule, which beats a type rule, and among equals
+-- the later rule wins; the `style` attribute beats the sheets, which beat the presentation
+-- attributes. A block that is not closed runs to the end of the sheet.
 --
 -- Every other element is skipped together with its children (`defs`, gradients, `text`,
--- `use`, clip paths, masks, filters, `style`), a paint that is not understood (such as
--- `url(#gradient)`) leaves the inherited one in place, and the fill of a shape that sets none
--- is black. Malformed input never raises an error: reading stops where the input stops
--- making sense and returns what was read up to there. Every loop is bounded by the length of
--- the input, curves by a number of segments and a document by a number of points.
+-- `use`, clip paths, masks, filters), a paint that is not understood (such as
+-- `url(#gradient)`) counts as not set, which leaves a declaration of lower precedence or the
+-- inherited paint in place, and the fill of a shape that sets none is black. Malformed input
+-- never raises an error: reading stops where the input stops making sense and returns what
+-- was read up to there. Every loop is bounded by the length of the input, curves by a number
+-- of segments and a document by a number of points; reading the style sheets takes time
+-- linear in their length, and applying them a few steps per class of an element.
 -- @module [Shadow::Svg]
 
 mod 'Shadow::Svg'
@@ -26,6 +42,7 @@ const sub = string.sub
 const match = string.match
 const gmatch = string.gmatch
 const lower = string.lower
+const concat = table.concat
 const tonumber = tonumber
 const sqrt = math.sqrt
 const abs = math.abs
@@ -156,12 +173,23 @@ local function read_component(text, i)
   return math.Clamp(value, 0, 255), next_i
 end
 
+--- Removes the whitespace around a text, in time linear in its length.
+-- @param text [String]
+-- @return [String]
+local function trim(text)
+  if !find(text, '%S') then
+    return ''
+  end
+
+  return match(text, '^%s*(.*%S)')
+end
+
 --- Reads a paint: a color, `none` or `currentColor`.
 -- @param text [String]
 -- @return [List<Number> red, green and blue from 0 to 255, false for no paint, or nil when
 --   the value is not understood]
 local function read_paint(text)
-  text = lower(match(text, '^%s*(.-)%s*$'))
+  text = lower(trim(text))
 
   if text == 'none' or text == 'transparent' then
     return false
@@ -208,7 +236,8 @@ local function read_paint(text)
   end
 end
 
---- Reads an opacity, a number or a percentage clamped to 0..1.
+--- Reads an opacity, a number or a percentage clamped to 0..1. Anything after it other than
+-- whitespace makes the value not understood.
 -- @param text [String]
 -- @return [Number/Nil]
 local function read_opacity(text)
@@ -218,7 +247,10 @@ local function read_opacity(text)
 
   if sub(text, next_i, next_i) == '%' then
     value /= 100
+    next_i += 1
   end
+
+  if !find(text, '^%s*$', next_i) then return end
 
   return math.Clamp(value, 0, 1)
 end
@@ -295,58 +327,157 @@ local function read_transform(text)
   return m
 end
 
---- Readers of the properties, called with the state of an element and the text of the value.
+--- Reads a stroke width, a length that is not negative, ignoring its unit. A percentage or
+-- anything after the unit other than whitespace makes the value not understood.
+-- @param text [String]
+-- @return [Number/Nil]
+local function read_stroke_width(text)
+  local width, next_i = read_number(text, skip_separators(text, 1))
+
+  if !width or width < 0 or !find(text, '^%a*%s*$', next_i) then return end
+
+  return width
+end
+
+--- Reads a fill rule.
+-- @param text [String]
+-- @return [String/Nil `evenodd` or `nonzero`]
+local function read_fill_rule(text)
+  local rule = match(text, '^%s*(%a+)%s*$')
+
+  if rule == 'evenodd' or rule == 'nonzero' then
+    return rule
+  end
+end
+
+--- The properties by name: the field of the state that each one sets and the reader of its
+-- value, which returns nil for a value it does not understand.
 const properties = {
-  fill = function(state, value)
-    local paint = read_paint(value)
+  fill = { 'fill', read_paint },
+  stroke = { 'stroke', read_paint },
+  ['stroke-width'] = { 'stroke_width', read_stroke_width },
+  opacity = { 'own_opacity', read_opacity },
+  ['fill-opacity'] = { 'fill_opacity', read_opacity },
+  ['stroke-opacity'] = { 'stroke_opacity', read_opacity },
+  ['fill-rule'] = { 'fill_rule', read_fill_rule }
+}
 
-    if paint != nil then
-      state.fill = paint
+--- The patterns that find the end of a quoted CSS string, by its quote: the quote, an escape
+-- or a line break.
+const string_ends = { ['"'] = '["\\\n]', ['\''] = '[\'\\\n]' }
+
+--- Finds the end of a quoted CSS string, which is its closing quote or a line break.
+-- @param css [String]
+-- @param start [Number position of the opening quote]
+-- @return [Number/Nil the position after the string, nil when it runs to the end]
+local function string_end(css, start)
+  local ends = string_ends[sub(css, start, start)]
+  local i = start + 1
+
+  while true do
+    local position = find(css, ends, i)
+
+    if !position then return end
+
+    if sub(css, position, position) != '\\' then
+      return position + 1
     end
-  end,
-  stroke = function(state, value)
-    local paint = read_paint(value)
 
-    if paint != nil then
-      state.stroke = paint
+    i = position + 2
+  end
+end
+
+--- Finds the next character of a set in CSS text, stepping over quoted strings.
+-- @param css [String]
+-- @param set [String a pattern of one character class that holds the characters and both quotes]
+-- @param i [Number position to search from]
+-- @return [Number/Nil the position of the character, nil when there is none outside of strings]
+local function find_outside_strings(css, set, i)
+  while true do
+    local position = find(css, set, i)
+
+    if !position or !string_ends[sub(css, position, position)] then
+      return position
     end
-  end,
-  ['stroke-width'] = function(state, value)
-    local width = read_length(value)
 
-    if width and width >= 0 then
-      state.stroke_width = width
+    i = string_end(css, position)
+
+    if !i then return end
+  end
+end
+
+--- Reads a list of declarations, as in a `style` attribute or a block of a style sheet.
+-- Unknown properties, values that are not understood and values marked with `!` (such as
+-- `!important`) are left out; of a property declared twice, the later declaration counts.
+-- @param text [String]
+-- @return [Map field of the state to its value]
+local function read_declarations(text)
+  local declarations = {}
+  local i, length = 1, #text
+
+  while i <= length do
+    local finish = find_outside_strings(text, '[;"\']', i) or length + 1
+    local _, colon, name = find(text, '^%s*([%w%-]+)%s*:', i)
+    local property = (colon and colon < finish) ? properties[lower(name)] : nil
+
+    if property then
+      local value_text = sub(text, colon + 1, finish - 1)
+      local value = !find(value_text, '!', 1, true) ? property[2](value_text) : nil
+
+      if value != nil then
+        declarations[property[1]] = value
+      end
     end
-  end,
-  opacity = function(state, value)
-    local opacity = read_opacity(value)
 
-    if opacity then
-      state.own_opacity = opacity
-    end
-  end,
-  ['fill-opacity'] = function(state, value)
-    local opacity = read_opacity(value)
+    i = finish + 1
+  end
 
-    if opacity then
-      state.fill_opacity = opacity
-    end
-  end,
-  ['stroke-opacity'] = function(state, value)
-    local opacity = read_opacity(value)
+  return declarations
+end
 
-    if opacity then
-      state.stroke_opacity = opacity
-    end
-  end,
-  ['fill-rule'] = function(state, value)
-    local rule = match(value, '^%s*(%a+)%s*$')
+--- Applies the declarations of a bucket of a style sheet that outrank the declarations of the
+-- sheet applied before them.
+-- @param state [Map the state of the element]
+-- @param ranks [Map field to the rank of the declaration that set it]
+-- @param bucket [Map/Nil the bucket, with `values` and `orders` by field]
+-- @param offset [Number added to the order of the rules of the bucket, by specificity]
+local function cascade(state, ranks, bucket, offset)
+  if !bucket then return end
 
-    if rule == 'evenodd' or rule == 'nonzero' then
-      state.fill_rule = rule
+  local orders = bucket.orders
+
+  for field, value in pairs(bucket.values) do
+    local rank = offset + orders[field]
+
+    if rank > (ranks[field] or 0) then
+      ranks[field] = rank
+      state[field] = value
     end
   end
-}
+end
+
+--- Applies the rules of a style sheet that select an element, by specificity (id over class
+-- over type) and, within one, by the order of the rules.
+-- @param state [Map the state of the element]
+-- @param sheet [Map the style sheet]
+-- @param name [String the name of the element]
+-- @param attributes [Map]
+local function apply_style_sheet(state, sheet, name, attributes)
+  local ranks = {}
+  local count = sheet.count
+
+  cascade(state, ranks, sheet.types[name], 0)
+
+  if attributes.class then
+    for class_name in gmatch(attributes.class, '%S+') do
+      cascade(state, ranks, sheet.classes[class_name], count)
+    end
+  end
+
+  if attributes.id then
+    cascade(state, ranks, sheet.ids[attributes.id], 2 * count)
+  end
+end
 
 const root_state = {
   fill = named_colors.black,
@@ -359,11 +490,15 @@ const root_state = {
   matrix = identity
 }
 
---- Computes the state of an element from the state of its parent and its own attributes.
+--- Computes the state of an element from the state of its parent, its attributes and the
+-- style sheet: the `style` attribute wins over the sheet, which wins over the presentation
+-- attributes.
 -- @param parent [Map]
+-- @param name [String the name of the element]
 -- @param attributes [Map]
+-- @param sheet [Map/Nil the style sheet of the document]
 -- @return [Map]
-local function element_state(parent, attributes)
+local function element_state(parent, name, attributes, sheet)
   local state = {
     fill = parent.fill,
     stroke = parent.stroke,
@@ -375,22 +510,22 @@ local function element_state(parent, attributes)
     matrix = parent.matrix
   }
 
-  for name, reader in pairs(properties) do
-    local value = attributes[name]
+  for property_name, property in pairs(properties) do
+    local text = attributes[property_name]
+    local value = text and property[2](text)
 
-    if value then
-      reader(state, value)
+    if value != nil then
+      state[property[1]] = value
     end
   end
 
-  if attributes.style then
-    for declaration in gmatch(attributes.style, '[^;]+') do
-      local name, value = match(declaration, '^%s*([%w%-]+)%s*:%s*(.-)%s*$')
-      local reader = name and properties[name]
+  if sheet then
+    apply_style_sheet(state, sheet, name, attributes)
+  end
 
-      if reader then
-        reader(state, value)
-      end
+  if attributes.style then
+    for field, value in pairs(read_declarations(attributes.style)) do
+      state[field] = value
     end
   end
 
@@ -927,7 +1062,9 @@ local function next_tag(source, i)
       terminator, skip_from = '-->', start + 4
     elseif sub(source, start + 1, start + 8) == '![CDATA[' then
       terminator, skip_from = ']]>', start + 9
-    elseif second != '!' and second != '?' then
+    elseif second == '?' then
+      terminator = '?>'
+    elseif second != '!' then
       local finish = find_tag_end(source, start + 1)
 
       if !finish then return end
@@ -955,17 +1092,284 @@ local function next_tag(source, i)
   end
 end
 
---- Reads the attributes of a tag.
+--- Reads the attributes of a tag, in time linear in its length: every name followed by `=` and
+-- a quoted value. A name without one is passed over.
 -- @param body [String the text of the tag after its name]
 -- @return [Map attribute name to value]
 local function read_attributes(body)
   local attributes = {}
+  local i = 1
 
-  for name, _, value in gmatch(body, '([%w_:%-%.]+)%s*=%s*(["\'])(.-)%2') do
-    attributes[name] = value
+  while true do
+    local _, name_end, name = find(body, '([%w_:%-%.]+)', i)
+
+    if !name_end then break end
+
+    local _, quote_at, quote = find(body, '^%s*=%s*(["\'])', name_end + 1)
+
+    if quote_at then
+      local closing = find(body, quote, quote_at + 1, true)
+
+      if closing then
+        attributes[name] = sub(body, quote_at + 1, closing - 1)
+        i = closing + 1
+      else
+        i = quote_at + 1
+      end
+    else
+      i = name_end + 1
+    end
   end
 
   return attributes
+end
+
+--- Replaces each comment of a style sheet with a space, leaving quoted strings as they are; an
+-- unterminated comment runs to the end.
+-- @param css [String]
+-- @return [String]
+local function strip_css_comments(css)
+  if !find(css, '/*', 1, true) then
+    return css
+  end
+
+  local parts, i, from = {}, 1, 1
+
+  while true do
+    local start = find_outside_strings(css, '[/"\']', i)
+
+    if !start then
+      parts[#parts + 1] = sub(css, from)
+
+      break
+    end
+
+    if sub(css, start + 1, start + 1) == '*' then
+      parts[#parts + 1] = sub(css, from, start - 1)
+
+      local _, finish = find(css, '*/', start + 2, true)
+
+      if !finish then break end
+
+      from = finish + 1
+      i = from
+    else
+      i = start + 1
+    end
+  end
+
+  return concat(parts, ' ')
+end
+
+--- Finds the end of a block of a style sheet, counting the blocks nested in it and stepping
+-- over quoted strings.
+-- @param css [String]
+-- @param i [Number position after the `{` that opens the block]
+-- @return [Number position of the `}` that closes it, or one past the end of the text for a
+--   block that is not closed]
+local function block_end(css, i)
+  local depth = 1
+
+  while true do
+    local position = find_outside_strings(css, '[{}"\']', i)
+
+    if !position then
+      return #css + 1
+    end
+
+    if sub(css, position, position) == '{' then
+      depth += 1
+    else
+      depth -= 1
+
+      if depth == 0 then
+        return position
+      end
+    end
+
+    i = position + 1
+  end
+end
+
+--- The buckets of a style sheet by the first character of a selector.
+const selector_buckets = { ['.'] = 'classes', ['#'] = 'ids', [''] = 'types' }
+
+--- Adds a rule to a style sheet. Each selector of the list that is a class, an id or a type
+-- gets the declarations of the rule in its bucket; other selectors are left out. A rule counts
+-- in the order of the sheet only when it has such a selector and a declaration.
+-- @param sheet [Map]
+-- @param selectors [String the selector list]
+-- @param declarations [Map field to value]
+local function add_rule(sheet, selectors, declarations)
+  if next(declarations) == nil then return end
+
+  local order = sheet.count + 1
+
+  for selector in gmatch(selectors, '[^,]+') do
+    local kind, name = match(selector, '^%s*([%.#]?)([%a_%-][%w_%-]*)%s*$')
+
+    if kind then
+      sheet.count = order
+
+      local buckets = sheet[selector_buckets[kind]]
+      local bucket = buckets[name]
+
+      if !bucket then
+        bucket = { values = {}, orders = {} }
+        buckets[name] = bucket
+      end
+
+      local values, orders = bucket.values, bucket.orders
+
+      for field, value in pairs(declarations) do
+        values[field] = value
+        orders[field] = order
+      end
+    end
+  end
+end
+
+--- Reads the rules of a style sheet into a sheet. At-rules are skipped, with their blocks;
+-- quoted strings are stepped over.
+-- @param sheet [Map]
+-- @param css [String]
+local function read_rules(sheet, css)
+  css = strip_css_comments(css)
+
+  local i = 1
+
+  while true do
+    local start = find(css, '%S', i)
+
+    if !start then break end
+
+    if sub(css, start, start) == '@' then
+      local position = find_outside_strings(css, '[;{"\']', start)
+
+      if !position then break end
+
+      i = sub(css, position, position) == ';' ? position + 1 : block_end(css, position + 1) + 1
+    else
+      local open = find_outside_strings(css, '[{"\']', start)
+
+      if !open then break end
+
+      local close = block_end(css, open + 1)
+
+      add_rule(sheet, sub(css, start, open - 1), read_declarations(sub(css, open + 1, close - 1)))
+      i = close + 1
+    end
+  end
+end
+
+--- Reads the character data of an element: CDATA sections give their contents and comments
+-- are left out.
+-- @param text [String the text between the tags of the element]
+-- @return [String]
+local function character_data(text)
+  if !find(text, '<!', 1, true) then
+    return text
+  end
+
+  local parts, i = {}, 1
+
+  while true do
+    local start = find(text, '<!', i, true)
+
+    if !start then
+      parts[#parts + 1] = sub(text, i)
+
+      break
+    end
+
+    parts[#parts + 1] = sub(text, i, start - 1)
+
+    if sub(text, start + 2, start + 8) == '[CDATA[' then
+      local close = find(text, ']]>', start + 9, true)
+
+      if !close then break end
+
+      parts[#parts + 1] = sub(text, start + 9, close - 1)
+      i = close + 3
+    elseif sub(text, start + 2, start + 3) == '--' then
+      local _, close = find(text, '-->', start + 4, true)
+
+      if !close then break end
+
+      i = close + 1
+    else
+      parts[#parts + 1] = '<!'
+      i = start + 2
+    end
+  end
+
+  return concat(parts)
+end
+
+--- Finds the closing tag of a `style` element, stepping over CDATA sections and comments.
+-- @param source [String]
+-- @param i [Number position after the opening tag]
+-- @return [Number position of the `<` of the closing tag, Number the position after it;
+--   nothing when the element is not closed]
+local function style_end(source, i)
+  while true do
+    local start = find(source, '<', i, true)
+
+    if !start then return end
+
+    if sub(source, start + 1, start + 8) == '![CDATA[' then
+      local close = find(source, ']]>', start + 9, true)
+
+      if !close then return end
+
+      i = close + 3
+    elseif sub(source, start + 1, start + 3) == '!--' then
+      local _, close = find(source, '-->', start + 4, true)
+
+      if !close then return end
+
+      i = close + 1
+    else
+      local _, finish, name = find(source, '^</([%w_:%-%.]+)%s*>', start)
+
+      if finish and match(name, '[^:]*$') == 'style' then
+        return start, finish + 1
+      end
+
+      i = start + 1
+    end
+  end
+end
+
+--- Reads the style sheets of a document, the contents of all of its `style` elements in
+-- document order, into one sheet: buckets of declarations by type, class and id, with the
+-- order of the rule that set each field last.
+-- @param source [String SVG source text]
+-- @return [Map/Nil the sheet, nil when no rule has both a class, id or type selector and a
+--   declaration the reader takes]
+local function read_style_sheet(source)
+  local sheet = { count = 0, types = {}, classes = {}, ids = {} }
+  local i = 1
+
+  while true do
+    local next_i, closing, name, _, self_closing = next_tag(source, i)
+
+    if !next_i then break end
+
+    i = next_i
+
+    if name == 'style' and !closing and !self_closing then
+      local finish
+
+      finish, i = style_end(source, next_i)
+
+      if !finish then break end
+
+      read_rules(sheet, character_data(sub(source, next_i, finish - 1)))
+    end
+  end
+
+  return sheet.count > 0 ? sheet : nil
 end
 
 --- Reads the view box of an `svg` element: its `viewBox`, else `0 0 width height`, else
@@ -1027,6 +1431,7 @@ function Shadow.Svg.parse(source, tolerance)
   local skip = 0
   local i = 1
   local view_x, view_y, view_w, view_h
+  local sheet = find(source, 'style', 1, true) ? read_style_sheet(source) : nil
 
   while true do
     local next_i, closing, name, body, self_closing = next_tag(source, i)
@@ -1053,11 +1458,11 @@ function Shadow.Svg.parse(source, tolerance)
       end
 
       if !self_closing then
-        stack[#stack + 1] = element_state(stack[#stack], attributes)
+        stack[#stack + 1] = element_state(stack[#stack], name, attributes, sheet)
       end
     elseif shape_builders[name] then
       local attributes = read_attributes(body)
-      local state = element_state(stack[#stack], attributes)
+      local state = element_state(stack[#stack], name, attributes, sheet)
       local m = state.matrix
       local fill = paint_color(state.fill, state.opacity * state.fill_opacity)
       local stroke_width = state.stroke_width * sqrt(abs(m[1] * m[4] - m[2] * m[3]))
