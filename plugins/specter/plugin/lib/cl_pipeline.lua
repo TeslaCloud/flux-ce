@@ -49,13 +49,21 @@
 --   nil for the material: a draw over the screen (the motion blur), or work on a target of the
 --   effect (the blur of the bloom target).
 --
--- **Targets.** `targets` maps the names of the render targets of an effect to their size
--- relative to the screen per side (1, 0.5, 0.25...). They are made with `GetRenderTarget` when
--- the effect is first drawn, never before, and made again at the new size the first time it is
--- drawn after the screen size changed (`Specter:reset_targets`). Their names are
--- 'specter_<effect id>_<target>_<width>x<height>'. `GetRenderTarget` is expected to make them in
--- the format of the frame buffer and to sample them bilinearly; that is not measured. A lookup
--- texture with other flags is made by the file itself.
+-- **Targets.** `targets` maps the names of the render targets of an effect to their size relative
+-- to the screen per side (1, 0.5, 0.25...), rounded up to whole texels. They are made when the
+-- effect is first drawn, never before, and made again the first time it is drawn after the screen
+-- size changed, at the size of the screen then (`Specter:reset_targets`). Their names are
+-- 'specter_<effect id>_<target>_<width>x<height>'. They are made with `GetRenderTargetEx` in the
+-- BGRA8888 format, at the size asked for (`RT_SIZE_LITERAL`), each with a depth and stencil buffer
+-- of its own (`MATERIAL_RT_DEPTH_SEPARATE`), which the stencil test uses while the target is
+-- pushed, sampled bilinearly without mipmaps and with clamp addressing: a read past a border
+-- returns the border texel instead of the other side of the picture. The engine keeps a render
+-- target by its name for the whole session and returns the one made first, with the flags it was
+-- made with, whatever a later call asks for. A target the engine could not make, or made at another
+-- size than asked for, stops the effect with an error that names the target and both sizes, before
+-- any of its passes draws, so that frame shows the picture without the effect. An effect that needs
+-- another kind of texture (a lookup texture) makes it itself. A pass may clear its target in its
+-- `draw` function (`render.Clear`, its depth and stencil included); the screen's are never cleared.
 --
 -- **When a pass is drawn.** The passes of an effect are active while the gate of the effect is
 -- open and a parameter it declares or `reads` (and that is not passive) differs from neutral in
@@ -79,16 +87,20 @@
 --
 -- **Errors.** The steps of an effect in a frame (its fallback, the constants and draw functions of
 -- its passes), its `prepare` method and its `shader` functions run inside `pcall`. When one raises
--- an error, every render target the pipeline pushed for it is popped, the blend override, the
--- scissor rectangle and the stencil test that its draw may have left on are turned off, the error
--- is reported once with the id of the effect, and the effect is neither drawn nor updated again
--- until it is registered again (`Specter:fail_effect`); the other effects of the frame are drawn
--- as if nothing happened. A pass that does not fail is trusted to leave that state as it found it.
+-- an error, every render target the pipeline pushed for it is popped, the blend override and the
+-- scissor rectangle that its draw may have left on are turned off, the stencil test is turned off
+-- and its state put back (`Specter:reset_stencil`), the error is reported once with the id of the
+-- effect, and the effect is neither drawn nor updated again until it is registered again
+-- (`Specter:fail_effect`); the other effects of the frame are drawn as if nothing happened. A pass
+-- that does not fail is trusted to leave that state as it found it: a `draw` function that uses
+-- the stencil ends with `Specter:reset_stencil()`. The check of the render targets runs in the
+-- same call, before the first pass, and stops an effect this way too.
 --
--- The module overview (`sh_plugin.lua`) has a worked example of an effect of three passes with
--- two targets and two lookup textures, the shape of a morphological antialiasing. A pass in a
--- list holds its functions themselves, read when the effect is registered, so a method it takes
--- (`EFFECT.send_texel` there) is defined above the list.
+-- The module overview (`sh_plugin.lua`) has a worked example of an effect of two passes with a
+-- target and a lookup texture. A pass in a list holds its functions themselves, read when the
+-- effect is registered, so a method it takes (`EFFECT.send_texel` there) is defined above the list.
+-- `effects/cl_antialiasing.lua` has four passes into two targets, clears one of them, masks a pass
+-- with the stencil and binds lookup textures that it makes the first time it draws.
 
 if !Specter then
   PLUGIN:set_global('Specter')
@@ -108,12 +120,27 @@ const math_ceil = math.ceil
 const update_screen_effect_texture = render.UpdateScreenEffectTexture
 const push_render_target = render.PushRenderTarget
 const pop_render_target = render.PopRenderTarget
+const set_stencil_write_mask = render.SetStencilWriteMask
+const set_stencil_test_mask = render.SetStencilTestMask
+const set_stencil_reference_value = render.SetStencilReferenceValue
+const set_stencil_compare_function = render.SetStencilCompareFunction
+const set_stencil_pass_operation = render.SetStencilPassOperation
+const set_stencil_fail_operation = render.SetStencilFailOperation
+const set_stencil_z_fail_operation = render.SetStencilZFailOperation
+const set_stencil_enable = render.SetStencilEnable
+const stencil_always = STENCIL_ALWAYS
+const stencil_keep = STENCIL_KEEP
 const create_pass_material = Shadow.create_pass_material
 const draw_pass = Shadow.draw_pass
 const table_sort = table.sort
 const max_samplers = 3
 const sampler_keys = { '$texture1', '$texture2', '$texture3' }
 const black_parameters = { ['$basetexture'] = 'color/black' }
+
+--- Texture flags of the render targets of effects: trilinear filtering (2), which filters
+-- bilinearly on a texture without mipmaps (256), and clamp addressing in u (4) and v (8). The
+-- game defines no globals for texture flags.
+const target_flags = 2 | 4 | 8 | 256
 
 local effects = Specter.effects or {}
 local gates = Specter.gates or {}
@@ -498,7 +525,28 @@ function Specter:reset_targets()
   end
 end
 
---- Makes the render targets an effect declares at the size of the screen.
+--- Raises the error that stops an effect when the engine could not make one of its render
+-- targets, or made it at another size than asked for.
+-- @param name [String the name of the target in the effect]
+-- @param target [ITexture/Nil what the engine returned]
+-- @param w [Number the width asked for]
+-- @param h [Number the height asked for]
+local function check_made_target(name, target, w, h)
+  if !target then
+    error("its render target '"..name.."' could not be made", 0)
+  end
+
+  local target_w, target_h = target:Width(), target:Height()
+
+  if target_w != w or target_h != h then
+    error("its render target '"..name.."' is "..target_w..' by '..target_h..' texels and not the '..w..' by '..h
+      ..' texels asked for', 0)
+  end
+end
+
+--- Makes the render targets an effect declares at their size relative to the screen, rounded up,
+-- clamped, each with a depth and stencil buffer of its own, and raises an error when one could not
+-- be made or came out at another size.
 -- @param effect [Map effect definition]
 local function make_targets(effect)
   local w, h = ScrW(), ScrH()
@@ -507,8 +555,11 @@ local function make_targets(effect)
 
   for name, scale in pairs(effect.targets) do
     local target_w, target_h = math_ceil(w * scale), math_ceil(h * scale)
+    local target = GetRenderTargetEx(prefix..name..'_'..target_w..'x'..target_h, target_w, target_h,
+      RT_SIZE_LITERAL, MATERIAL_RT_DEPTH_SEPARATE, target_flags, 0, IMAGE_FORMAT_BGRA8888)
 
-    made[name] = GetRenderTarget(prefix..name..'_'..target_w..'x'..target_h, target_w, target_h)
+    check_made_target(name, target, target_w, target_h)
+    made[name] = target
   end
 
   effect.targets_made = true
@@ -696,8 +747,24 @@ local function draw_effect(effect, copied)
   return draw_steps(effect, copied)
 end
 
---- Pops the render targets the pipeline pushed and turns off the blend override, the scissor
--- rectangle and the stencil test, which a pass that raised an error may have left on.
+--- Turns the stencil test off and puts its state back to what the engine starts with: write and
+-- test masks 255, reference value 0, the comparison that always passes and every operation
+-- keeping the stencil. A `draw` function of a pass that uses the stencil ends with it, and the
+-- pipeline calls it after a pass that raised an error.
+function Specter:reset_stencil()
+  set_stencil_write_mask(255)
+  set_stencil_test_mask(255)
+  set_stencil_reference_value(0)
+  set_stencil_compare_function(stencil_always)
+  set_stencil_pass_operation(stencil_keep)
+  set_stencil_fail_operation(stencil_keep)
+  set_stencil_z_fail_operation(stencil_keep)
+  set_stencil_enable(false)
+end
+
+--- Pops the render targets the pipeline pushed, turns off the blend override and the scissor
+-- rectangle, and turns off the stencil test and puts its state back, which a pass that raised an
+-- error may have left on.
 local function reset_render_state()
   for _ = 1, open_targets do
     pop_render_target()
@@ -707,7 +774,7 @@ local function reset_render_state()
 
   render.OverrideBlend(false)
   render.SetScissorRect(0, 0, 0, 0, false)
-  render.SetStencilEnable(false)
+  Specter:reset_stencil()
 end
 
 --- Draws one frame of the pipeline: advances the fades, computes the final values if something

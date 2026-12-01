@@ -24,7 +24,8 @@
 -- plugin whose effect has settings adds these phrases to its own language files. The settings are
 -- named '<effect id>_effect' and '<effect id>_effect_strength' by convention. The switch of an
 -- effect is on until the player turns it off, or, for an effect with `opt_in`, off until they turn
--- it on.
+-- it on. Further rows an effect declares in `extra_settings`, complete setting definitions with
+-- their own phrases, follow its switch and slider in the same category, whatever its gate.
 
 if !Specter then
   PLUGIN:set_global('Specter')
@@ -38,7 +39,7 @@ const category = 'settings.categories.specter'
 
 const default_order = 1000
 const method_keys = { 'prepare', 'fallback', 'update' }
-const table_keys = { 'parameters', 'reads', 'defaults' }
+const table_keys = { 'parameters', 'reads', 'defaults', 'extra_settings' }
 const number_keys = { 'order', 'settings_order', 'max_strength' }
 const string_keys = { 'config', 'setting', 'strength' }
 const boolean_keys = { 'always', 'first_person', 'opt_in' }
@@ -105,7 +106,7 @@ const function compare_settings(a, b)
 end
 
 --- Registers the switch and the strength slider of an effect as client settings, if it names
--- them.
+-- them, and then its `extra_settings`, in Specter's category.
 -- @param id [String effect id]
 -- @param effect [Map effect definition]
 local function register_effect_settings(id, effect)
@@ -136,13 +137,19 @@ local function register_effect_settings(id, effect)
       visible = is_strength_visible
     })
   end
+
+  for _, setting in ipairs(effect.extra_settings or {}) do
+    setting.category = category
+
+    ClientSettings:register_setting(setting.id, setting)
+  end
 end
 
---- Registers the master switch, then the settings of every registered effect by rising
--- `settings_order` and effect id; the settings of effects registered afterward are registered
--- when their effect is. Called from the RegisterClientSettings hook, once every plugin and the
--- schema have loaded and again after a refresh of the code; the menu keeps the place of a
--- setting that is registered again.
+--- Registers the master switch, then the settings of every registered effect, its `extra_settings`
+-- included, by rising `settings_order` and effect id; the settings of effects registered
+-- afterward are registered when their effect is. Called from the RegisterClientSettings hook, once
+-- every plugin and the schema have loaded and again after a refresh of the code; the menu keeps
+-- the place of a setting that is registered again.
 function Specter:register_settings()
   ClientSettings:register_setting(master_setting, {
     type = 'boolean',
@@ -156,7 +163,7 @@ function Specter:register_settings()
   local sorted = {}
 
   for _, effect in pairs(effects) do
-    if effect.setting or effect.strength then
+    if effect.setting or effect.strength or effect.extra_settings then
       sorted[#sorted + 1] = effect
     end
   end
@@ -208,7 +215,8 @@ local function check_fields(id, definition, keys, test, kind)
   return true
 end
 
---- Checks the parameters, the `reads` and the `defaults` of an effect definition.
+--- Checks the parameters, the `reads`, the `defaults` and the `extra_settings` of an effect
+-- definition.
 -- @param id [String effect id]
 -- @param definition [Map effect definition]
 -- @return [Boolean true if they fit, nil if the definition is refused]
@@ -234,6 +242,15 @@ local function check_tables(id, definition)
   for key, value in pairs(definition.defaults or {}) do
     if !isstring(key) or !is_finite(value) then
       return Specter:refuse_effect(id, "Its 'defaults' is not a Map of names to finite numbers!")
+    end
+  end
+
+  local extra_settings = definition.extra_settings or {}
+  local is_list = table.IsSequential(extra_settings)
+
+  for _, setting in pairs(extra_settings) do
+    if !is_list or !istable(setting) or !isstring(setting.id) then
+      return Specter:refuse_effect(id, "Its 'extra_settings' is not a list of setting definitions with a string id!")
     end
   end
 
@@ -318,8 +335,8 @@ end
 -- same fields, whose functions are called with the effect as `self` all the same. Every field is
 -- optional, and the definition table is kept and completed with fields of Specter (`id`, `owned`,
 -- `free_parameters`, `steps`, `active`, `failed`, `render_targets` and `targets_made`, and
--- `reads`, `order` and `settings_order` where it has none), which an effect does not use for
--- anything of its own.
+-- `reads`, `order` and `settings_order` where it has none; the `category` of each of its
+-- `extra_settings`), which an effect does not use for anything of its own.
 -- ```
 -- Specter:register_effect('film_grain', {
 --   config = 'my_plugin_grain',
@@ -340,7 +357,11 @@ end
 -- slider (none: the player has no say; the strength is 1), `opt_in` (Boolean) turns the switch off
 -- until the player turns it on, `max_strength` is the top of the slider in percent (100 by
 -- default) and `settings_order` places the two settings in the menu (1000 by default, lower first,
--- then by effect id). `parameters` maps the ids of the parameters
+-- then by effect id). `extra_settings` is a list of further client setting definitions, each a
+-- table that `ClientSettings:register_setting` takes with the setting id in its `id` field, which
+-- Specter registers as they are, in its category, right after the switch and the slider of the
+-- effect and whatever the gate (the antialiasing shows the game's own antialiasing level in a
+-- read-only 'info' row this way). `parameters` maps the ids of the parameters
 -- the effect declares to their definitions (see `Specter:register_parameter`): they read neutral
 -- while the gate is closed, those marked `scaled` are scaled by the player's strength, and those
 -- marked `free` are left alone by the gate and the strength. `reads` lists the ids of parameters
@@ -349,7 +370,7 @@ end
 --
 -- When the passes draw: while the gate is open and a parameter the effect declares or reads,
 -- other than a passive one, differs from neutral; with `always` (Boolean) while the gate is open,
--- whatever the parameters are (an antialiasing pass behind a player switch); and, whatever the
+-- whatever the parameters are (the antialiasing, behind a player switch); and, whatever the
 -- gate, while a `free` parameter of the effect that is not `passive` differs from neutral, which
 -- then draws with the other parameters of the effect neutral; a passive parameter never makes the
 -- passes draw, free or not. Nothing draws while the 'specter_enabled' config is off.
@@ -555,10 +576,10 @@ local function evaluate_gate(id, effect)
   -- eight times a second and right after a config or a client setting changes, for every
   -- registered effect that the server allows and the player has not turned off, while the local
   -- player exists. The built-in effects are 'grade', 'grain', 'chromatic_aberration', 'sharpen',
-  -- 'bloom', 'adaptation', 'vignette', 'motion_blur', 'low_health', 'heartbeat', 'underwater' and
-  -- 'headbob'. A vetoed effect counts as turned off: the parameters it declares read neutral,
-  -- except free ones, and its passes are not drawn, except while a free parameter of it differs
-  -- from neutral (a vetoed 'underwater' still wobbles and blurs when another plugin sets
+  -- 'bloom', 'adaptation', 'antialiasing', 'vignette', 'motion_blur', 'low_health', 'heartbeat',
+  -- 'underwater' and 'headbob'. A vetoed effect counts as turned off: the parameters it declares
+  -- read neutral, except free ones, and its passes are not drawn, except while a free parameter of
+  -- it differs from neutral (a vetoed 'underwater' still wobbles and blurs when another plugin sets
   -- 'refraction' or 'blur', without its tint). The id of the color grade, which has no switch of
   -- its own, is asked as well, so a handler that returns false for every id also turns off the
   -- server's look; the bloom is not drawn while the grade, which adds it, is vetoed.

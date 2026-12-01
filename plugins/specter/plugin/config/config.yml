@@ -90,3 +90,9 @@ configs:
     category: specter
     type: boolean
     default_value: true
+  specter_antialiasing:
+    name: config.specter.antialiasing.name
+    description: config.specter.antialiasing.desc
+    category: specter
+    type: boolean
+    default_value: true

@@ -47,7 +47,11 @@
 --   none: the player has no say, and the strength is 1). The switch is on until the player turns
 --   it off; with `EFFECT.opt_in = true` it is off until they turn it on. `EFFECT.max_strength`:
 --   the top of the slider in percent, 100 by default. `EFFECT.settings_order`: where the two
---   settings sit in the menu, lower first, 1000 by default, then by id. The gate is open while
+--   settings sit in the menu, lower first, 1000 by default, then by id. `EFFECT.extra_settings`: a
+--   list of further rows, each a setting definition that `ClientSettings:register_setting` takes,
+--   with the setting id in its `id` field and its own phrases, which Specter registers as they are
+--   in its category right after the switch and the slider, whatever the gate (the read-only 'info'
+--   row of the antialiasing that shows the game's own antialiasing level). The gate is open while
 --   Specter is on, the config allows the effect, the player has turned neither it nor every effect
 --   off and no handler of ShouldApplyScreenEffect vetoes it.
 -- * The parameters. `EFFECT.parameters` maps the ids of the parameters of the effect to their
@@ -61,7 +65,7 @@
 --   them; `Specter.defaults` exists on the client only.
 -- * When the passes draw: while the gate is open and a parameter the effect declares or reads,
 --   other than a passive one, differs from neutral; with `EFFECT.always = true`, while the gate
---   is open whatever the parameters are (an antialiasing pass behind a player switch); and,
+--   is open whatever the parameters are (the antialiasing, behind a player switch); and,
 --   whatever the gate (a closed config, the player's switch or a veto), while a free parameter of
 --   the effect that is not passive differs from neutral, the other parameters of the effect then
 --   reading neutral; a passive parameter never makes the passes draw, free or not. Nothing draws
@@ -70,12 +74,12 @@
 --   by rising order, and the updates run in the same order; effects of equal order go by id,
 --   alphabetically. The orders of passes:
 --   * below 190, for plugins and schemas: passes on the picture of the world, before every pass
---     of Specter, so that the light meter, the underwater picture, the bloom and the grade treat
---     what they draw as part of the world (fog, haze, wetness);
---   * 190 to 499, Specter's own: the light meter of the adaptation (190), the underwater picture
---     (200), the bloom (250), the grade (300) and the motion blur (400);
---   * 500 to 599, for plugins and schemas: passes on the graded picture, before the lenses (an
---     antialiasing);
+--     of Specter, so that the light meter, the antialiasing, the underwater picture, the bloom and
+--     the grade treat what they draw as part of the world (fog, haze, wetness);
+--   * 190 to 499, Specter's own: the light meter of the adaptation (190), the antialiasing (195),
+--     the underwater picture (200), the bloom (250), the grade (300) and the motion blur (400);
+--   * 500 to 599, for plugins and schemas: passes on the graded picture, before the lenses (ink
+--     outlines, a posterization);
 --   * 600 and up, for plugins and schemas: lenses and overlays on the glass, drawn last (the
 --     default order is among them).
 --   `EFFECT.first_person` draws the passes only while the local player sees through their own
@@ -87,16 +91,21 @@
 --   and `EFFECT:draw(values, material, target)`, which draws in place of the plain full-screen
 --   draw, or alone for a pass without a shader. Several passes are a list of tables with the same
 --   fields in `EFFECT.passes`, whose functions take the effect as their first argument, with the
---   render targets they draw into in `EFFECT.targets` (names to sizes relative to the screen).
---   `lib/cl_pipeline.lua` describes every field of a pass. Two things matter to an effect of
---   several passes: Shadow makes one material per shader id, so passes that draw with the same
---   shader, of one effect or of two, share a material, with the `material_parameters` of the
---   first one drawn, and their samplers and constants are sent again for each (so they declare
---   the same `material_parameters`: other ones are reported when the second effect registers, and
---   by Shadow when it draws); and every sampler is read through the sRGB conversion unless the
---   `material_parameters` of the pass set `$linearread_texture1` to `$linearread_texture3` to 1
---   for samplers 1 to 3, which reads what they store as it is: the setting for a lookup texture
---   that holds data rather than colors.
+--   render targets they draw into in `EFFECT.targets` (names to sizes relative to the screen;
+--   clamped at their borders, each with a depth and stencil buffer of its own).
+--   `lib/cl_pipeline.lua` describes every field of a pass. A pass is written nowhere its shader
+--   outputs an alpha of 0, stencil included, and writes the alpha of its output into its target
+--   only when its `material_parameters` set `$writealpha` to 1; without it the target keeps the
+--   alpha it had. So a pass that has to cover its target outputs an alpha that is never 0, and a
+--   pass that keeps data in alpha sets `$writealpha` and takes an encoding that never stores 0 (see
+--   `Shadow.create_pass_material`). Two things matter to an effect of several passes: Shadow makes
+--   one material per shader id, so passes that draw with the same shader, of one effect or of two,
+--   share a material, with the `material_parameters` of the first one drawn, and their samplers and
+--   constants are sent again for each (so they declare the same `material_parameters`: other ones
+--   are reported when the second effect registers, and by Shadow when it draws); and every sampler
+--   is read through the sRGB conversion unless the `material_parameters` of the pass set
+--   `$linearread_texture1` to `$linearread_texture3` to 1 for samplers 1 to 3, which reads what
+--   they store as it is: the setting for a lookup texture that holds data rather than colors.
 -- * `EFFECT:prepare(values)`: called when the final values are computed while the passes are
 --   active (on a frame only while something changes or fades), for the work that follows the
 --   values and not the frame, such as turning them into the numbers of the constants; it may read
@@ -115,12 +124,13 @@
 --
 -- Every method and pass function of an effect runs inside `pcall`: one that raises an error is
 -- reported once with the id of the effect, the render targets Specter pushed are popped, the blend
--- override, the scissor rectangle and the stencil test are turned off, and the effect is neither
--- drawn nor updated again until it is registered again (a refresh of its file does that); the
--- other effects are not affected. Specter writes its own fields onto the effect table, which an
--- effect does not use for anything else: `id`, `owned`, `free_parameters`, `steps`, `active`,
--- `failed`, `render_targets` and `targets_made`, and `reads`, `order` and `settings_order` where
--- the file sets none.
+-- override and the scissor rectangle are turned off, the stencil test is turned off and its state
+-- put back (`Specter:reset_stencil`, which a `draw` function that uses the stencil also ends with),
+-- and the effect is neither drawn nor updated again until it is registered again (a refresh of its
+-- file does that); the other effects are not affected. Specter writes its own fields onto the
+-- effect table, which an effect does not use for anything else: `id`, `owned`, `free_parameters`,
+-- `steps`, `active`, `failed`, `render_targets` and `targets_made`, and `reads`, `order` and
+-- `settings_order` where the file sets none.
 --
 -- **A look file** (`looks/sh_<id>.lua`, shared) runs with the global `LOOK`, an empty table, whose
 -- fields it sets to the layer values of the look (`LOOK.saturation = 0.7`,
@@ -175,6 +185,16 @@
 --   * 'adaptation_bright' ('mix', 0.55, 0.05 to 1, passive): the reading above which it darkens.
 --   * 'adaptation_brighten' ('mix', 1, 0 to 4, passive): the most stops the picture brightens.
 --   * 'adaptation_darken' ('mix', 1, 0 to 4, passive): the most stops it darkens.
+-- * 'antialiasing', passes at 195 (SMAA 1x: 'specter/smaa_edges' into its 'edges' target,
+--   'specter/smaa_mark' and 'specter/smaa_weights' into its 'weights' target through the stencil,
+--   both the size of the screen, and 'specter/smaa_blend' onto the screen): the jagged edges of
+--   the picture are smoothed, those of geometry and those the game's own multisample antialiasing
+--   leaves alone (fences, grates, foliage, highlights), before the underwater picture, the bloom,
+--   the grade and the lenses. Allowed by 'specter_antialiasing' and switched by
+--   'antialiasing_effect', on until the player turns it off; the read-only 'game_antialiasing' row
+--   after the switch shows the level of the game's own antialiasing. It has no parameter; a schema
+--   changes the luma threshold of its edges in `Specter.defaults.antialiasing_threshold` (0.15;
+--   lower finds more edges, and the noise of textures with them).
 -- * 'underwater', pass 200 ('specter/underwater'): the underwater picture, before the bloom and the
 --   grade so that both apply to it. Allowed by 'specter_underwater', switched and scaled up to 200
 --   percent by 'underwater_effect' and 'underwater_effect_strength'. Its `update` gives the
@@ -277,13 +297,14 @@
 -- Configs, in the 'specter' category: 'specter_enabled', 'specter_look', 'specter_look_fade' and
 -- the switches 'specter_grain', 'specter_chromatic_aberration', 'specter_sharpen', 'specter_bloom',
 -- 'specter_adaptation', 'specter_vignette', 'specter_motion_blur', 'specter_low_health',
--- 'specter_heartbeat', 'specter_underwater' and 'specter_headbob'. Client settings, in
--- 'settings.categories.specter': 'specter_effects' (the master switch, first), then
+-- 'specter_heartbeat', 'specter_underwater', 'specter_headbob' and 'specter_antialiasing'. Client
+-- settings, in 'settings.categories.specter': 'specter_effects' (the master switch, first), then
 -- '<effect>_effect' and '<effect>_effect_strength' for 'grain', 'chromatic_aberration', 'sharpen',
 -- 'bloom', 'adaptation', 'motion_blur', 'low_health', 'heartbeat', 'underwater' and 'headbob', in
--- that order, every switch on by default but that of the motion blur; the grade and the vignette
--- are the server's look and have none. The numbers of the built-in effects are in
--- `Specter.defaults`, which a schema may change.
+-- that order, with 'antialiasing_effect', which has no strength, and the read-only
+-- 'game_antialiasing' row after 'motion_blur'; every switch is on by default but that of the
+-- motion blur. The grade and the vignette are the server's look and have none. The numbers of the
+-- built-in effects are in `Specter.defaults`, which a schema may change.
 --
 -- An effect with a gate, a parameter and a shader pass, as a schema writes it; its tint goes to the
 -- shader in linear light through `Shadow.linear_color`, as the shader reads the screen. The shader is
@@ -314,51 +335,47 @@
 -- end
 -- ```
 --
--- An effect of three passes with two targets and two lookup textures, the shape of a
--- morphological antialiasing: the edges of the screen into one target, the blending weights from
--- the edges and two lookup textures into a second, and the screen blended with its neighbors by
--- those weights. It draws whenever the player's switch is on (`always`), with no parameter and no
--- layer. Its order is 500, among the passes on the graded picture: after the grade, so that it
--- smooths the edges of the final tones, and before the lenses from 600 up, whose sharp overlays on
--- the glass (scanlines, the rim of a mask) it would otherwise smear. The two lookup textures hold
--- data, so the pass that reads them sets `$linearread_texture2` and `$linearread_texture3` and
--- reads them as they are stored. It costs one copy of the screen, and its targets are made when it
--- is first drawn. The numbers that follow the screen size are computed in `prepare`, when the
--- values or the screen size change, so that a frame only sends them; a method a pass in the list
--- takes (`EFFECT.send_texel`) is defined above the list, which holds the function itself.
+-- An effect of two passes with a target and a lookup texture, as a schema writes it: ink outlines
+-- for a comic look. The first pass draws the outlines of the screen into the 'outline' target, the
+-- second darkens the screen along them with the strokes of a hatching texture, which holds data
+-- (how dark a stroke is at each texel), so the pass that reads it sets `$linearread_texture2` and
+-- reads it as it is stored. Its order is 520, among the passes on the graded picture: after the
+-- grade, so that the outlines follow the final tones, and before the lenses from 600 up, whose
+-- sharp overlays on the glass (scanlines, the rim of a mask) it would otherwise outline. It costs
+-- one copy of the screen, and its target is made when it is first drawn. The numbers that follow
+-- the values and the screen size are computed in `prepare`, when they change, so that a frame only
+-- sends them; a method a pass in the list takes (`EFFECT.send_texel`) is defined above the list,
+-- which holds the function itself. `effects/cl_antialiasing.lua` has four passes into two
+-- targets, a clear, a pass masked by the stencil and lookup textures it makes when it first draws.
 -- ```
--- -- effects/cl_antialiasing.lua
--- const area_texture = Material('antialiasing/area.png'):GetTexture('$basetexture')
--- const search_texture = Material('antialiasing/search.png'):GetTexture('$basetexture')
--- const lookup_parameters = { ['$linearread_texture2'] = 1, ['$linearread_texture3'] = 1 }
+-- -- schema/effects/cl_ink.lua
+-- const hatching = Material('my_schema/hatching.png')
+-- const hatching_parameters = { ['$linearread_texture2'] = 1 }
 --
--- local texel = { 0, 0, 0, 0 }
+-- local texel = { 0, 0, 0 }
 --
--- EFFECT.setting = 'antialiasing_effect'
--- EFFECT.always = true
--- EFFECT.order = 500
--- EFFECT.targets = { edges = 1, weights = 1 }
+-- EFFECT.parameters = {
+--   ink = { default = 0, min = 0, max = 1, combine = 'max' }
+-- }
+-- EFFECT.order = 520
+-- EFFECT.targets = { outline = 1 }
 --
--- function EFFECT:prepare(_values)
---   local w, h = ScrW(), ScrH()
---
---   texel[1], texel[2], texel[3], texel[4] = 1 / w, 1 / h, w, h
+-- function EFFECT:prepare(values)
+--   texel[1], texel[2], texel[3] = 1 / ScrW(), 1 / ScrH(), values.ink
 -- end
 --
 -- function EFFECT:send_texel(material)
---   Shadow.set_constants(material, texel[1], texel[2], texel[3], texel[4])
+--   Shadow.set_constants(material, texel[1], texel[2], texel[3])
 -- end
 --
 -- EFFECT.passes = {
---   { shader = 'antialiasing/edges', target = 'edges', constants = EFFECT.send_texel },
+--   { shader = 'my_schema/ink_outline', target = 'outline', constants = EFFECT.send_texel },
 --   {
---     shader = 'antialiasing/weights',
---     target = 'weights',
---     material_parameters = lookup_parameters,
---     samplers = { 'edges', area_texture, search_texture },
+--     shader = 'my_schema/ink',
+--     material_parameters = hatching_parameters,
+--     samplers = { 'outline', hatching },
 --     constants = EFFECT.send_texel
---   },
---   { shader = 'antialiasing/blend', samplers = { 'weights' }, constants = EFFECT.send_texel }
+--   }
 -- }
 -- ```
 --

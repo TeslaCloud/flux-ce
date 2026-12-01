@@ -45,6 +45,9 @@ pt-br:
       motion_blur:
         name: Permitir desfoque de movimento
         desc: Permite que a imagem se misture com os quadros anteriores, como pedem o efeito de vida baixa e outros efeitos, para os jogadores que o ativarem.
+      antialiasing:
+        name: Permitir antisserrilhado (SMAA)
+        desc: Permite suavizar as bordas serrilhadas da imagem com SMAA, que os jogadores têm ativado a menos que o desativem.
   settings:
     categories:
       specter: Efeitos de tela
@@ -112,3 +115,10 @@ pt-br:
         strength:
           name: Intensidade do desfoque de movimento
           desc: A intensidade do desfoque de movimento, em porcentagem.
+      antialiasing:
+        name: Antisserrilhado (SMAA)
+        desc: "Suaviza as bordas serrilhadas, até em cercas, folhagem e reflexos que o MSAA deixa passar; desativá-lo economiza um pouco de tempo de quadro. Mais suave: MSAA 2x ou 4x com isto ativado. Mais rápido: MSAA em Nenhum com isto ativado."
+      game_antialiasing:
+        name: Antisserrilhado do jogo (MSAA)
+        desc: "O jogo não deixa o modo de jogo mudar isto: use Opções, Vídeo, Avançado, Modo de antisserrilhado, ou mat_antialias 4 no console. Mais suave: 2x ou 4x com SMAA ativado. Mais rápido: Nenhum com SMAA ativado."
+        off: Desativado

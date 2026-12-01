@@ -45,6 +45,9 @@ fr:
       motion_blur:
         name: "Autoriser le flou de mouvement"
         desc: "Autorise l'image à se brouiller avec les images précédentes, comme le demandent l'effet de santé faible et d'autres effets, pour les joueurs qui l'activent."
+      antialiasing:
+        name: "Autoriser l'anti-aliasing (SMAA)"
+        desc: "Autorise le lissage des bords crénelés de l'image avec SMAA, actif pour les joueurs tant qu'ils ne le désactivent pas."
   settings:
     categories:
       specter: "Effets d'écran"
@@ -112,3 +115,10 @@ fr:
         strength:
           name: "Intensité du flou de mouvement"
           desc: "Intensité du flou de mouvement, en pour cent."
+      antialiasing:
+        name: "Anti-aliasing (SMAA)"
+        desc: "Lisse les bords crénelés, même sur les grillages, le feuillage et les reflets que le MSAA ignore ; le désactiver réduit un peu le temps de rendu. Plus lisse : MSAA 2x ou 4x avec ce réglage activé. Plus rapide : MSAA sur Aucun avec ce réglage activé."
+      game_antialiasing:
+        name: "Anti-aliasing du jeu (MSAA)"
+        desc: "Le jeu ne laisse pas le mode de jeu le modifier : utilisez Options, Vidéo, Avancé, Mode anti-aliasing, ou mat_antialias 4 dans la console. Plus lisse : 2x ou 4x et SMAA activé. Plus rapide : Aucun et SMAA activé."
+        off: "Désactivé"

@@ -45,6 +45,9 @@ en:
       motion_blur:
         name: Allow Motion Blur
         desc: Allow the picture to smear with the frames before it, as the low health effect and other effects ask for, for players who turn it on.
+      antialiasing:
+        name: Allow Antialiasing (SMAA)
+        desc: Allow the jagged edges of the picture to be smoothed with SMAA, which players have on unless they turn it off.
   settings:
     categories:
       specter: Screen Effects
@@ -112,3 +115,10 @@ en:
         strength:
           name: Motion blur strength
           desc: How strong the motion blur is, in percent.
+      antialiasing:
+        name: Antialiasing (SMAA)
+        desc: "Smooth jagged edges, even on fences, foliage and highlights that MSAA misses; turning it off saves a little frame time. Smoothest: MSAA 2x or 4x with this on. Fastest: set MSAA to None and keep this on."
+      game_antialiasing:
+        name: Game antialiasing (MSAA)
+        desc: "The game does not let the gamemode change this: use Options, Video, Advanced, Antialiasing mode, or mat_antialias 4 in the console. Smoothest: 2x or 4x with SMAA on. Fastest: None with SMAA on."
+        off: "Off"

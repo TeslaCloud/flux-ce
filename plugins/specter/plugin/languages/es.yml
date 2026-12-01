@@ -45,6 +45,9 @@ es:
       motion_blur:
         name: Permitir desenfoque de movimiento
         desc: Permite que la imagen se difumine con los fotogramas anteriores, como piden el efecto de salud baja y otros efectos, a los jugadores que lo activen.
+      antialiasing:
+        name: Permitir suavizado de bordes (SMAA)
+        desc: Permite suavizar los bordes dentados de la imagen con SMAA, que los jugadores tienen activado salvo que lo desactiven.
   settings:
     categories:
       specter: Efectos de pantalla
@@ -112,3 +115,10 @@ es:
         strength:
           name: Intensidad del desenfoque de movimiento
           desc: Lo intenso que es el desenfoque de movimiento, en porcentaje.
+      antialiasing:
+        name: Suavizado de bordes (SMAA)
+        desc: "Suaviza los bordes dentados, incluso en vallas, follaje y brillos que el MSAA no alcanza; desactivarlo ahorra algo de tiempo de fotograma. Más suave: MSAA 2x o 4x con esto activado. Más rápido: MSAA en Desactivado con esto activado."
+      game_antialiasing:
+        name: Suavizado del juego (MSAA)
+        desc: "El juego no deja que el modo de juego lo cambie: usa Opciones, Vídeo, Avanzadas, Modo suavizado, o mat_antialias 4 en la consola. Más suave: 2x o 4x con SMAA activado. Más rápido: Desactivado con SMAA activado."
+        off: Desactivado
