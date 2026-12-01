@@ -2,7 +2,9 @@
 -- sooner and louder the lower the health. Whether it beats is looked up on the lazy tick, by the
 -- `update` of the 'heartbeat' effect (`effects/cl_heartbeat.lua`, which declares its gate and its
 -- numbers in `Specter.defaults`), and each beat schedules the next one with a timer, so the
--- heartbeat does no work on frames and none at all at full health.
+-- heartbeat does no work on frames and none at all at full health. Below `edge_health`, once the
+-- red edges of the low health picture have started, a beat that is heard swells them
+-- (`Specter:beat_low_health`) unless it comes within 0.35 seconds of the last swell.
 
 if !Specter then
   PLUGIN:set_global('Specter')
@@ -58,7 +60,9 @@ end
 --- Plays one beat and schedules the next, or stops the heartbeat if it should not be heard. The
 -- lower the health, the sooner the next beat follows and the louder it is. The sound of the
 -- heartbeat is a loop of a single beat that would repeat at its own pace, so every beat starts
--- the sound over and the sound is cut off once that beat has been heard.
+-- the sound over and the sound is cut off once that beat has been heard. Below `edge_health`, once
+-- the edges of the low health picture have started, a beat that is played swells them unless it
+-- comes within 0.35 seconds of the last swell; a skipped one leaves them to their calm timer.
 function Specter:play_heartbeat()
   local fraction = get_heartbeat_fraction()
 
@@ -87,9 +91,11 @@ function Specter:play_heartbeat()
   -- @param fraction [Number how much of their health the local player has left, 0 to 1]
   hook.Run('AdjustHeartbeat', info, fraction)
 
+  local interval = math.max(self:read_number(info.interval, defaults.heartbeat_slow), 0.1)
+
   self.heartbeat_running = true
 
-  timer.Create(beat_timer, math.max(self:read_number(info.interval, defaults.heartbeat_slow), 0.1), 1, play_next_beat)
+  timer.Create(beat_timer, interval, 1, play_next_beat)
 
   local volume = math.Clamp(self:read_number(info.volume, 0), 0, 1)
 
@@ -111,6 +117,8 @@ function Specter:play_heartbeat()
   self.heartbeat:PlayEx(volume, pitch)
 
   timer.Create(end_timer, self:read_number(defaults.heartbeat_length, 0.68) * 100 / pitch, 1, end_beat)
+
+  self:beat_low_health(interval)
 end
 
 --- Stops the heartbeat if it has been playing.

@@ -120,14 +120,20 @@
 --   `Specter:effects_active()`, whether the local player is in the game with a character, out of
 --   the intro and the main menu; `Specter:is_first_person()`, whether they also see through their
 --   own eyes, alive and not observing; and `Specter:get_health_fraction()`, their health from 0
---   to 1.
+--   to 1, the one place Specter reads the condition of the player. A plugin that owns that
+--   condition answers the GetPlayerHealthFraction hook with a number from 0 to 1, which then drives
+--   the low health picture, the saturation drain, the motion blur and the heartbeat, and reports
+--   the hits of the player with `Specter:surge_low_health(fraction)`.
+-- * `EFFECT:stop()`: called once, inside `pcall`, when an error stops the effect, to take away
+--   what it keeps on the screen or running outside its passes: its layers, timers and sounds. An
+--   error in it is reported and goes no further.
 --
 -- Every method and pass function of an effect runs inside `pcall`: one that raises an error is
 -- reported once with the id of the effect, the render targets Specter pushed are popped, the blend
 -- override and the scissor rectangle are turned off, the stencil test is turned off and its state
 -- put back (`Specter:reset_stencil`, which a `draw` function that uses the stencil also ends with),
--- and the effect is neither drawn nor updated again until it is registered again (a refresh of its
--- file does that); the other effects are not affected. Specter writes its own fields onto the
+-- its `stop` method runs, and the effect is neither drawn nor updated again until it is registered
+-- again (a refresh of its file does that); the other effects are not affected. Specter writes its own fields onto the
 -- effect table, which an effect does not use for anything else: `id`, `owned`, `free_parameters`,
 -- `steps`, `active`, `failed`, `render_targets` and `targets_made`, and `reads`, `order` and
 -- `settings_order` where the file sets none.
@@ -222,9 +228,10 @@
 --     threshold.
 --   * 'bloom_radius' ('mix', 16, 1 to 64, passive): how far the glow reaches, in pixels of a 1080p
 --     picture; larger costs more blur passes.
--- * 'grade', pass 300 ('specter/grade' and its lean variant), no gate: color, tone and the camera
---   effects in one pass, reading the parameters of 'grain', 'chromatic_aberration', 'sharpen',
---   'bloom' and 'vignette'; without the shaders it falls back to `DrawColorModify`.
+-- * 'grade', pass 300 ('specter/grade' and its lean and edge variants), no gate: color, tone, the
+--   camera effects and the edge tint in one pass, reading the parameters of 'grain',
+--   'chromatic_aberration', 'sharpen', 'bloom' and 'vignette'; without the shaders it falls back to
+--   `DrawColorModify`.
 --   * 'exposure' ('add', 0, -4 to 4): stops of light; +1 doubles it, -1 halves it.
 --   * 'multiply_color' ('add', black): each channel's light times 1 plus the channel over 255; a
 --     light color warms or cools everything in proportion.
@@ -246,6 +253,15 @@
 --   * 'brightness' ('add', 0, -1 to 1): added to every perceptual level.
 --   * 'add_color' ('add', black): the color over 255 added to every perceptual level;
 --     Color(0, 1, 4) is a faint blue cast that lifts the blacks a little.
+--   * 'edge_tint' ('max', 0, 0 to 3): how far the edges of the picture are mixed toward the
+--     'edge_tint_color', which keeps the light and dark of the picture under it, after the colors
+--     are graded, so that it keeps its color in a gray picture. It is the same from the middle of
+--     every side to the corners and fades out toward an ellipse half the way to the middle of
+--     every side, never touching the middle third: 0.3 is a clear tint, 1 three quarters of the way
+--     to the color, and above 1 the full color reaches further in. From 1/6 up it also keeps the
+--     color fringes of the chromatic aberration in color however gray the picture is (below it
+--     they are graded with the picture). The low health effect pulses it.
+--   * 'edge_tint_color' ('mix', Color(150, 0, 0), passive): the color the edges are pulled toward.
 -- * 'grain', no pass: film grain, drawn by the grade. Allowed by 'specter_grain', switched and
 --   scaled by 'grain_effect' and 'grain_effect_strength'.
 --   * 'grain' ('max', 0, 0 to 1, scaled): one pixel of a 1080p picture, moving 24 times a second,
@@ -253,8 +269,16 @@
 -- * 'chromatic_aberration', no pass: color fringes, drawn by the grade. Allowed by
 --   'specter_chromatic_aberration', switched and scaled by 'chromatic_aberration_effect' and
 --   'chromatic_aberration_effect_strength'.
---   * 'chromatic_aberration' ('max', 0, 0 to 20, scaled): how far red and blue split at the corners,
---     in pixels of a 1080p picture; none at the center; 2 to 3 is a cheap lens.
+--   * 'chromatic_aberration' ('max', 0, 0 to 40, scaled): how far red and blue split at the corners,
+--     in pixels of a 1080p picture; none at the center; 2 to 3 is a cheap lens, 12 a blow to the
+--     head.
+--   * 'chromatic_aberration_radius' ('mix', 0, 0 to 0.95, passive): where the split starts, as a
+--     fraction of the way from the center to the middle of each side, on an ellipse of the shape of
+--     the screen; at 0 it grows from the center, above it the picture inside the radius is left
+--     alone and the split grows from there to the corners; 0.5 keeps the middle third clean. The
+--     radius is one for the aberration of every layer ('mix'): a layer of a higher priority changes
+--     the clean area for all of them, and while the low health picture sets its radius it takes the
+--     middle away from the aberration of the look and of every other layer.
 -- * 'sharpen', no pass: sharpening, drawn by the grade. Allowed by 'specter_sharpen', switched and
 --   scaled by 'sharpen_effect' and 'sharpen_effect_strength'.
 --   * 'sharpen' ('max', 0, 0 to 2, scaled): sharpening of fine detail, from the neighbors one pixel
@@ -269,10 +293,19 @@
 --   switched and scaled by 'motion_blur_effect' and 'motion_blur_effect_strength'; the player opts
 --   in, the switch being off until they turn it on, and no layer draws motion blur meanwhile.
 --   * 'motion_blur' ('max', 0, 0 to 1, scaled): the picture smears with the frames before it.
--- * 'low_health', no pass: the colors drain and the picture blurs as health drops, gray when dead.
---   Allowed by 'specter_low_health', switched and scaled by 'low_health_effect' and
---   'low_health_effect_strength'. Its `update` gives the 'low_health' layer ('saturation' and
---   'motion_blur', which blurs the picture only for a player who has the motion blur on).
+-- * 'low_health', no pass: the colors drain and the picture blurs as health drops, gray when dead;
+--   below 40 percent of their health (`edge_health` of `Specter.defaults`) the edges of the picture
+--   split into color fringes and turn red, a red that swells with the heartbeat (or calmly while
+--   no heartbeat is heard), and every hit raises both for a moment before they settle back: the
+--   fringes and the 'edge_tint' to three times their level, the red on screen less than that at
+--   the rim, where it saturates, and three times further in, so that it also spreads inward
+--   (`lib/cl_low_health.lua`). At the default `edge_radius` the middle third of the screen gets no
+--   fringes from it. Allowed by 'specter_low_health', switched and scaled by 'low_health_effect'
+--   and 'low_health_effect_strength'. Its `update` gives the 'low_health' layer ('saturation' and
+--   'motion_blur', which blurs the picture only for a player who has the motion blur on) and
+--   starts the 'low_health_radius' layer ('chromatic_aberration_radius') and, once it is in, the
+--   'low_health_edges' layer ('edge_tint' and 'chromatic_aberration'); a hit sets the
+--   'low_health_surge' layer. The fringes also follow the gate of the chromatic aberration.
 -- * 'heartbeat', no pass: a heartbeat that speeds up as health drops. Allowed by
 --   'specter_heartbeat', switched and made louder by 'heartbeat_effect' and
 --   'heartbeat_effect_strength'. Its `update` starts and stops it (`lib/cl_heartbeat.lua`).

@@ -110,6 +110,11 @@ function EFFECT:update()
   Specter:set_layer('underwater', layer_values, layer_options)
 end
 
+--- Takes the 'underwater' layer away at once when an error stops the effect.
+function EFFECT:stop()
+  Specter:remove_layer('underwater')
+end
+
 --- Computes the constants from the final values and the screen size (c11 to c14 in order): the
 -- submersion, the phase, the shift of the wobble in u and v; the scale of the picture about its
 -- center and the reach of the blur in u and v; the light the water passes per channel and the

@@ -14,7 +14,7 @@ fr:
         desc: "Combien de secondes l'image met à passer à un nouveau style visuel."
       low_health:
         name: "Autoriser l'effet de santé faible"
-        desc: "Autorise les couleurs à s'atténuer à mesure qu'un joueur perd de la santé, et l'écran à passer au gris à sa mort. L'image devient aussi floue pour les joueurs qui ont activé le flou de mouvement."
+        desc: "Autorise les couleurs à s'atténuer à mesure qu'un joueur perd de la santé, et l'écran à passer au gris à sa mort. L'image devient aussi floue pour les joueurs qui ont activé le flou de mouvement. Avec très peu de santé, les bords de l'écran rougissent au rythme du cœur et se séparent en franges colorées, plus fort un instant à chaque coup ; les franges nécessitent aussi que l'aberration chromatique soit autorisée."
       heartbeat:
         name: "Autoriser les battements de cœur"
         desc: "Autorise les joueurs à entendre des battements de cœur qui s'accélèrent à mesure que leur santé baisse."
@@ -57,7 +57,7 @@ fr:
         desc: "Autorise les effets ci-dessous. Désactivé, aucun d'eux n'est appliqué."
       low_health:
         name: "Effet de santé faible"
-        desc: "Atténue les couleurs à mesure que votre santé baisse, et rend l'image floue si le flou de mouvement est activé."
+        desc: "Atténue les couleurs à mesure que votre santé baisse, et rend l'image floue si le flou de mouvement est activé. Avec très peu de santé, les bords de l'écran rougissent au rythme de votre cœur et se séparent en franges colorées, plus fort un instant quand vous êtes touché."
         strength:
           name: "Intensité de l'effet de santé faible"
           desc: "Intensité de l'effet de santé faible, en pour cent."

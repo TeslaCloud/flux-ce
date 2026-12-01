@@ -38,7 +38,7 @@ const master_setting = 'specter_effects'
 const category = 'settings.categories.specter'
 
 const default_order = 1000
-const method_keys = { 'prepare', 'fallback', 'update' }
+const method_keys = { 'prepare', 'fallback', 'update', 'stop' }
 const table_keys = { 'parameters', 'reads', 'defaults', 'extra_settings' }
 const number_keys = { 'order', 'settings_order', 'max_strength' }
 const string_keys = { 'config', 'setting', 'strength' }
@@ -384,11 +384,13 @@ end
 --
 -- The methods, each optional: `prepare(values)` when the final values are computed while a pass
 -- is active, `fallback(values)` in place of the passes while a shader of theirs is unavailable,
--- and `update()` on the lazy tick (see `Specter:update_effects`). Every method and function of a
--- pass runs protected: one that raises an error is reported once with the id of the effect, every
--- render target the pipeline pushed is popped, the render state a failed pass may have left on is
--- turned off (see `lib/cl_pipeline.lua`), and the effect is neither drawn nor updated again until
--- it is registered again (a refresh of its file does that), while the other effects go on.
+-- `update()` on the lazy tick (see `Specter:update_effects`), and `stop()` when an error stops the
+-- effect (see `Specter:fail_effect`). Every method and function of a pass runs protected: one that
+-- raises an error is reported once with the id of the effect, every render target the pipeline
+-- pushed is popped, the render state a failed pass may have left on is turned off (see
+-- `lib/cl_pipeline.lua`), the `stop` method of the effect runs, and the effect is neither drawn nor
+-- updated again until it is registered again (a refresh of its file does that), while the other
+-- effects go on.
 --
 -- Registering an effect again replaces its definition; parameters the earlier definition declared
 -- and the later one does not list stay registered as free parameters, which no gate affects. A
@@ -466,19 +468,34 @@ function Specter:register_effect(id, definition)
   return true
 end
 
---- Stops an effect whose method or pass raised an error: reports the error once with the id of
--- the effect, and the effect is neither drawn nor updated again until it is registered again.
+--- Stops an effect whose method or pass raised an error: reports the error with the id of the
+-- effect, and the effect is neither drawn nor updated again until it is registered again. The
+-- first time, the `stop` method of the effect, if it has one, runs inside `pcall` to take away what
+-- the effect keeps on the screen or running; an error in it is reported and goes no further.
 -- @warning [Internal]
 -- @param effect [Map effect definition]
 -- @param stage [String what raised the error: 'update', 'prepare', 'shader' or 'pass']
 -- @param message [Any the error]
 -- @return [Boolean false]
 function Specter:fail_effect(effect, stage, message)
+  local stopping = !effect.failed
+
   effect.failed = true
   effect.active = false
 
   ErrorNoHalt("Specter: the '"..effect.id.."' effect raised an error in its "..stage..' and is stopped until it is '
     ..'registered again: '..tostring(message)..'\n')
+
+  local stop = effect.stop
+
+  if stopping and stop then
+    local ran, stop_message = pcall(stop, effect)
+
+    if !ran then
+      ErrorNoHalt("Specter: the '"..effect.id.."' effect raised an error in its stop as well: "
+        ..tostring(stop_message)..'\n')
+    end
+  end
 
   self:invalidate()
 
@@ -690,14 +707,45 @@ function Specter:is_first_person()
   return !client:get_nv('observer') and client:GetObserverMode() == OBS_MODE_NONE
 end
 
---- Returns how much of their health the local player has left.
--- @return [Number 1 at full health or above, 0 with no health left or dead]
+--- Returns a health of the local player as a fraction of their maximum health, from 0 to 1: the
+-- stock source of `Specter:get_health_fraction`, also used for the health a hit leaves.
+-- @param health [Number a health of the local player]
+-- @return [Number 0 to 1]
+function Specter:get_stock_health_fraction(health)
+  return math.Clamp(health / math.max(PLAYER:GetMaxHealth(), 1), 0, 1)
+end
+
+--- Returns how much of their health the local player has left, the one place Specter reads their
+-- condition from: the answer of the GetPlayerHealthFraction hook when a handler gives a finite
+-- number, otherwise their health over their maximum health; 0 while they are dead. The low health
+-- picture, the saturation drain, the motion blur and the heartbeat all follow it. Called on the lazy
+-- tick, at the swells of the low health picture and the beats of the heartbeat, and at each hit,
+-- never on a frame.
+-- @return [Number 1 at full health or above, 0 with no health left or dead, Boolean true when a
+--   handler of GetPlayerHealthFraction gave it]
 function Specter:get_health_fraction()
   local client = PLAYER
 
   if !IsValid(client) or !client:Alive() then
-    return 0
+    return 0, false
   end
 
-  return math.Clamp(client:Health() / math.max(client:GetMaxHealth(), 1), 0, 1)
+  --- Lets a plugin that owns the condition of the local player say how much of their health they
+  -- have left, in place of the health and maximum health of the player, for the low health
+  -- picture, the saturation drain, the motion blur and the heartbeat of Specter. Called on the
+  -- client on the lazy tick, at the swells of the low health picture and the beats of the
+  -- heartbeat, and at each hit, never on a frame, and not while the player is dead. The first
+  -- handler that returns a value decides; a finite number is clamped to 0 to 1, anything else
+  -- leaves the fraction to the health of the player. A plugin that answers it reports the hits of
+  -- the player with `Specter:surge_low_health`, and the 'player_hurt' game event then surges with
+  -- its answer.
+  -- @param client [Player the local player]
+  -- @return [Number 0 (no health left) to 1 (full health), or nil for the health of the player]
+  local answer = hook.Run('GetPlayerHealthFraction', client)
+
+  if is_finite(answer) then
+    return math.Clamp(answer, 0, 1), true
+  end
+
+  return self:get_stock_health_fraction(client:Health()), false
 end

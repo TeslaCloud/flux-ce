@@ -1,7 +1,7 @@
 --- Client-side hooks of Specter: the lazy tick that looks up the gates and runs the updates of the
 -- effects, the frame that draws the passes, the change of the screen size, the view effects, the
--- settings of the effects, the configs and settings the gates follow, and the choices of the
--- 'specter_look' config in the config editor.
+-- hits the local player takes, the settings of the effects, the configs and settings the gates
+-- follow, and the choices of the 'specter_look' config in the config editor.
 
 const FrameTime = FrameTime
 const GetViewEntity = GetViewEntity
@@ -9,6 +9,8 @@ const GetViewEntity = GetViewEntity
 local state = Specter.state
 local view = Specter.view
 local view_state = Specter.view_state
+
+gameevent.Listen('player_hurt')
 
 --- Looks up the gates of the effects, runs the `update` method of the effects that have one, and
 -- computes the final values, which runs the AdjustScreenEffects hook. Eight times a second while
@@ -44,6 +46,55 @@ end
 function Specter:OnScreenSizeChanged(_old_width, _old_height)
   self:reset_targets()
   self:invalidate()
+end
+
+--- Returns how much of their health the local player has after a hit, from their health and the
+-- health of the 'player_hurt' game event. The event carries the health left after the hit in one
+-- byte, its remainder modulo 256, and the health of the player may arrive before or after it; the
+-- health after the hit is taken as the largest value up to the player's health that has that
+-- remainder, which is right either way while the player's health is below 256, and at any health
+-- for a hit below 256. A health of the player below what the event reports (a later hit that
+-- arrived first) is taken as it is while it is below the byte, which it always is when the event
+-- reports less than 256; otherwise it is taken as the largest value up to it with that remainder,
+-- less than 256 below it (with a maximum of 400, the player's 290 against an event of 300, byte 44,
+-- gives 44), so the hit surges as from that lower health, or shows nothing when that value is 0.
+-- @param client [Player the local player]
+-- @param reported [Any the health of the game event]
+-- @return [Number 0 to 1]
+local function hit_fraction(client, reported)
+  local health = client:Health()
+
+  if isnumber(reported) then
+    local after = health - (health - reported) % 256
+
+    if after >= 0 then
+      health = after
+    end
+  end
+
+  return Specter:get_stock_health_fraction(health)
+end
+
+--- Raises the edges of the low health picture when the local player is hurt, as soon as the
+-- server's game event arrives, from the health the event and the player give; while a handler of
+-- GetPlayerHealthFraction answers, from its answer instead, and the health of the event is not
+-- read. A hit that kills shows nothing.
+-- @param data [Map the game event: userid (Number of the player hurt), attacker (Number), health
+--   (Number left after the hit, modulo 256)]
+function Specter:player_hurt(data)
+  local client = PLAYER
+
+  if !IsValid(client) or data.userid != client:UserID() then return end
+
+  local fraction, answered = self:get_health_fraction()
+
+  if !answered then
+    fraction = hit_fraction(client, data.health)
+  end
+
+  if fraction <= 0 then return end
+
+  self:surge_low_health(fraction)
 end
 
 --- Registers the master switch and the settings of every effect, in the order of their

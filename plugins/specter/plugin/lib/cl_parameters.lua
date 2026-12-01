@@ -612,7 +612,9 @@ function Specter:set_layer(id, layer_values, options)
   return true
 end
 
---- Fades a layer out and then forgets it. Does nothing if there is no such layer.
+--- Fades a layer out and then forgets it. Does nothing if there is no such layer. A layer that is
+-- fading out already keeps its fade unless this one ends sooner, in which case it fades out from
+-- where it is in the time given; a fade of 0 forgets it at once.
 -- @param id [String layer id]
 -- @param fade=0 [Number seconds]
 function Specter:remove_layer(id, fade)
@@ -636,7 +638,7 @@ function Specter:remove_layer(id, fade)
     return
   end
 
-  if layer.removing then return end
+  if layer.removing and now + fade >= layer.fade_start + layer.fade_length then return end
 
   layer.removing = true
   layer.weight_to = 0

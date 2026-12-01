@@ -46,3 +46,8 @@ EFFECT.defaults = {
 function EFFECT:update()
   Specter:update_view_effects()
 end
+
+--- Puts the view back when an error stops the effect.
+function EFFECT:stop()
+  Specter:reset_view()
+end

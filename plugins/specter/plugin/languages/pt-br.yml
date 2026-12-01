@@ -14,7 +14,7 @@ pt-br:
         desc: Quantos segundos a imagem leva para mudar para um novo estilo visual.
       low_health:
         name: Permitir efeito de vida baixa
-        desc: Permite que as cores desbotem conforme o jogador perde vida, e que a tela fique cinza quando ele morre. A imagem também fica desfocada para os jogadores que ativaram o desfoque de movimento.
+        desc: Permite que as cores desbotem conforme o jogador perde vida, e que a tela fique cinza quando ele morre. A imagem também fica desfocada para os jogadores que ativaram o desfoque de movimento. Com muito pouca vida, as bordas da tela ficam vermelhas no ritmo do coração e se separam em franjas coloridas, mais fortes por um momento a cada golpe; as franjas também precisam que a aberração cromática esteja permitida.
       heartbeat:
         name: Permitir batimentos cardíacos
         desc: Permite que os jogadores ouçam batimentos cardíacos que aceleram conforme a vida diminui.
@@ -57,7 +57,7 @@ pt-br:
         desc: Permite os efeitos abaixo. Desativado, nenhum deles é aplicado.
       low_health:
         name: Efeito de vida baixa
-        desc: Desbota as cores conforme sua vida diminui, e desfoca a imagem se o desfoque de movimento estiver ativado.
+        desc: Desbota as cores conforme sua vida diminui, e desfoca a imagem se o desfoque de movimento estiver ativado. Com muito pouca vida, as bordas da tela ficam vermelhas no ritmo do seu coração e se separam em franjas coloridas, mais fortes por um momento quando você é atingido.
         strength:
           name: Intensidade do efeito de vida baixa
           desc: A intensidade do efeito de vida baixa, em porcentagem.

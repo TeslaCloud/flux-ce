@@ -14,7 +14,7 @@ en:
         desc: How many seconds the picture takes to change to a new look.
       low_health:
         name: Allow Low Health Effect
-        desc: Allow the colors to drain as a player loses health, and the screen to turn gray when they die. The picture also blurs for players who have the motion blur on.
+        desc: Allow the colors to drain as a player loses health, and the screen to turn gray when they die. The picture also blurs for players who have the motion blur on. At very low health the edges of the screen turn red, pulsing with the heartbeat, and split into color fringes, both stronger for a moment with every hit; the fringes also need the chromatic aberration to be allowed.
       heartbeat:
         name: Allow Heartbeat
         desc: Allow players to hear a heartbeat that speeds up as their health drops.
@@ -57,7 +57,7 @@ en:
         desc: Allow the effects below. When off, none of them is applied.
       low_health:
         name: Low health effect
-        desc: Drain the colors as your health drops, and blur the picture if the motion blur is on.
+        desc: Drain the colors as your health drops, and blur the picture if the motion blur is on. At very low health the edges of the screen turn red, pulsing with your heartbeat, and split into color fringes, both stronger for a moment when you are hit.
         strength:
           name: Low health effect strength
           desc: How strong the low health effect is, in percent.

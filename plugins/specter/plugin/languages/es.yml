@@ -14,7 +14,7 @@ es:
         desc: Cuántos segundos tarda la imagen en pasar a un nuevo estilo visual.
       low_health:
         name: Permitir efecto de salud baja
-        desc: Permite que los colores se apaguen a medida que un jugador pierde salud, y que la pantalla se vuelva gris al morir. La imagen también se desenfoca para los jugadores que tienen activado el desenfoque de movimiento.
+        desc: Permite que los colores se apaguen a medida que un jugador pierde salud, y que la pantalla se vuelva gris al morir. La imagen también se desenfoca para los jugadores que tienen activado el desenfoque de movimiento. Con muy poca salud, los bordes de la pantalla se tiñen de rojo al ritmo del corazón y se separan en franjas de color, con más fuerza por un momento con cada impacto; las franjas también necesitan que la aberración cromática esté permitida.
       heartbeat:
         name: Permitir latidos
         desc: Permite que los jugadores oigan un latido que se acelera a medida que baja su salud.
@@ -57,7 +57,7 @@ es:
         desc: Permite los efectos de abajo. Si está desactivado, no se aplica ninguno.
       low_health:
         name: Efecto de salud baja
-        desc: Apaga los colores a medida que baja tu salud, y desenfoca la imagen si el desenfoque de movimiento está activado.
+        desc: Apaga los colores a medida que baja tu salud, y desenfoca la imagen si el desenfoque de movimiento está activado. Con muy poca salud, los bordes de la pantalla se tiñen de rojo al ritmo de tu corazón y se separan en franjas de color, con más fuerza por un momento cuando recibes un impacto.
         strength:
           name: Intensidad del efecto de salud baja
           desc: Lo intenso que es el efecto de salud baja, en porcentaje.

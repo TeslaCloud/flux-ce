@@ -32,3 +32,8 @@ EFFECT.defaults = {
 function EFFECT:update()
   Specter:update_heartbeat()
 end
+
+--- Stops the heartbeat when an error stops the effect.
+function EFFECT:stop()
+  Specter:stop_heartbeat()
+end
