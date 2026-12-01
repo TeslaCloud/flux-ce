@@ -16,7 +16,8 @@ Package:describe(function(s)
     'lib/cl_blur.lua',
     'lib/cl_circle.lua',
     'lib/cl_svg_parser.lua',
-    'lib/cl_svg.lua'
+    'lib/cl_svg.lua',
+    'lib/cl_logo.lua'
   }
   s.website     = 'https://teslacloud.net'
   s.license     = 'MIT'

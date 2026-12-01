@@ -197,6 +197,23 @@ function PANEL:Paint(w, h)
 end
 ```
 
+### Shadow.teslacloud_logo(x, y, size, color, background_color)
+
+Draws the TeslaCloud logo into a square with Shadow's own shapes, without a raster: a rounded
+box for the background, four circles for the bumps of the cloud and a box that fills the cloud
+between and below them and gives it its flat bottom. The shapes are fractions of the side,
+fitted to the logo's drawing, so the logo is sharp at any size. Six draws, 30 engine calls,
+nothing allocated. The cloud is five overlapping shapes: a translucent cloud color, or the
+surface alpha multiplier, shows where they overlap.
+
+- `x`, `y`: Number, the top left corner of the square; `size`: Number, its side.
+- `color`: Color of the cloud, nil for `Color(254, 254, 254)`.
+- `background_color`: Color of the background, nil for `Color(34, 34, 34)`.
+
+```lua
+Shadow.teslacloud_logo(w * 0.5 - 64, h * 0.5 - 64, 128)
+```
+
 ### Shadow.set_blur_fps(fps)
 
 Sets how often the shared blur is refreshed at most, in refreshes per second; default 24, 0
@@ -543,6 +560,7 @@ Engine calls per draw, with the shaders available:
 | shared blur | 3 more |
 | scanlines | 3 more (`RealTime` and the two calls of a constant change: the lines move every frame) |
 | texture | none, 1 more when it differs from the last one drawn with |
+| TeslaCloud logo | 30: two boxes and four circles, each resending its constants |
 
 A box or line without border, scanlines and texture is drawn by a lean variant of the box
 shader (16 instructions per pixel with four equal radii, 22 otherwise, against 64 for the full
