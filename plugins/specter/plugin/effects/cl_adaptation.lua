@@ -85,8 +85,8 @@ const get_tone_mapping_scale = render.GetToneMappingScaleLinear
 const set_goal_tone_mapping_scale = render.SetGoalToneMappingScale
 const draw_pass = Shadow.draw_pass
 const layer_id = 'adaptation'
-const stops_per_log = 2.2 / math.log(2)
-const inverse_log_2 = 1 / math.log(2)
+const stops_per_log = 2.2 / math_log(2)
+const inverse_log_2 = 1 / math_log(2)
 const most_samples = 1024
 const weight_falloff = 0.5
 const midtones_per_stop = 0.5
@@ -301,12 +301,12 @@ end
 -- its kind.
 function EFFECT:update()
   local strength = values.adaptation or 0
-  local engine = is_hdr_enabled()
+  local hdr = is_hdr_enabled()
 
-  if !self.active or strength <= 0 or !Specter:effects_active() or engine != self.engine then
+  if !self.active or strength <= 0 or !Specter:effects_active() or hdr != self.engine then
     release(self)
 
-    self.engine = engine
+    self.engine = hdr
 
     return
   end
@@ -331,7 +331,7 @@ function EFFECT:update()
   local called = called_stops(reading, followed)
   local brighten, darken = values.adaptation_brighten * strength, values.adaptation_darken * strength
 
-  if engine then
+  if hdr then
     move_engine(self, called, brighten, darken)
   else
     move_layer(self, called, brighten, darken)
