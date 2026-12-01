@@ -35,10 +35,13 @@ ClientSettings.types = types
 -- })
 -- ```
 -- The values of a setting have to be booleans, numbers or strings. A type without a sanitize
--- function is reported and not registered.
+-- function is reported and not registered. A type whose settings only show something, as
+-- 'info' does, sets `read_only = true` and has a sanitize function that accepts nothing:
+-- its settings then store nothing, and their row in the menu has no reset button.
 -- @param id [String unique type id]
 -- @param data [Map type definition: sanitize(setting, value) and the optional
---   setup(setting), get_default(setting) and create_control(setting, parent, value, on_change)]
+--   setup(setting), get_default(setting), create_control(setting, parent, value, on_change)
+--   and read_only (Boolean)]
 function ClientSettings:register_type(id, data)
   if !isstring(id) or !istable(data) or !isfunction(data.sanitize) then
     ErrorNoHalt("Not registering the '"..tostring(id).."' setting type! It needs a string id and a sanitize "..
@@ -101,6 +104,19 @@ end
 --   -- The server can read it with target:get_setting('my_plugin_clock_format').
 --   networked = true
 -- })
+--
+-- ClientSettings:register_setting('game_antialiasing', {
+--   type = 'info',
+--   category = 'settings.categories.specter',
+--   name = 'settings.specter.game_antialiasing.name',
+--   description = 'settings.specter.game_antialiasing.desc',
+--   -- Read when the row is shown and a few times a second while it is.
+--   text = function(_setting)
+--     local level = GetConVar('mat_antialias'):GetInt()
+--
+--     return level > 1 ? level..'x' : t'settings.specter.game_antialiasing.off'
+--   end
+-- })
 -- ```
 -- @param id [String unique setting id, also the key its value is saved under]
 -- @param data [Map setting definition. type (String) is required. Optional:
@@ -108,11 +124,13 @@ end
 --   'settings.categories.general' by default), name (String phrase, the id by default),
 --   description (String phrase, shown as a tooltip), networked (Boolean send the value to
 --   the server; the server takes only the settings it has registered itself, so a networked
---   setting is registered in shared code), visible (Function(setting) return a falsy value to
---   leave the setting out of the menu; clientside), on_change (Function(value, old_value,
---   setting) called on the client when the value changes). By type: min (0), max (100) and
---   decimals (0) for 'number'; choices (List of values or of { value, name } tables) for
---   'choice'; max_length (128) for 'string']
+--   setting is registered in shared code), visible
+--   (Function(setting) return a falsy value to leave the setting out of the menu; clientside),
+--   on_change (Function(value, old_value, setting) called on the client when the value
+--   changes). By type: min (0), max (100) and decimals (0) for 'number'; choices (List of
+--   values or of { value, name } tables) for 'choice'; max_length (128) for 'string'; text
+--   (Function(setting) returning the String the row shows, called on the client) for 'info',
+--   where it is required]
 -- @return [Map the registered setting, or nil if it could not be registered]
 function ClientSettings:register_setting(id, data)
   if !isstring(id) or !istable(data) then return end

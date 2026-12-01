@@ -1,7 +1,37 @@
 --- Registers the types of settings that come with the Client Settings package: 'boolean',
--- 'number', 'choice' and 'string'. Each of them checks the values of its settings on both
--- realms and creates the control that edits such a setting in the settings menu on the
--- client.
+-- 'number', 'choice', 'string' and 'info'. Each of the first four checks the values of its
+-- settings on both realms and creates the control that edits such a setting in the settings
+-- menu on the client.
+--
+-- 'info' is read only: its row shows the String that the `text` function of the setting returns
+-- for the setting, such as the antialiasing level of the game, read when the row is shown and
+-- four times a second while it is. Such a setting accepts no value, so it stores nothing, the
+-- server keeps nothing of it and its row has no reset button: `ClientSettings:get` returns
+-- false for it, `ClientSettings:set` changes nothing and returns false, `ClientSettings:reset`
+-- forgets a value saved earlier under the same id by a setting of another type and returns
+-- true, and `ClientSettings:is_default` returns true. See `ClientSettings:register_setting` for
+-- an example.
+
+const RealTime = RealTime
+const info_interval = 0.25
+
+--- Shows the text of an 'info' setting again if it has changed, at most every
+-- `info_interval` seconds. The Think function of the label that create_control makes.
+-- @param label [Panel DLabel of the row]
+local function refresh_info(label)
+  local cur_time = RealTime()
+
+  if cur_time < label.next_refresh then return end
+
+  label.next_refresh = cur_time + info_interval
+
+  local text = label.setting.text(label.setting)
+
+  if text != label.shown_text then
+    label.shown_text = text
+    label:SetText(text)
+  end
+end
 
 ClientSettings:register_type('boolean', {
   --- Returns the default of a boolean setting that does not define one.
@@ -212,5 +242,47 @@ ClientSettings:register_type('string', {
     end
 
     return text_entry
+  end
+})
+
+ClientSettings:register_type('info', {
+  read_only = true,
+  --- Refuses an info setting without a text function.
+  -- @param setting [Map setting definition]
+  -- @return [Boolean false if the setting has no text function, nothing otherwise]
+  setup = function(setting)
+    if !isfunction(setting.text) then
+      return false
+    end
+  end,
+  --- Returns the default of every info setting, which is all that ClientSettings:get returns
+  -- for one.
+  -- @param _setting [Map setting definition]
+  -- @return [Boolean false]
+  get_default = _setting -> false,
+  --- Accepts no value.
+  -- @param _setting [Map setting definition]
+  -- @param _value [Any value to check]
+  -- @return [Nil]
+  sanitize = function(_setting, _value) end,
+  --- Creates a label that shows the text of the setting and keeps it current while it is
+  -- shown. Clientside only.
+  -- @param setting [Map setting definition]
+  -- @param parent [Panel row of the settings menu to create the control in]
+  -- @param _value [Boolean false]
+  -- @param _on_change [Function not called]
+  -- @return [Panel the created DLabel]
+  create_control = function(setting, parent, _value, _on_change)
+    local label = vgui.Create('DLabel', parent)
+    label:SetFont(Theme.get_font('text_small'))
+    label:SetTextColor(Theme.get_color('text'))
+    label:SetContentAlignment(4)
+    label.setting = setting
+    label.shown_text = setting.text(setting)
+    label.next_refresh = RealTime() + info_interval
+    label:SetText(label.shown_text)
+    label.Think = refresh_info
+
+    return label
   end
 })

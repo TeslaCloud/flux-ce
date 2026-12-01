@@ -4,11 +4,13 @@
 --
 -- A setting is registered with `ClientSettings:register_setting`, at file level by the code
 -- that owns it, or from the `RegisterClientSettings` hook when it depends on something that
--- is only known once every plugin and the schema have loaded. It has a type ('boolean',
--- 'number', 'choice' or 'string' out of the box, more can be added with
--- `ClientSettings:register_type`), a default value, a category, a name and a description, and
--- optionally a function that decides whether the player sees it in the menu and a function
--- that is called when its value changes. The package registers the language setting itself.
+-- is only known once every plugin and the schema have loaded. It has a type, a category, a
+-- name and a description, and optionally a function that decides whether the player sees it
+-- in the menu. The types that come with the package are 'boolean', 'number', 'choice' and
+-- 'string', whose settings have a default value and optionally a function that is called when
+-- their value changes, and the read-only 'info', whose settings have instead a function that
+-- returns the text the menu shows, and which stores nothing; more types can be added
+-- with `ClientSettings:register_type`. The package registers the language setting itself.
 --
 -- The values live on the client. They are kept in the 'settings' file of the client data
 -- store (`Data.save`), so they follow the player from session to session and from server to

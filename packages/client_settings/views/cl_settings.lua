@@ -168,9 +168,10 @@ end
 vgui.Register('fl_settings', PANEL, 'fl_base_panel')
 
 --- The line of one setting in the settings menu (`fl_setting_row`): the name of the setting,
--- the control its type creates for it and a button that sets it back to its default.
--- Assign the setting with `set_setting`. The description of the setting is the tooltip of
--- the row. Derives from `fl_base_panel`.
+-- the control its type creates for it and a button that sets it back to its default. The
+-- row of a setting of a read-only type, such as 'info', has no reset button. Assign the
+-- setting with `set_setting`. The description of the setting is the tooltip of the row.
+-- Derives from `fl_base_panel`.
 local PANEL = {}
 PANEL.dark = false
 
@@ -233,10 +234,14 @@ function PANEL:set_dark(dark)
   self.dark = dark
 end
 
---- Sets the setting this row edits and creates the control for it.
+--- Sets the setting this row edits and creates the control for it. Hides the reset button
+-- if the type of the setting is read only.
 -- @param setting [Map setting definition]
 function PANEL:set_setting(setting)
+  local type_data = ClientSettings:find_type(setting.type)
+
   self.setting = setting
+  self.reset_button:SetVisible(type_data == nil or type_data.read_only != true)
 
   self.label:SetText(t(setting.name))
   self.label:SizeToContents()
