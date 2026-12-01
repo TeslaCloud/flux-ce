@@ -11,6 +11,8 @@
 // c17: sharpening strength (x), how far the four neighbors are in u and v (yz): one pixel of a
 //      1080p picture, at least one texel, 0 (w), so that yw and wz are the offsets along u and v
 // c18: vignette strength (x), vignette offset (y), vignette scale of u and v (zw)
+// The alpha of the output is that of the screen copy, at least 1/255, so that no pixel of the screen
+// is dropped: a pass is written nowhere its output alpha is 0. The material does not write alpha.
 // Every feature is neutral when its constants are 0 except the gain, the tints, the contrast and
 // the saturation, which Lua always sends; c17 and c18 hold sharpening and the vignette, so a
 // register that does not arrive leaves them out.
@@ -163,5 +165,5 @@ float4 main(PS_INPUT i) : COLOR {
   p -= inverted_grain * envelope;
 #endif
 
-  return float4(to_linear(saturate(p)), center.a);
+  return float4(to_linear(saturate(p)), max(center.a, 1.0 / 255));
 }

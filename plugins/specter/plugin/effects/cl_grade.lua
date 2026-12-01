@@ -93,10 +93,10 @@
 --
 -- Costs (instruction counts as `scripts/build.py` of Shadow prints them):
 --
--- * A look of colors and tone: one full-screen pass of the lean variant, 47 instructions, one
+-- * A look of colors and tone: one full-screen pass of the lean variant, 48 instructions, one
 --   texture read, one frame buffer copy. With nothing changing a frame costs the copy and the
 --   draw (three engine calls); the constants are sent only when they change.
--- * The handheld look: the full variant, 129 instructions, eight texture reads (the pixel, red,
+-- * The handheld look: the full variant, 130 instructions, eight texture reads (the pixel, red,
 --   blue, four neighbors and the bloom), and the bloom: the bright pass into a target a quarter
 --   of the screen per side (90 instructions, four reads) and the blur of that target (2 passes of
 --   the engine's blur asked for at 1080p; see `effects/cl_bloom.lua`). The bright pass leaves the
@@ -104,7 +104,7 @@
 --   quarter-size draw (the bright pass) and the blur. With grain, one call to `RealTime` per frame
 --   and a new grain phase sent 24 times a second, two engine calls each time: cheaper than a
 --   texture of noise, and the same grain at any frame rate.
--- * The underwater picture on top: one more full-screen pass before them (110 instructions,
+-- * The underwater picture on top: one more full-screen pass before them (111 instructions,
 --   nine reads) and one more copy, and its phase sent on every frame (two engine calls).
 
 const RealTime = RealTime

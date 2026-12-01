@@ -12,7 +12,11 @@
 // c14: the color of the water in perceptual space (xyz)
 // Lua scales the picture toward its center by the reach of the wobble and of the blur plus half a
 // texel, so that every read stays inside the picture; with nothing to reach the scale is 1.
-// The alpha written is that of the middle read, at the displaced position, not that of the pixel.
+// The alpha of the output is that of the middle read, at the displaced position, not that of the
+// pixel, and at least 1/255, so that no pixel of the screen is dropped: a pass is written nowhere its
+// output alpha is 0. The material does not write alpha. The max that lifts it takes all four
+// lanes, one instruction less than a max of the alpha alone, and keeps the color, which is never
+// negative.
 //
 // The order of operations, and the space of each step:
 //  1. shift the reading position by the wobble, two smooth waves per axis (uv);
@@ -75,5 +79,5 @@ float4 main(PS_INPUT i) : COLOR {
 
   p += submerged * caustics * ripple.x * ripple.y * ripple.z * ripple.w * luma * luma;
 
-  return float4(to_linear(saturate(p)), middle.a);
+  return max(float4(to_linear(saturate(p)), middle.a), float4(0, 0, 0, 1.0 / 255));
 }

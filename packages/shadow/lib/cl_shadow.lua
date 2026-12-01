@@ -674,7 +674,7 @@ function Shadow.create_material(shader, parameters)
 end
 
 --- Finds or creates the material of a full-screen pass, a pixel shader that reads a picture of the
--- screen and writes every pixel, for `Shadow.draw_pass`; once per shader and mounted build. The
+-- screen and runs on every pixel, for `Shadow.draw_pass`; once per shader and mounted build. The
 -- shader is named as for `Shadow.create_material` and the material is nil under the same
 -- conditions. As there, there is one pass material per shader id and mounted build, its
 -- `parameters` are fixed by the first call, and a later call whose parameters differ (nil and an
@@ -682,15 +682,23 @@ end
 -- texture that changes is bound with `material:SetTexture`. Its sampler 0 (`$basetexture`) is the
 -- screen effect texture, the copy of the frame buffer that `render.UpdateScreenEffectTexture()`
 -- refreshes, unless `parameters` names another texture; `$texture1` to `$texture3` are samplers 1
--- to 3. The material is opaque (no blending, no alpha test, no vertex color) and ignores the depth
--- buffer. Without `$vertexshader` the stock vertex shader passes the texture coordinates of the
--- quad.
+-- to 3. The material is opaque (no blending, no vertex color) and ignores the depth buffer.
+-- Without `$vertexshader` the stock vertex shader passes the texture coordinates of the quad.
+-- Alpha, two rules of the engine's shader. A pixel whose output alpha is 0 is dropped, color and
+-- stencil, whatever `$alphatested` says; an alpha of 1/255 and more is written. And the alpha of the
+-- output is written into the target only when `parameters` set `$writealpha` to 1 (an integer);
+-- without it the target keeps the alpha it had, while the first rule still looks at the output's
+-- alpha. A pass that has to cover every pixel therefore outputs an alpha that is never 0 (1, or the
+-- alpha it read raised to at least 1/255, which only keeps the pixel from being dropped), a pass
+-- that marks the stencil returns an alpha above 0 where it keeps a pixel, and a pass that keeps data
+-- in alpha sets `$writealpha` to 1, in every call that may create its material, and takes an
+-- encoding that never stores 0, in a target cleared to the encoding of its empty value.
 -- Color spaces: every texture is read through the sRGB conversion, so the shader receives linear
 -- values, and the output is written through it, so a shader that returns what it reads leaves the
--- picture unchanged (the `copy` shader). A shader that wants the gamma-encoded values sets
--- `$linearread_basetexture` (and `$linearread_texture1` to `$linearread_texture3`) to 1, which
--- reads the stored values as they are, and `$linearwrite` to 1, which writes its output as it
--- is; set both or neither, or the picture shifts by the power of 2.2.
+-- colors of the picture unchanged (the `copy` shader). A shader that wants the gamma-encoded values
+-- sets `$linearread_basetexture` (and `$linearread_texture1` to `$linearread_texture3`) to 1, which
+-- reads the stored values as they are, and `$linearwrite` to 1, which writes its output as it is;
+-- set both or neither, or the picture shifts by the power of 2.2.
 -- `Shadow.set_constants` (c11 to c14) and `Shadow.set_effect_constants` (c15 to c18) feed it.
 -- ```
 -- const combine_parameters = { ['$texture1'] = 'color/white' }
@@ -713,14 +721,16 @@ end
 -- covers the target with the texture coordinates 0 to 1 across it, so a pixel at x, y of a target
 -- w by h pixels large reads the texture at ((x + 0.5) / w, (y + 0.5) / h): the center of its own
 -- texel when the texture has the size of the target (a pass that returns what it reads reproduces
--- the screen exactly). In a target half the size of the texture per side that point is the corner
--- shared by the 2 by 2 texels the pixel covers, and one bilinear read averages them all. In a
--- target a quarter of the screen per side a pixel covers 4 by 4 texels and one bilinear read
+-- the colors of the screen exactly). A pixel whose output alpha is 0 is not written, color nor
+-- stencil, and alpha is written only by a material with `$writealpha` set to 1 (see
+-- `Shadow.create_pass_material`). In a target half the size of the texture per side that point is
+-- the corner shared by the 2 by 2 texels the pixel covers, and one bilinear read averages them all.
+-- In a target a quarter of the screen per side a pixel covers 4 by 4 texels and one bilinear read
 -- averages only the middle 2 by 2 of them; a bright pass that must not miss small lights takes
 -- four reads, one texel from that point along each diagonal, which together average all 16.
--- Refreshing the screen copy the material reads is
--- the caller's: call `render.UpdateScreenEffectTexture()` before the first pass that reads the
--- screen and after any pass whose result the next one reads, while no render target is pushed.
+-- Refreshing the screen copy the material reads is the caller's: call
+-- `render.UpdateScreenEffectTexture()` before the first pass that reads the screen and after any
+-- pass whose result the next one reads, while no render target is pushed.
 -- Draw from `RenderScreenspaceEffects` or wherever stock post-processing draws.
 -- ```
 -- render.UpdateScreenEffectTexture()

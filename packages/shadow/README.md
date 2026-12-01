@@ -255,10 +255,11 @@ alpha and writes through the sRGB conversion of the frame buffer, as stock draws
 
 ### Shadow.create_pass_material(shader, parameters)
 
-Finds or creates the material of a full-screen pass, named as for `Shadow.create_material` and
-nil under the same conditions. Its sampler 0 (`$basetexture`) is the screen effect texture unless
-`parameters` names another texture, `$texture1` to `$texture3` are samplers 1 to 3, it is opaque
-(no blending, no alpha test, no vertex color) and ignores the depth buffer. As for
+Finds or creates the material of a full-screen pass, named as for `Shadow.create_material` and nil
+under the same conditions. Its sampler 0 (`$basetexture`) is the screen effect texture unless
+`parameters` names another texture, `$texture1` to `$texture3` are samplers 1 to 3, it is opaque (no
+blending, no vertex color), ignores the depth buffer, writes no pixel, color or stencil, whose
+output alpha is 0, and writes alpha only with `$writealpha` set to 1. As for
 `Shadow.create_material`, there is one pass material per shader id and mounted build, its
 `parameters` are fixed by the first call, and a later call whose parameters differ gets the same
 material and is reported once with the differing keys. See
@@ -274,7 +275,9 @@ local combine = Shadow.create_pass_material('specter/combine', combine_parameter
 ### Shadow.draw_pass(material, target)
 
 Draws a pass material over the whole screen, or with `target` (an ITexture render target) over
-the whole of that target, which it pushes and pops. It does not refresh the screen copy: see
+the whole of that target, which it pushes and pops. It does not refresh the screen copy; a pixel
+whose output alpha is 0 is not written, stencil included, and alpha is written only by a material
+with `$writealpha` set to 1: see
 [Full-screen passes](#full-screen-passes).
 
 ```lua
@@ -608,7 +611,7 @@ them):
 | `blur`, `blur_vs20` | | the blurred background | 31, 18 |
 | `svg` | | SVG images with their effects, four samples of the raster per pixel | 98 |
 | `shape_vs20` | | the vertex shader of every shape: the vertex color turned linear | 26 |
-| `copy` | | the full-screen pass that returns the texel it reads, the starting point of a pass | 3 |
+| `copy` | | the full-screen pass that returns the texel it reads, the starting point of a pass | 4 |
 
 Most boxes are plain, so a large panel costs a pixel shader of 16 instructions per pixel; a
 border or scanlines switch the draw to the full shader without any extra engine call.
@@ -872,16 +875,38 @@ A pass is a pixel shader run once for every pixel of the screen, or of a render 
 picture of the screen: color grading, bloom, lens effects. `shaders/copy_ps20b.hlsl` is the
 smallest one, a pass that returns the texel it reads; start a pass from it.
 
-**The material.** `Shadow.create_pass_material(shader, parameters)` reads the screen effect
-texture (`render.GetScreenEffectTexture()`) as sampler 0, unless `$basetexture` in `parameters`
-names another texture, and takes up to three more textures as `$texture1` to `$texture3`
-(samplers 1 to 3). It is opaque: the output replaces the pixel, alpha included, without blending,
-alpha test or vertex color; the depth buffer is ignored. `Shadow.set_constants` and
-`Shadow.set_effect_constants` feed it, c11 to c18. Without `$vertexshader` the stock vertex shader
-passes the texture coordinate of the quad in `TEXCOORD0`. There is one pass material per shader
-id: its parameters are those of the first call, and a later call that asks for other ones (none
-after some included) gets the same material and is reported once with the keys that differ, so
+**The material.** `Shadow.create_pass_material(shader, parameters)` reads the screen effect texture
+(`render.GetScreenEffectTexture()`) as sampler 0, unless `$basetexture` in `parameters` names
+another texture, and takes up to three more textures as `$texture1` to `$texture3` (samplers 1 to
+3). It is opaque: the output replaces the color of the pixel, and its alpha with `$writealpha` (see
+Alpha below), without blending or vertex color; the depth buffer is ignored. `Shadow.set_constants`
+and `Shadow.set_effect_constants` feed it, c11 to c18. Without `$vertexshader` the stock vertex
+shader passes the texture coordinate of the quad in `TEXCOORD0`. There is one pass material per
+shader id: its parameters are those of the first call, and a later call that asks for other ones
+(none after some included) gets the same material and is reported once with the keys that differ, so
 two passes that share a shader share their parameters too.
+
+**Alpha.** Two rules of the engine's `screenspace_general` shader, which every pass material uses,
+decide what a pass does with alpha:
+
+1. A pixel whose output alpha is 0 is dropped, whatever `$alphatested` says: neither its color nor
+   its stencil is written, and the pixel keeps what it held. An alpha of 1/255 and more is written.
+2. A pass writes the alpha of its output into its target only when its `parameters` set
+   `$writealpha` to 1 (`{ ['$writealpha'] = 1 }`, an integer, as for `$linearread_texture1`).
+   Without it the target keeps the alpha it had, while rule 1 still looks at the output's alpha.
+
+So:
+
+- a pass that has to cover every pixel outputs an alpha that is never 0: 1, or the alpha it read
+  raised to at least 1/255, as `copy` does; without `$writealpha` that alpha is not stored, it only
+  keeps the pixel from being dropped;
+- a pass that marks the stencil returns an alpha above 0 wherever it keeps a pixel, and discards
+  the others with `clip`;
+- a pass that keeps data in alpha sets `$writealpha` to 1 and stores it in an encoding that never
+  stores 0 (1 minus a value that never reaches 1, or an offset), and a target that such a pass
+  writes only in part is cleared to the encoding of its empty value, so that the texels written and
+  those cleared read alike. Since there is one material per shader id, every call that may create
+  it passes `$writealpha`.
 
 **The copy.** The screen effect texture is a copy of the frame buffer, refreshed only by
 `render.UpdateScreenEffectTexture()`, and never by Shadow: the caller decides. Refresh it before
@@ -894,8 +919,8 @@ coordinates 0 to 1 across it: the pixel at x, y of a screen w by h pixels large 
 at ((x + 0.5) / w, (y + 0.5) / h), the center of its own texel, so no half-texel correction is
 needed (unlike `surface.DrawTexturedRectUV`, which shifts its coordinates by half a texel of the
 texture bound; see [Shadow.create_material](#shadowcreate_materialshader-parameters)), and the
-`copy` pass reproduces the screen exactly. A neighbor texel is one texel away: send
-`1 / ScrW(), 1 / ScrH()` as constants to step to it.
+`copy` pass reproduces the colors of the screen exactly and leaves its alpha as it was. A neighbor
+texel is one texel away: send `1 / ScrW(), 1 / ScrH()` as constants to step to it.
 
 **Into a render target.** `Shadow.draw_pass(material, target)` pushes the target, draws the same
 quad over the whole of it and pops it. The texture coordinates still run from 0 to 1 across the
