@@ -243,7 +243,7 @@ function PANEL:set_setting(setting)
   self.label_width = self.label:GetWide()
 
   if setting.description then
-    self:SetTooltip(t(setting.description))
+    self:set_wrapped_tooltip(t(setting.description))
   end
 
   self:create_control()

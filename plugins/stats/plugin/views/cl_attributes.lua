@@ -558,17 +558,14 @@ end
 
 --- Builds the tooltip of the row: the description of the attribute or the skill, the
 -- description of the given level or rank if there is one, and the effects an attribute
--- lists.
+-- lists, separated by blank lines.
 -- @param level [Number level the tooltip is for, boosts counted, or rank of a skill]
 -- @return [String]
 function PANEL:build_tooltip(level)
   local skill_table = self.skill_table
   local attribute_table = self.attribute_table
   local definition = skill_table or attribute_table
-  local wrap_font, wrap_width = 'DermaDefault', DermaScale.scale(420)
-  local lines = {}
-
-  table.Add(lines, util.wrap_text(translate(definition.description), wrap_font, wrap_width) or {})
+  local lines = { translate(definition.description) }
 
   local level_description
 
@@ -580,7 +577,7 @@ function PANEL:build_tooltip(level)
 
   if level_description then
     table.insert(lines, '')
-    table.Add(lines, util.wrap_text(translate(level_description), wrap_font, wrap_width) or {})
+    table.insert(lines, translate(level_description))
   end
 
   if attribute_table and istable(attribute_table.effects) then
@@ -648,7 +645,7 @@ function PANEL:update_skill()
   if self.tooltip_level != rank then
     self.tooltip_level = rank
 
-    self:SetTooltip(self:build_tooltip(rank))
+    self:set_wrapped_tooltip(self:build_tooltip(rank))
   end
 end
 
@@ -704,7 +701,7 @@ function PANEL:update_attribute()
   if self.tooltip_level != level then
     self.tooltip_level = level
 
-    self:SetTooltip(self:build_tooltip(level))
+    self:set_wrapped_tooltip(self:build_tooltip(level))
   end
 end
 
