@@ -105,7 +105,7 @@ en:
       name_removed: You have removed the name of this container.
       message_set: You have set the message of this container.
       message_removed: You have removed the message of this container.
-      password_set: "You have set the password of this container to '{password}'."
+      password_set: You have set the password of this container.
       password_removed: You have removed the password of this container.
       filled:
         "1": "You have added {count} random item to this container."

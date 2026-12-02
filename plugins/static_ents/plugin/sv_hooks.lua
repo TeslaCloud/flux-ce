@@ -1,76 +1,77 @@
---- Server side of the Static Entities plugin: turns Sandbox's own persistence off, saves and
--- loads the static entities and handles the requests to make an entity static.
-
-local pairs = pairs
+--- Server side of the Static Entities plugin: turns Sandbox's own persistence off, loads the
+-- static entities when the framework loads its data, writes them when it saves its data and
+-- before a map cleanup, spawns them again after it, marks the row of a static entity that is
+-- removed and handles the requests to make an entity static.
 
 hook.Remove('ShutDown', 'SavePersistenceOnShutdown')
 hook.Remove('PersistenceSave', 'PersistenceSave')
 hook.Remove('PersistenceLoad', 'PersistenceLoad')
 hook.Remove('InitPostEntity', 'PersistenceInit')
 
-local whitelisted_ents = StaticEnts.whitelisted_ents or {
-  gmod_light                = true,
-  gmod_lamp                 = true,
-  prop_physics              = true,
-  prop_physics_multiplayer  = true,
-  prop_ragdoll              = true
-}
-StaticEnts.whitelisted_ents = whitelisted_ents
-
---- Runs the PersistenceLoad hook when the framework loads its data.
+--- Loads the rows of the static entities of the map and runs the PersistenceLoad hook, which
+-- spawns them. A failed load aborts the data load and spawns nothing.
 function StaticEnts:LoadData()
+  if !self:load_records() then return end
+
   --- Sandbox's `PersistenceLoad` hook, run by the plugin in place of Sandbox when the
   -- framework loads its data (`LoadData`) and again after a map cleanup.
-  -- Handlers spawn what they have saved; the plugin's own handler loads the static entities.
+  -- Handlers spawn what they have saved; the plugin's own handler spawns the static entities.
   hook.Run('PersistenceLoad')
 end
 
---- Saves the static entities right before the map is cleaned up, so that they come back as
--- they are.
+--- Writes the static entities right before the map is cleaned up and waits for the database to
+-- finish, so that every static entity has its row when the map is spawned again from memory.
+-- The entities that the cleanup removes keep their rows as they are.
 function StaticEnts:PreCleanupMap()
   hook.Run('PersistenceSave')
+
+  if Flux.data_loaded then
+    ActiveRecord.drain()
+  end
+
+  self.cleaning_up = true
 end
 
 --- Spawns the static entities again once the map has been cleaned up, which removes them.
 function StaticEnts:PostCleanupMap()
+  self.cleaning_up = nil
+
   hook.Run('PersistenceLoad')
 end
 
---- Saves every persistent entity to the plugin data of the current schema and map, one
--- 'static/<class>' entry per entity class, and deletes the entry of every whitelisted class
--- that has no persistent entity left. Runs the PreSavePersistence hook first and the
--- PostSavePersistence hook once everything has been saved.
+--- Writes what has changed of the static entities, see `StaticEnts:flush`. Runs the
+-- PreSavePersistence hook first and the PostSavePersistence hook once the writes have been
+-- started. Does nothing until the data of the server has loaded.
 function StaticEnts:PersistenceSave()
-  --- Called on the server right before the static entities are copied and saved, so that
-  -- plugins can prepare their entities for it.
-  -- The Containers plugin takes the inventory off every container here, so that it is not
-  -- saved with the container.
+  if !Flux.data_loaded then return end
+
+  --- Called on the server right before the static entities are written, so that plugins can
+  -- prepare their entities for it.
   hook.Run('PreSavePersistence')
 
-  local to_save = self:copy_persistent()
+  self:flush()
 
-  for ent_class, save_data in pairs(to_save) do
-    if !istable(save_data) then continue end
-
-    Data.save_plugin('static/'..ent_class, save_data)
-  end
-
-  for ent_class in pairs(whitelisted_ents) do
-    if to_save[ent_class] == nil then
-      Data.delete_plugin('static/'..ent_class)
-    end
-  end
-
-  --- Called on the server right after the static entities have been copied and saved, so
+  --- Called on the server right after the writes of the static entities have been started, so
   -- that plugins can undo what they did to their entities in `PreSavePersistence`.
-  -- The Containers plugin gives the containers their inventories back here.
   hook.Run('PostSavePersistence')
 end
 
---- Loads the saved static entities of every whitelisted class.
+--- Spawns the static entities of the map from the rows in memory.
 function StaticEnts:PersistenceLoad()
-  for ent_class in pairs(whitelisted_ents) do
-    self:load_class(ent_class)
+  if !self.records_loaded then return end
+
+  self:spawn_records(table.GetKeys(self.records))
+end
+
+--- Marks the row of a static entity that is removed from the world as removed, unless the
+-- server is shutting down, the map is being cleaned up or the data of the server has not
+-- loaded. Who removed it is not known here.
+-- @param entity [Entity]
+function StaticEnts:EntityRemoved(entity)
+  if Flux.shutting_down or self.cleaning_up or !Flux.data_loaded then return end
+
+  if entity.static_id or self.inserting[entity] then
+    self:remove(entity)
   end
 end
 
@@ -93,7 +94,7 @@ function StaticEnts:PlayerSetEntityStatic(actor, is_static)
     return
   end
 
-  if !whitelisted_ents[entity:GetClass()] then
+  if !self:is_whitelisted(entity:GetClass()) then
     actor:notify('error.cannot_static_this')
     return
   end
@@ -108,9 +109,13 @@ function StaticEnts:PlayerSetEntityStatic(actor, is_static)
     return
   end
 
-  entity:SetPersistent(is_static)
+  if is_static then
+    self:save(entity)
+  else
+    self:remove(entity, actor)
+  end
 
-  actor:notify((is_static and 'notification.static.added') or 'notification.static.removed')
+  actor:notify(is_static ? 'notification.static.added' : 'notification.static.removed')
 end
 
 --- Runs the PersistenceSave hook whenever the framework saves its data, which it also does
@@ -118,39 +123,7 @@ end
 function StaticEnts:SaveData()
   --- Sandbox's `PersistenceSave` hook, run by the plugin in place of Sandbox whenever the
   -- framework saves its data, the shutdown included, and right before a map cleanup.
-  -- Handlers save their persistent entities; the plugin's own handler saves the static
+  -- Handlers save their persistent entities; the plugin's own handler writes the static
   -- entities.
   hook.Run('PersistenceSave')
-end
-
---- Spawns the saved static entities of one class and marks them as persistent.
--- Does nothing if there is no usable save for that class. Serverside only.
--- @param ent_class [String entity class, e.g. 'prop_physics']
-function StaticEnts:load_class(ent_class)
-  local loaded = Data.load_plugin('static/'..ent_class, false)
-
-  if !istable(loaded) then return end
-  if !loaded.Entities then return end
-  if !loaded.Constraints then return end
-
-  local entities, _constraints = duplicator.Paste(nil, loaded.Entities, loaded.Constraints)
-
-  for index, ent in pairs(entities) do
-    local ent_data = loaded.Entities[index]
-
-    if ent_data then
-      table.safe_merge(ent:GetTable(), ent_data)
-    end
-  end
-
-  for _, ent in pairs(entities) do
-    ent:SetPersistent(true)
-  end
-end
-
---- Allows entities of a class to be made static and to be loaded from the saves.
--- Serverside only.
--- @param ent_class [String entity class]
-function StaticEnts:whitelist_ent(ent_class)
-  whitelisted_ents[ent_class] = true
 end

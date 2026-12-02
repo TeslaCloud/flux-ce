@@ -1,10 +1,6 @@
---- Client-side receiver of the Static Entities plugin: the result of the persistence backup
--- that the local player has asked for.
+--- Client-side receiver of the Static Entities plugin: the removed static entities of the map
+-- that the overlay shows, empty when it is turned off.
 
-Cable.receive('fl_persistence_backup', function(status)
-  if status then
-    print('  -> success!')
-  else
-    print('  -> error!')
-  end
+Cable.receive('fl_static_removed', function(list)
+  StaticEnts:set_removed(istable(list) and list or {})
 end)

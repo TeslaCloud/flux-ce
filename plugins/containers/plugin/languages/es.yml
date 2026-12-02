@@ -105,7 +105,7 @@ es:
       name_removed: Has quitado el nombre de este contenedor.
       message_set: Has establecido el mensaje de este contenedor.
       message_removed: Has quitado el mensaje de este contenedor.
-      password_set: "Has establecido la contraseña de este contenedor en '{password}'."
+      password_set: Has establecido la contraseña de este contenedor.
       password_removed: Has quitado la contraseña de este contenedor.
       filled:
         "1": "Has añadido {count} objeto aleatorio a este contenedor."

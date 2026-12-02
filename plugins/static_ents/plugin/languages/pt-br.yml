@@ -6,21 +6,52 @@ pt-br:
         description: Torna estática a entidade para a qual você está olhando.
       remove:
         description: Faz a entidade para a qual você está olhando deixar de ser estática.
+      removed:
+        description: Mostra ou oculta as entidades estáticas removidas do mapa.
+      restore:
+        description: Traz de volta a entidade estática removida para a qual você está mirando.
+      delete:
+        description: Apaga para sempre a entidade estática removida para a qual você está mirando.
+      purge:
+        description: Apaga para sempre todas as entidades estáticas removidas do mapa.
   error:
     not_valid_entity: Esta não é uma entidade válida!
     cannot_static_this: Você não pode tornar esta entidade estática!
     already_static: Esta entidade já é estática!
     not_static: Esta entidade não é estática!
+    static:
+      no_removed_aimed: Você não está mirando em uma entidade estática removida!
+      not_deleted: Não foi possível apagar as entidades estáticas removidas!
+      none_removed: Não há entidades estáticas removidas neste mapa!
   notification:
     static:
       added: Você adicionou uma entidade estática!
       removed: Você removeu esta entidade estática!
+      overlay_on: As entidades estáticas removidas agora são mostradas.
+      overlay_off: As entidades estáticas removidas não são mais mostradas.
+      restored: Você trouxe esta entidade estática de volta.
+      deleted: Você apagou esta entidade estática para sempre.
+      purged:
+        "1": "Você apagou para sempre {count} entidade estática removida."
+        "2": "Você apagou para sempre {count} entidades estáticas removidas."
+  ui:
+    static:
+      removed: "{class}, removida em {time}"
+      removed_by: "{class}, removida por {name} em {time}"
+      purge:
+        title: Apagar entidades removidas
+        message:
+          "1": "Apagar para sempre {count} entidade estática removida deste mapa? Isso não pode ser desfeito."
+          "2": "Apagar para sempre {count} entidades estáticas removidas deste mapa? Isso não pode ser desfeito."
   tool:
     static:
       name: Adicionar/remover estáticas
-      desc: Adicione e remova entidades estáticas.
-      "0": "Clique esquerdo: adicionar, clique direito: remover."
+      desc: Adicione e remova entidades estáticas, e traga de volta ou apague as removidas.
+      "0": "Clique esquerdo: adicionar (trazer de volta), clique direito: remover (apagar), recarregar: mostrar as removidas."
   permission:
     static_tool:
       name: Estático (ferramenta)
       description: Dá acesso para tornar entidades estáticas ou não estáticas.
+    manage_static_entities:
+      name: Gerenciar entidades estáticas
+      description: Dá acesso para apagar para sempre as entidades estáticas removidas.

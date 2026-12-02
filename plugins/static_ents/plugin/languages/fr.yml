@@ -6,21 +6,52 @@ fr:
         description: "Rend statique l'entité que vous regardez."
       remove:
         description: "Retire le statut statique de l'entité que vous regardez."
+      removed:
+        description: "Affiche ou masque les entités statiques retirées de la carte."
+      restore:
+        description: "Rétablit l'entité statique retirée que vous visez."
+      delete:
+        description: "Supprime définitivement l'entité statique retirée que vous visez."
+      purge:
+        description: "Supprime définitivement toutes les entités statiques retirées de la carte."
   error:
     not_valid_entity: "Ce n'est pas une entité valide !"
     cannot_static_this: "Vous ne pouvez pas rendre cette entité statique !"
     already_static: "Cette entité est déjà statique !"
     not_static: "Cette entité n'est pas statique !"
+    static:
+      no_removed_aimed: "Vous ne visez aucune entité statique retirée !"
+      not_deleted: "Les entités statiques retirées n'ont pas pu être supprimées !"
+      none_removed: "Il n'y a aucune entité statique retirée sur cette carte !"
   notification:
     static:
       added: "Vous avez ajouté une entité statique !"
       removed: "Vous avez retiré cette entité statique !"
+      overlay_on: "Les entités statiques retirées sont maintenant affichées."
+      overlay_off: "Les entités statiques retirées ne sont plus affichées."
+      restored: "Vous avez rétabli cette entité statique."
+      deleted: "Vous avez supprimé définitivement cette entité statique."
+      purged:
+        "1": "Vous avez supprimé définitivement {count} entité statique retirée."
+        "2": "Vous avez supprimé définitivement {count} entités statiques retirées."
+  ui:
+    static:
+      removed: "{class}, retirée le {time}"
+      removed_by: "{class}, retirée par {name} le {time}"
+      purge:
+        title: "Supprimer les entités retirées"
+        message:
+          "1": "Supprimer définitivement {count} entité statique retirée de cette carte ? Cette action est irréversible."
+          "2": "Supprimer définitivement {count} entités statiques retirées de cette carte ? Cette action est irréversible."
   tool:
     static:
       name: "Ajout/retrait statique"
-      desc: "Ajoutez et retirez des entités statiques."
-      "0": "Clic gauche : ajouter, clic droit : retirer."
+      desc: "Ajoutez et retirez des entités statiques, et rétablissez ou supprimez celles qui ont été retirées."
+      "0": "Clic gauche : ajouter (rétablir), clic droit : retirer (supprimer), recharger : afficher les entités retirées."
   permission:
     static_tool:
       name: "Statique (outil)"
       description: "Permet de rendre des entités statiques ou de leur retirer cet état."
+    manage_static_entities:
+      name: "Gérer les entités statiques"
+      description: "Permet de supprimer définitivement les entités statiques retirées."

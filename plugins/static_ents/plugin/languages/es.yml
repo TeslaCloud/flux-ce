@@ -6,21 +6,52 @@ es:
         description: Hace estática la entidad a la que miras.
       remove:
         description: Hace que la entidad a la que miras deje de ser estática.
+      removed:
+        description: Muestra u oculta las entidades estáticas eliminadas del mapa.
+      restore:
+        description: Recupera la entidad estática eliminada a la que apuntas.
+      delete:
+        description: Borra para siempre la entidad estática eliminada a la que apuntas.
+      purge:
+        description: Borra para siempre todas las entidades estáticas eliminadas del mapa.
   error:
     not_valid_entity: ¡Esta no es una entidad válida!
     cannot_static_this: ¡No puedes hacer estática esta entidad!
     already_static: ¡Esta entidad ya es estática!
     not_static: ¡Esta entidad no es estática!
+    static:
+      no_removed_aimed: ¡No estás apuntando a una entidad estática eliminada!
+      not_deleted: ¡No se han podido borrar las entidades estáticas eliminadas!
+      none_removed: ¡No hay entidades estáticas eliminadas en este mapa!
   notification:
     static:
       added: ¡Has añadido una entidad estática!
       removed: ¡Has eliminado esta entidad estática!
+      overlay_on: Ahora se muestran las entidades estáticas eliminadas.
+      overlay_off: Ya no se muestran las entidades estáticas eliminadas.
+      restored: Has recuperado esta entidad estática.
+      deleted: Has borrado esta entidad estática para siempre.
+      purged:
+        "1": "Has borrado para siempre {count} entidad estática eliminada."
+        "2": "Has borrado para siempre {count} entidades estáticas eliminadas."
+  ui:
+    static:
+      removed: "{class}, eliminada el {time}"
+      removed_by: "{class}, eliminada por {name} el {time}"
+      purge:
+        title: Borrar entidades eliminadas
+        message:
+          "1": "¿Borrar para siempre {count} entidad estática eliminada de este mapa? No se puede deshacer."
+          "2": "¿Borrar para siempre {count} entidades estáticas eliminadas de este mapa? No se puede deshacer."
   tool:
     static:
       name: Añadir/quitar estáticas
-      desc: Añade y elimina entidades estáticas.
-      "0": "Clic izquierdo: añadir, clic derecho: eliminar."
+      desc: Añade y elimina entidades estáticas, y recupera o borra las eliminadas.
+      "0": "Clic izquierdo: añadir (recuperar), clic derecho: eliminar (borrar), recargar: mostrar las eliminadas."
   permission:
     static_tool:
       name: Estático (herramienta)
       description: Da acceso para hacer entidades estáticas o quitarles lo estático.
+    manage_static_entities:
+      name: Gestionar entidades estáticas
+      description: Da acceso para borrar para siempre las entidades estáticas eliminadas.

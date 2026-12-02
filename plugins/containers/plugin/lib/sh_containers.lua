@@ -107,7 +107,7 @@ end
 -- @return [Boolean]
 function Containers:has_container_password(entity)
   if SERVER then
-    return entity.container_password != nil
+    return entity.container_password_hash != nil
   end
 
   return entity:get_nv('fl_container_locked', false) == true

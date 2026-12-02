@@ -105,7 +105,7 @@ fr:
       name_removed: "Vous avez retiré le nom de ce conteneur."
       message_set: "Vous avez défini le message de ce conteneur."
       message_removed: "Vous avez retiré le message de ce conteneur."
-      password_set: "Vous avez défini le mot de passe de ce conteneur sur « {password} »."
+      password_set: "Vous avez défini le mot de passe de ce conteneur."
       password_removed: "Vous avez retiré le mot de passe de ce conteneur."
       filled:
         "1": "Vous avez ajouté {count} objet aléatoire à ce conteneur."

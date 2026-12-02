@@ -1,16 +1,19 @@
 --- Server-side hooks of the Containers plugin: they play the sounds of containers, make
--- container props persistent, give the containers the items that are loaded for them, keep
--- their inventories out of the saved persistent entities, network the names of the loaded
--- containers, deal with the inventory and the items of a container that is removed, keep
--- the items of the containers through a map cleanup and save the containers whose money has
--- changed.
+-- container props static, give the containers what their rows hold and the items that are
+-- loaded for them, keep their fields out of the copies of the static entities, deal with the
+-- inventory and the items of a container that is removed or deleted for good, keep the items
+-- of the containers through a map cleanup and write the balances that have changed.
 
-local detached_inventories = {}
+local copied_fields = {
+  'container_id', 'container_name', 'container_message', 'container_password_hash', 'container_password_salt',
+  'currencies', 'inventory'
+}
 
 --- Closes the inventory of a removed entity for everyone who views it and deletes the
 -- inventory from the server cache. If the entity is a container, its items are destroyed
--- or dropped on the ground as well, unless the map is unloading or being cleaned up; in
--- that case they wait for the container to come back.
+-- or dropped on the ground as well, unless the container keeps them: while the map is
+-- unloading or being cleaned up, and when the container has a row, whose static entity is
+-- marked as removed; such items wait for the container to come back or to be deleted for good.
 -- @param entity [Entity]
 -- @see [Containers#handle_removal]
 function Containers:EntityRemoved(entity)
@@ -28,28 +31,31 @@ function Containers:EntityRemoved(entity)
 
   if !self:is_container(entity) then return end
 
+  local container_id = entity.container_id
   local item_ids = inventory and inventory:get_items_ids() or {}
 
-  for _, item_obj in ipairs(self:get_pending_items(entity)) do
+  for _, item_obj in ipairs(self:get_pending_items(container_id)) do
     item_ids[#item_ids + 1] = item_obj.instance_id
   end
 
-  if (Flux.shutting_down or self.cleaning_up) and entity.container_id then
+  if container_id and (Flux.shutting_down or self.cleaning_up or self.records[container_id]) then
     local kept = {}
 
     for _, instance_id in ipairs(item_ids) do
       local item_obj = Item.find_instance_by_id(instance_id)
 
-      if item_obj and item_obj.container_id == entity.container_id then
+      if item_obj and item_obj.container_id == container_id then
         item_obj.inventory_id = nil
         kept[#kept + 1] = item_obj
       end
     end
 
-    self.pending[entity.container_id] = kept
+    self.pending[container_id] = kept
+
+    return
   end
 
-  self:handle_removal(entity, inventory, item_ids)
+  self:handle_removal(container_id, entity:WorldSpaceCenter(), inventory, item_ids, entity.currencies)
 end
 
 --- Gives the containers of the map the items that have been loaded for them. Containers
@@ -90,9 +96,8 @@ function Containers:claim_pending_items()
 end
 
 --- Marks that the map is being cleaned up, so that the items of the containers that the
--- cleanup removes are left alone: the persistent props are saved right before the cleanup
--- and spawned again right after it, and their items, which stay saved as being in them,
--- come back with them.
+-- cleanup removes are left alone: the static props are spawned again right after the cleanup,
+-- and their items, which stay saved as being in them, come back with them.
 function Containers:PreCleanupMap()
   self.cleaning_up = true
 end
@@ -104,35 +109,90 @@ function Containers:PostCleanupMap()
   self:release_unclaimed_items_later()
 end
 
---- Networks the custom names, the password marks and the money of the containers that
--- have been loaded with the persistent entities, and gives the containers the items that
--- have been loaded for them. This is done on the next tick, once every handler of the hook
--- has spawned its entities and given them their saved fields back.
-function Containers:PersistenceLoad()
-  timer.Simple(0, function()
-    for _, entity in ents.Iterator() do
-      if (entity.container_name or entity.container_password) and self:is_container(entity) then
-        self:update_netvars(entity)
-      end
+--- Loads the containers of the map the first time the static entities are spawned, gives the
+-- spawned container props what their rows hold and the items that have been loaded for them.
+-- A failed load aborts the data load.
+-- @param entities [Map<Number, Entity> the spawned static entities by row id]
+function Containers:StaticEntitiesLoaded(entities)
+  if !self:load_records() then return end
 
-      if istable(entity.currencies) and self:is_container(entity) then
-        entity:set_nv('fl_currencies', entity.currencies)
-      end
+  local by_static_id = {}
+
+  for _, record in pairs(self.records) do
+    by_static_id[record.static_entity_id] = record
+  end
+
+  for static_id, entity in pairs(entities) do
+    local record = by_static_id[static_id]
+
+    if record and self:is_container(entity) then
+      self:apply_record(entity, record)
     end
+  end
 
-    self:claim_pending_items()
-  end)
+  self:claim_pending_items()
 end
 
---- Makes the spawned prop persistent if its model is a container, and gives it the number
--- its items are saved under, which saves the persistent entities shortly afterward.
+--- Inserts the row of a container prop that has a number once its static entity has its row.
+-- @param entity [Entity the static entity]
+-- @param _id [Number the row id of the static entity]
+function Containers:StaticEntityAdded(entity, _id)
+  if entity.container_id and self:is_container(entity) then
+    self:save_container(entity)
+  end
+end
+
+--- Deals with a container whose static entity has been deleted for good, as with a container
+-- that is removed: its items are spilled where it stood or destroyed and the ContainerRemoved
+-- hook runs. Its row and its balances have been deleted with the static entity. A container
+-- prop that is still in the world as an ordinary prop keeps its items until it is removed.
+-- @param id [Number the row id of the static entity]
+-- @param static_record [StaticEntity the deleted row of the static entity]
+function Containers:StaticEntityDeleted(id, static_record)
+  local record = self:find_record(id)
+
+  if !record then return end
+
+  local container_id = record.id
+
+  self:forget_record(record)
+
+  for _, entity in ents.Iterator() do
+    if entity.container_id == container_id and self:is_container(entity) then return end
+  end
+
+  local item_ids = {}
+
+  for _, item_obj in ipairs(self:get_pending_items(container_id)) do
+    item_ids[#item_ids + 1] = item_obj.instance_id
+  end
+
+  self.pending[container_id] = nil
+
+  local origin = Vector(static_record.pos_x, static_record.pos_y, static_record.pos_z)
+
+  self:handle_removal(container_id, origin, nil, item_ids, record.balances)
+end
+
+--- Keeps what the rows of a container hold, its inventory and its money out of the copy of its
+-- static entity.
+-- @param entity [Entity the static entity]
+-- @param data [Map the copy, changed in place]
+function Containers:AdjustStaticEntityCopy(entity, data)
+  if !self:is_container(entity) then return end
+
+  for _, field in ipairs(copied_fields) do
+    data[field] = nil
+  end
+end
+
+--- Makes the spawned prop a static container if its model is a container: it gets its number
+-- and is made static, see `Containers:save_container`.
 -- @param _actor [Player]
 -- @param model [String]
 -- @param entity [Entity]
 function Containers:PlayerSpawnedProp(_actor, model, entity)
   if self:find(model) then
-    entity:SetPersistent(true)
-
     self:get_container_id(entity)
   end
 end
@@ -152,29 +212,9 @@ function Containers:InventoryClosed(_actor, inventory)
   end
 end
 
---- Takes the inventory off every container before the persistent entities are saved, so
--- that it is not saved with it. The inventories are put back by the 'PostSavePersistence'
--- hook.
-function Containers:PreSavePersistence()
-  for _, entity in ents.Iterator() do
-    if entity.inventory and self:find(entity:GetModel()) then
-      detached_inventories[entity] = entity.inventory
-
-      entity.inventory = nil
-    end
-  end
-end
-
---- Gives the containers their inventories back once the persistent entities have been
--- saved, so that the containers that are open at that moment keep working.
-function Containers:PostSavePersistence()
-  for entity, inventory in pairs(detached_inventories) do
-    if IsValid(entity) then
-      entity.inventory = inventory
-    end
-  end
-
-  detached_inventories = {}
+--- Writes the rows and the balances of the containers that have not been written.
+function Containers:SaveData()
+  self:flush()
 end
 
 --- Allows the containers, physics props with a container model, to contain money.
@@ -186,11 +226,23 @@ function Containers:CanEntityContainMoney(object)
   end
 end
 
---- Saves the persistent entities a second after the money in a container has changed, so
--- that the balance of the container is kept as soon as the balances of the players are.
--- @param entity [Entity the entity whose balance has changed]
-function Containers:EntityMoneyChanged(entity)
+--- Writes the balance of a container in a currency now, inside the transaction that writes
+-- money moved between the container and another holder, see `Containers:save_balance`.
+-- @param entity [Entity the holder that is not a player]
+-- @param currency [String currency ID in lower case]
+function Containers:SaveEntityMoney(entity, currency)
   if self:is_container(entity) then
-    self:queue_persistence_save()
+    self:save_balance(self:get_container_id(entity), currency)
+  end
+end
+
+--- Remembers the new balance of a container and writes it a second later, see
+-- `Containers:queue_balance`. A container without a number gets one, and with it a row.
+-- @param entity [Entity the entity whose balance has changed]
+-- @param currency [String currency ID]
+-- @param value [Number the new amount]
+function Containers:EntityMoneyChanged(entity, currency, value)
+  if self:is_container(entity) then
+    self:queue_balance(self:get_container_id(entity), currency, value)
   end
 end

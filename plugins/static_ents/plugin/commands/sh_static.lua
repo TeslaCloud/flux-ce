@@ -1,5 +1,9 @@
---- The `static` staff command, which acts on the entity the caller is looking at:
--- `/static add` makes it static and `/static remove` removes its static status.
+--- The `static` staff command. `/static add` makes the entity the caller is looking at static and
+-- `/static remove` removes its static status. `/static removed` turns the overlay of the removed
+-- static entities on and off, `/static restore` brings back the removed entity the caller aims at
+-- in it and `/static delete` deletes that one for good, while `/static purge` deletes every
+-- removed entity of the map for good once the caller has confirmed it. Deleting takes the
+-- 'manage_static_entities' permission.
 
 CMD.name = 'Static'
 CMD.description = 'command.static.description'
@@ -29,4 +33,40 @@ remove.description = 'command.static.remove.description'
 -- @param actor [Player the caller]
 function remove:on_run(actor)
   Plugin.call('PlayerSetEntityStatic', actor, false)
+end
+
+local removed = CMD:subcommand('removed')
+removed.description = 'command.static.removed.description'
+
+--- Turns the overlay of the removed static entities on or off for the caller.
+-- @param actor [Player the caller]
+function removed:on_run(actor)
+  StaticEnts:request_toggle_removed(actor)
+end
+
+local restore = CMD:subcommand('restore')
+restore.description = 'command.static.restore.description'
+
+--- Restores the removed static entity the caller aims at in the overlay.
+-- @param actor [Player the caller]
+function restore:on_run(actor)
+  StaticEnts:request_restore(actor)
+end
+
+local delete = CMD:subcommand('delete')
+delete.description = 'command.static.delete.description'
+
+--- Deletes the removed static entity the caller aims at in the overlay for good.
+-- @param actor [Player the caller]
+function delete:on_run(actor)
+  StaticEnts:request_delete(actor)
+end
+
+local purge = CMD:subcommand('purge')
+purge.description = 'command.static.purge.description'
+
+--- Deletes every removed static entity of the map for good, once the caller has confirmed it.
+-- @param actor [Player the caller]
+function purge:on_run(actor)
+  StaticEnts:request_purge(actor)
 end

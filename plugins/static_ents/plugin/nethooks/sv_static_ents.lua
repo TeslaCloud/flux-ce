@@ -1,6 +1,8 @@
---- Server-side receiver of the Static Entities plugin: a player's request for a persistence
--- backup, see `StaticEnts:run_backup`.
+--- Server-side receiver of the Static Entities plugin: the removed static entity that a player
+-- aims at in the overlay, as their client says, see `StaticEnts:set_aimed_removed`.
 
-Cable.receive('fl_persistence_backup', function(actor)
-  StaticEnts:run_backup(actor)
+Cable.receive('fl_static_removed_aim', function(actor, id)
+  if !IsValid(actor) or !isnumber(id) then return end
+
+  StaticEnts:set_aimed_removed(actor, id)
 end)

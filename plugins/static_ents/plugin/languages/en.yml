@@ -6,21 +6,52 @@ en:
         description: Makes the entity you're looking at static.
       remove:
         description: Makes the entity you're looking at not static.
+      removed:
+        description: Shows or hides the removed static entities of the map.
+      restore:
+        description: Brings back the removed static entity you're aiming at.
+      delete:
+        description: Deletes the removed static entity you're aiming at for good.
+      purge:
+        description: Deletes every removed static entity of the map for good.
   error:
     not_valid_entity: This is not a valid entity!
     cannot_static_this: You cannot static this entity!
     already_static: This entity is already static!
     not_static: This entity is not static!
+    static:
+      no_removed_aimed: "You're not aiming at a removed static entity!"
+      not_deleted: The removed static entities could not be deleted!
+      none_removed: There are no removed static entities on this map!
   notification:
     static:
       added: You have added a static entity!
       removed: You have removed this static entity!
+      overlay_on: The removed static entities are now shown.
+      overlay_off: The removed static entities are no longer shown.
+      restored: You have brought back this static entity.
+      deleted: You have deleted this static entity for good.
+      purged:
+        "1": "You have deleted {count} removed static entity for good."
+        "2": "You have deleted {count} removed static entities for good."
+  ui:
+    static:
+      removed: "{class}, removed on {time}"
+      removed_by: "{class}, removed by {name} on {time}"
+      purge:
+        title: Delete removed entities
+        message:
+          "1": "Delete {count} removed static entity of this map for good? This cannot be undone."
+          "2": "Delete {count} removed static entities of this map for good? This cannot be undone."
   tool:
     static:
       name: Static Add/Remove
-      desc: Add and remove static entities.
-      "0": "Left Click: Add, Right Click: Remove."
+      desc: Add and remove static entities, and bring back or delete removed ones.
+      "0": "Left Click: Add (Restore), Right Click: Remove (Delete), Reload: Show removed entities."
   permission:
     static_tool:
       name: Static (tool)
       description: Grants access to make entities static / unstatic.
+    manage_static_entities:
+      name: Manage static entities
+      description: Grants access to delete removed static entities for good.

@@ -1,7 +1,8 @@
 --- Server side of the Containers plugin: creates the inventory of a container and opens it
 -- for a player, asking for its password first if it has one; sets the name, the message
--- and the password of a container and networks what clients may know of them; fills a
--- container with random items; and destroys or spills the items of a removed container.
+-- and the password of a container, writes them to its row and networks what clients may know
+-- of them; fills a container with random items; and destroys or spills the items of a
+-- container that is gone for good.
 
 Containers.pending = Containers.pending or {}
 
@@ -122,33 +123,23 @@ local function spill_items(origin, inventory, item_ids)
 end
 
 --- Sends what clients may know about a container to them: its custom name and whether it
--- has a password. Called whenever either changes and after the saved containers are loaded.
+-- has a password. Called whenever either changes and after the containers are loaded.
 -- @param entity [Entity the container prop]
 function Containers:update_netvars(entity)
   entity:set_nv('fl_container_name', entity.container_name)
-  entity:set_nv('fl_container_locked', entity.container_password != nil or nil)
-end
-
---- Saves the persistent entities, and with them the containers and what is kept on them,
--- a second from now. Calls that come within that second are saved together.
-function Containers:queue_persistence_save()
-  timer.Create('fl_containers_persist', 1, 1, function()
-    hook.Run('PersistenceSave')
-  end)
+  entity:set_nv('fl_container_locked', entity.container_password_hash != nil or nil)
 end
 
 --- Returns the number that the items of a container are saved under, giving the container
--- one if it has none yet. The number is kept in the `container_id` field of the prop and
--- comes from the item instance ids, so no two containers ever share one. A prop that gets
--- a number has the persistent entities saved a second later, so that the prop is saved
--- with its number before its items can be.
+-- one if it has none yet. The number is kept in the `container_id` field of the prop, is the
+-- id of the row of the container and comes from the item instance ids, so no two containers
+-- ever share one. A prop that gets a number is made static and gets its row, see
+-- `Containers:save_container`.
 -- @param entity [Entity the container prop]
 -- @return [Number]
 function Containers:get_container_id(entity)
   if !entity.container_id then
-    entity.container_id = Item.generate_id()
-
-    self:queue_persistence_save()
+    self:save_container(entity)
   end
 
   return entity.container_id
@@ -169,10 +160,9 @@ function Containers:add_pending_items(container_id, items)
 end
 
 --- Returns the loaded items of a container that wait for its inventory.
--- @param entity [Entity the container prop]
+-- @param container_id=nil [Number the number of the container]
 -- @return [List<Item> the items that are still loaded and saved in the container]
-function Containers:get_pending_items(entity)
-  local container_id = entity.container_id
+function Containers:get_pending_items(container_id)
   local items = {}
 
   for _, item_obj in ipairs(container_id and self.pending[container_id] or {}) do
@@ -211,7 +201,7 @@ function Containers:get_inventory(entity)
     entity.inventory = inventory
   end
 
-  local pending = self:get_pending_items(entity)
+  local pending = self:get_pending_items(entity.container_id)
 
   if #pending > 0 then
     local deferred = {}
@@ -240,7 +230,9 @@ end
 
 --- Unloads the loaded items whose container prop is not on the map, ten seconds from now,
 -- once the persistent entities have had the time to be spawned. Their rows stay as they
--- are, so they come back if the prop does; each of them is reported in the console.
+-- are, so they come back if the prop does; each of them is reported in the console. The items
+-- of a container whose static entity is removed stay loaded and are not reported, so that they
+-- are there when it is restored or deleted for good.
 function Containers:release_unclaimed_items_later()
   timer.Create('fl_containers_release', 10, 1, function()
     local present = {}
@@ -252,7 +244,7 @@ function Containers:release_unclaimed_items_later()
     end
 
     for container_id, items in pairs(self.pending) do
-      if !present[container_id] then
+      if !present[container_id] and !self:is_removed(container_id) then
         local loaded = {}
 
         for _, item_obj in ipairs(items) do
@@ -296,6 +288,7 @@ function Containers:set_container_name(entity, name)
   entity.container_name = name
 
   self:update_netvars(entity)
+  self:save_container(entity)
 
   local inventory = entity.inventory
 
@@ -327,11 +320,24 @@ function Containers:set_container_message(entity, message)
 
   entity.container_message = message
 
+  self:save_container(entity)
+
   return message
 end
 
+--- Returns the hash that a password is kept as: the SHA-256 hash of the salt followed by the
+-- password, in hexadecimal digits.
+-- @param salt [String]
+-- @param password [String]
+-- @return [String]
+local function hash_password(salt, password)
+  return util.SHA256(salt..password)
+end
+
 --- Sets the password that a player has to enter to open a container, and closes the
--- container for those who have it open. The password is never sent to clients.
+-- container for those who have it open. The container keeps the password as a hash with a
+-- random salt of its own, in its `container_password_hash` and `container_password_salt`
+-- fields and in its row; the password itself is neither kept nor sent to clients.
 -- @param entity [Entity the container prop]
 -- @param password=nil [String the password, cut to 64 characters; nil or an empty text
 --   removes it]
@@ -342,9 +348,13 @@ function Containers:set_container_password(entity, password)
 
   password = sanitize(password, password_length)
 
-  entity.container_password = password
+  local salt = password and util.SHA256(tostring(SysTime())..math.random()..entity:EntIndex()):sub(1, 32)
+
+  entity.container_password_salt = salt
+  entity.container_password_hash = salt and hash_password(salt, password) or nil
 
   self:update_netvars(entity)
+  self:save_container(entity)
 
   if password and entity.inventory then
     close_for_receivers(entity.inventory)
@@ -353,16 +363,17 @@ function Containers:set_container_password(entity, password)
   return password
 end
 
---- Checks a text against the password of a container. The spaces around the text are
--- ignored, as they are when the password is set.
+--- Checks a text against the password of a container by its hash. The spaces around the text
+-- are ignored, as they are when the password is set.
 -- @param entity [Entity the container prop]
 -- @param password [String the text to check]
 -- @return [Boolean true if the text is the password; false if it is not, or if the
 --   container has no password]
 function Containers:check_container_password(entity, password)
-  local expected = entity.container_password
+  local expected, salt = entity.container_password_hash, entity.container_password_salt
+  local text = sanitize(password, password_length)
 
-  return expected != nil and sanitize(password, password_length) == expected
+  return expected != nil and salt != nil and text != nil and hash_password(salt, text) == expected
 end
 
 --- Checks whether a player may open a container right now: the entity has to be a
@@ -612,26 +623,28 @@ function Containers:fill(entity, share, category)
   return added
 end
 
---- Deals with the items of a container whose prop is being removed: drops them on the
--- ground if the `containers_spill_items` config is on and destroys them otherwise, and
--- runs the `ContainerRemoved` hook. Does nothing while the server is shutting down or
--- changing the map, or while the map is being cleaned up: the containers are saved then,
--- and their items stay saved as being in them, to come back with them. Items that turn out
--- to be in the world or in another inventory are left alone.
+--- Deals with the items and the money of a container that is gone for good: a container
+-- prop without a row that is removed, or a container whose static entity is deleted for good.
+-- Drops the items on the ground around where the container was if the
+-- `containers_spill_items` config is on and destroys them otherwise, and runs the
+-- `ContainerRemoved` hook. Does nothing while the server is shutting down or changing the map,
+-- or while the map is being cleaned up: the items stay saved as being in the container then, to
+-- come back with it. Items that turn out to be in the world or in another inventory are left
+-- alone.
 --
 -- The items are dropped or destroyed on the next tick. A map that is unloading never gets
 -- there, so the items of the containers are safe even if the shutdown was not noticed.
--- @param entity [Entity the container prop]
--- @param inventory [Inventory the inventory of the container, nil if it was never created]
+-- @param container_id=nil [Number the number of the container, nil if it never had one]
+-- @param origin [Vector where the container was]
+-- @param inventory=nil [Inventory the inventory of the container, nil if it was never created]
 -- @param item_ids [List<Number> instance ids of the items of the container]
-function Containers:handle_removal(entity, inventory, item_ids)
+-- @param balances=nil [Map<String, Number> the money of the container by currency id]
+function Containers:handle_removal(container_id, origin, inventory, item_ids, balances)
   if Flux.shutting_down or self.cleaning_up then return end
 
   local spilled = Config.get('containers_spill_items', false) == true
 
   if !table.IsEmpty(item_ids) then
-    local origin = entity:WorldSpaceCenter()
-
     timer.Simple(0, function()
       if spilled then
         spill_items(origin, inventory, item_ids)
@@ -641,13 +654,18 @@ function Containers:handle_removal(entity, inventory, item_ids)
     end)
   end
 
-  --- Called on the server when a container prop is removed from a running server. It is
-  -- run for every removed prop with a container model, whether it held anything or not.
-  -- The prop is still valid at this point and its inventory is not registered anymore;
-  -- its items are dropped on the ground or destroyed on the next tick. It is not run when
-  -- the map unloads or is cleaned up.
-  -- @param entity [Entity The container prop that is being removed]
+  --- Called on the server when a container is gone for good: when a container prop that has
+  -- no row is removed from a running server, which happens for every removed prop with a
+  -- container model whether it held anything or not, and when the static entity of a
+  -- container is deleted for good, whose row and balances the database has deleted with it.
+  -- Its items are dropped on the ground or destroyed on the next tick. It is not run when the
+  -- map unloads or is cleaned up, nor when a container whose static entity is removed is
+  -- removed from the world: that container keeps its row, its money and its items.
+  -- @param container_id [Number The number of the container, nil if it never had one]
   -- @param spilled [Boolean true if the items are dropped on the ground, false if they
   --   are destroyed]
-  hook.Run('ContainerRemoved', entity, spilled)
+  -- @param origin [Vector Where the container was]
+  -- @param balances [Map<String, Number> The money of the container by currency id, nil if
+  --   it has none]
+  hook.Run('ContainerRemoved', container_id, spilled, origin, balances)
 end

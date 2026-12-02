@@ -65,7 +65,7 @@ function handlers.password(tool, owner, entity, reset)
   password = Containers:set_container_password(entity, password)
 
   if password then
-    owner:notify('notification.container.password_set', { password = password })
+    owner:notify('notification.container.password_set')
   else
     owner:notify('notification.container.password_removed')
   end

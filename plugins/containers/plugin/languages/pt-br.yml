@@ -105,7 +105,7 @@ pt-br:
       name_removed: Você removeu o nome deste contêiner.
       message_set: Você definiu a mensagem deste contêiner.
       message_removed: Você removeu a mensagem deste contêiner.
-      password_set: "Você definiu a senha deste contêiner como '{password}'."
+      password_set: Você definiu a senha deste contêiner.
       password_removed: Você removeu a senha deste contêiner.
       filled:
         "1": "Você adicionou {count} item aleatório a este contêiner."
