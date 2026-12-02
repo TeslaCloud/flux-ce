@@ -27,6 +27,7 @@ fr:
     not_enough_money: "Fonds insuffisants."
     invalid_currency: "Ce n'est pas une monnaie valide."
     money_refused: "L'argent n'a pas été accepté."
+    money_not_saved: "L'argent n'a pas pu être déplacé, rien n'a donc changé."
   notification:
     currency:
       pickup: "Vous avez ramassé {value} {currency}."
@@ -39,6 +40,7 @@ fr:
       menu:
         give: "Donner {currency}"
       title: "Argent"
+      balance: "{currency} : {amount}"
       give:
         title: "Donner de l'argent"
         message: "Veuillez saisir la somme de {currency} à donner."

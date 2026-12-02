@@ -9,11 +9,18 @@
 -- the money comes from: another player, a container, money picked up from the ground or a
 -- plugin. `Entity:set_money` sets a balance directly and does not run those hooks.
 --
+-- Amounts are whole numbers of the smallest unit of their currency. `Entity:set_money`,
+-- `Entity:give_money` and `Entity:take_money` round what they are given to a whole number;
+-- `Entity:drop_money` and `Entity:give_money_to`, which move money a player has asked to move,
+-- refuse an amount that is not a whole number.
+--
 -- The balances of a player are sent to that player only, and to the players who have one of
 -- their inventories open while they do. A change of the balance of a character is saved a
--- second later.
+-- second later; money that changes hands is written for both sides at once, in one
+-- transaction (`Currencies:save_transfer`).
 
 local Color = Color
+local IsValid = IsValid
 local is_finite = math.is_finite
 
 const no_balances = {}
@@ -53,11 +60,10 @@ do
 
   if SERVER then
     --- Checks an amount of money that an entity is about to part with, before anything else
-    -- is asked: the amount has to be a positive, finite number with no more decimals than the
-    -- currency has (a whole number for a currency without decimals), the currency has to be
-    -- registered and the entity has to hold the amount. An amount with too many decimals is
-    -- refused rather than rounded, so that both sides of a transfer always change by exactly
-    -- the same sum. Then runs the CanEntitySpendMoney hook.
+    -- is asked: the amount has to be a positive whole number, the currency has to be
+    -- registered and the entity has to hold the amount. An amount that is not a whole number
+    -- is refused rather than rounded, so that both sides of a transfer always change by
+    -- exactly the same sum. Then runs the CanEntitySpendMoney hook.
     -- @param entity [Entity the entity that parts with the money, a player or a container]
     -- @param currency [String currency ID]
     -- @param value [Any the amount]
@@ -82,9 +88,8 @@ do
 
       --- Asks whether an entity may part with an amount of money. Called on the server by
       -- `Entity:drop_money` and `Entity:give_money_to` once the amount is known to be a
-      -- positive, finite number with at most as many decimals as the currency has, in a
-      -- registered currency, that the entity holds, and before PlayerCanDropMoney or
-      -- CanEntityGiveMoney.
+      -- positive whole number in a registered currency that the entity holds, and before
+      -- PlayerCanDropMoney or CanEntityGiveMoney.
       -- @param actor [Entity the entity that drops or gives the money: a player, or a container
       --   that money is taken out of]
       -- @param amount [Number]
@@ -97,23 +102,6 @@ do
       end
 
       return true
-    end
-
-    --- Saves the balance record of a character a second from now, so that a changed balance
-    -- reaches the database without waiting for the next save of the character. Changes of
-    -- the same balance within that second are saved together. A character that has not been
-    -- saved yet gets its records with its own first save.
-    -- @param char [Character]
-    -- @param record [Currency the record of the balance that has changed]
-    local function queue_record_save(char, record)
-      local char_id = char.id
-
-      if !char_id then return end
-
-      timer.Create('fl_money_save_'..char_id..'_'..record.currency_id, 1, 1, function()
-        record.character_id = char_id
-        record:save()
-      end)
     end
 
     --- Sets the networked balances of an entity. The balances of a player stay private to
@@ -129,7 +117,7 @@ do
     end
 
     --- Works out how much of the money that an entity is about to be given it really gets:
-    -- rounds the amount to the decimals of the currency and, if it is above 0, runs the
+    -- rounds the amount to a whole number and, if it is above 0, runs the
     -- CanEntityReceiveMoney hook, which can refuse it, and the GetReceivedMoney hook, which
     -- can change it. Nothing is added here.
     -- @param entity [Entity the entity that receives the money]
@@ -150,8 +138,7 @@ do
         -- @param entity [Entity the entity that receives the money: a player, whose active
         --   character gets it, or another entity such as a container]
         -- @param currency [String currency ID]
-        -- @param amount [Number amount that is about to be added, rounded to the decimals of
-        --   the currency]
+        -- @param amount [Number whole amount that is about to be added]
         -- @param source [Any what the money comes from, as passed to give_money: the giving
         --   entity, a string that names the reason, or nil if the caller has not said]
         -- @return [Boolean return false to refuse the money: nothing is added, and a transfer
@@ -165,11 +152,10 @@ do
         -- allowed the money; the first handler that returns a number decides.
         -- @param entity [Entity the entity that receives the money]
         -- @param currency [String currency ID]
-        -- @param amount [Number amount that is about to be added, rounded to the decimals of
-        --   the currency]
+        -- @param amount [Number whole amount that is about to be added]
         -- @param source [Any what the money comes from, as passed to give_money]
-        -- @return [Number amount to add instead; it is rounded to the decimals of the currency
-        --   and never below 0, and whoever gives the money still pays the full amount. Return
+        -- @return [Number amount to add instead; it is rounded to a whole number and never
+        --   below 0, and whoever gives the money still pays the full amount. Return
         --   nothing to leave the amount as it is]
         local result = hook.Run('GetReceivedMoney', entity, currency, value, source)
 
@@ -181,8 +167,8 @@ do
       return value
     end
 
-    --- Sets how much of a currency the entity holds, rounded to the currency's decimals and
-    -- never below 0, networks it and runs the EntityMoneyChanged hook. The balance of a
+    --- Sets how much of a currency the entity holds, rounded to a whole number and never
+    -- below 0, networks it and runs the EntityMoneyChanged hook. The balance of a
     -- character is saved a second later; a character that was created before the currency
     -- was registered gets its `Currency` record here. Server only.
     -- @param currency [String currency ID, letter case is ignored; nothing happens if it is
@@ -205,15 +191,7 @@ do
         local records = char and char.currencies
 
         if istable(records) then
-          local record
-
-          for _, v in pairs(records) do
-            if v.currency_id == currency then
-              record = v
-
-              break
-            end
-          end
+          local record = Currencies:find_balance_record(char, currency)
 
           if !record then
             record = Currency.new()
@@ -223,7 +201,7 @@ do
 
           record.amount = value
 
-          queue_record_save(char, record)
+          Currencies:queue_balance_save(char, record)
         end
       else
         self.currencies = self.currencies or {}
@@ -245,7 +223,7 @@ do
     -- runs the EntityMoneyReceived hook if it is above 0. Does nothing for an amount of 0.
     -- @param entity [Entity the entity that receives the money]
     -- @param currency [String ID of a registered currency]
-    -- @param value [Number amount to add, already rounded to the decimals of the currency]
+    -- @param value [Number whole amount to add]
     -- @param source=nil [Any what the money comes from, as passed to give_money]
     local function add_received(entity, currency, value, source)
       if value == 0 then return end
@@ -265,8 +243,8 @@ do
       end
     end
 
-    --- Removes money from the entity; the balance stops at 0. The amount is rounded to the
-    -- currency's decimals before it is subtracted, so that taking an amount from one entity
+    --- Removes money from the entity; the balance stops at 0. The amount is rounded to a
+    -- whole number before it is subtracted, so that taking an amount from one entity
     -- and giving the same amount to another always moves the same sum. Server only.
     -- ```
     -- if actor:has_money('tokens', 50) then
@@ -279,8 +257,8 @@ do
       self:set_money(currency, self:get_money(currency) - Currencies:round(currency, value))
     end
 
-    --- Adds money to the entity. The amount is rounded to the currency's decimals before it
-    -- is added, as in take_money. An amount above 0 first goes through the
+    --- Adds money to the entity. The amount is rounded to a whole number before it is added,
+    -- as in take_money. An amount above 0 first goes through the
     -- CanEntityReceiveMoney hook, which can refuse it, and the GetReceivedMoney hook, which can
     -- change it, and is reported with the EntityMoneyReceived hook once it has been added.
     -- Server only.
@@ -317,8 +295,8 @@ do
 
     --- Drops money from a player as an fl_money entity where they are looking, at most 120 units
     -- away; if they look at another player the money is given to that player. The amount is
-    -- checked first, before any hook is asked: it has to be a positive, finite number with
-    -- no more decimals than the currency has, and the player has to hold it. Server only.
+    -- checked first, before any hook is asked: it has to be a positive whole number, and the
+    -- player has to hold it. The drop is written by `Currencies:drop_money`. Server only.
     -- ```
     -- local success, err = actor:drop_money('tokens', 50)
     --
@@ -370,29 +348,17 @@ do
         return false, err
       end
 
-      local currency_data = Currencies:find_currency(currency)
-      local money_ent = Currencies:spawn_money(currency, value, pos, nil, normal)
-
-      if !IsValid(money_ent) then
-        return false, 'error.invalid_amount'
-      end
-
-      self:take_money(currency, value)
-      self:notify('notification.currency.drop', { value = value, currency = currency_data.name }, Color('salmon'))
-
-      money_ent.next_pickup = CurTime() + 0.5
-      self.next_money_drop = CurTime() + 0.5
-
-      Currencies:queue_money_save()
+      return Currencies:drop_money(self, currency:lower(), value, pos, normal)
     end
 
-    --- Moves money from this entity to another one if the CanEntityGiveMoney hook allows it, and
-    -- notifies the players involved. The amount is checked first, before any hook is asked:
-    -- it has to be a positive, finite number with no more decimals than the currency has, and
-    -- this entity has to hold it. The CanEntityReceiveMoney and GetReceivedMoney hooks are
-    -- run for the receiver before anything is moved, so they can refuse the transfer or lower
-    -- what arrives; the giver is then charged the full amount and the receiver gets what the
-    -- hooks have left, which is reported with the EntityMoneyReceived hook. Server only.
+    --- Moves money from this entity to another one if the CanEntityGiveMoney hook allows it,
+    -- writes both balances in one transaction and notifies the players involved once they
+    -- have been written (see `Currencies:save_transfer`). The amount is checked first, before
+    -- any hook is asked: it has to be a positive whole number, and this entity has to hold
+    -- it. The CanEntityReceiveMoney and GetReceivedMoney hooks are run for the receiver
+    -- before anything is moved, so they can refuse the transfer or lower what arrives; the
+    -- giver is then charged the full amount and the receiver gets what the hooks have left,
+    -- which is reported with the EntityMoneyReceived hook. Server only.
     -- ```
     -- local success, err = actor:give_money_to(target, 'tokens', 50)
     --
@@ -436,6 +402,8 @@ do
         return false, err
       end
 
+      currency = currency:lower()
+
       local currency_data = Currencies:find_currency(currency)
       local received = adjust_received(target, currency, value, self)
 
@@ -446,21 +414,23 @@ do
       self:take_money(currency, value)
       add_received(target, currency, received, self)
 
-      if self:IsPlayer() then
-        self:notify(
-          'notification.currency.give',
-          { target = target, value = value, currency = currency_data.name },
-          Color('salmon')
-        )
-      end
+      Currencies:save_transfer(self, target, currency, value, received, function()
+        if IsValid(self) and self:IsPlayer() then
+          self:notify('notification.currency.give', {
+            target = target,
+            value = Currencies:format_amount(currency, value),
+            currency = currency_data.name
+          }, Color('salmon'))
+        end
 
-      if target:IsPlayer() and received > 0 then
-        target:notify(
-          'notification.currency.receive',
-          { target = self, value = received, currency = currency_data.name },
-          Color('lightgreen')
-        )
-      end
+        if IsValid(target) and target:IsPlayer() and received > 0 then
+          target:notify('notification.currency.receive', {
+            target = self,
+            value = Currencies:format_amount(currency, received),
+            currency = currency_data.name
+          }, Color('lightgreen'))
+        end
+      end)
     end
   end
 end

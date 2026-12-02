@@ -6,6 +6,12 @@
 -- what they are looking at, drop it as an fl_money entity, and move it in and out of
 -- containers with the money panel next to their inventory.
 --
+-- An amount is a whole number of the smallest unit of its currency, in memory, on the network
+-- and in the database. How it is shown and typed is up to the currency, which can have 150
+-- shown as `$1.50` (its `decimals` and `format`): `Currencies:format` and
+-- `Currencies:format_amount` write an amount for a person to read, `Currencies:parse` reads
+-- one that a person has typed, and nothing else knows about it.
+--
 -- One currency is the default one: the money commands use it when no currency is named, and
 -- so can any other plugin, by calling `Currencies:get_default_currency`. It is named by the
 -- `currencies_default` config; while that config is not set, the only registered currency is
@@ -15,9 +21,11 @@
 -- currency is registered with another one. The `currencies_starting_money` config replaces it for the
 -- default currency, and the `GetStartingMoney` hook has the last word.
 --
--- Money that lies in the world is kept over restarts while the `currencies_save_dropped_money` config is
--- on: it is saved for every map whenever the framework saves its data, and put back when the
--- map is loaded again.
+-- Money that lies in the world is kept in the `dropped_money` table of the map while the
+-- `currencies_save_dropped_money` config is on, and comes back after a restart and a map
+-- cleanup. Money that changes hands between two holders, dropped or picked up, is written
+-- for both sides in one transaction: `Currencies:save_balance` writes the side of a player,
+-- the `SaveEntityMoney` hook that of any other holder.
 --
 -- Hooks decide what is allowed: `CanEntityContainMoney` names the entities that can hold
 -- money, `CanEntitySpendMoney`, `CanEntityGiveMoney`, `PlayerCanDropMoney` and
@@ -27,6 +35,9 @@
 -- `EntityMoneyChanged` reports every change of a balance.
 
 local isstring = isstring
+local math_abs = math.abs
+local string_format = string.format
+local string_rep = string.rep
 
 PLUGIN:set_global('Currencies')
 
@@ -35,25 +46,34 @@ Currencies.stored = stored
 
 local fallback_model = 'models/props_lab/box01a.mdl'
 
+--- The largest amount that `Currencies:parse` reads, 2^53 - 1, the last whole number up to which
+-- every whole number is exact.
+const max_amount = 9_007_199_254_740_991
+
 do
   --- Registers a currency. Characters created afterward get a balance record for it.
   -- ```
-  -- Currencies:register_currency('tokens', {
-  --   name = 'currency.tokens.name',
-  --   symbol = 'T',
-  --   decimals = 0,
+  -- Currencies:register_currency('dollars', {
+  --   name = 'currency.dollars.name',
+  --   symbol = '$',
+  --   -- 150 is shown as $1.50 and 1.50 typed by a player is 150.
+  --   decimals = 2,
+  --   format = '{symbol}{amount}',
   --   hidden = false,
-  --   -- How much of it a new character starts with.
-  --   starting_amount = 100,
+  --   -- How much of it a new character starts with, in cents.
+  --   starting_amount = 10_000,
   --   -- Model of dropped money, and optionally models for larger amounts.
   --   model = 'models/props_lab/box01a.mdl',
-  --   model_table = { [500] = 'models/props_c17/briefcase001a.mdl' }
+  --   model_table = { [50_000] = 'models/props_c17/briefcase001a.mdl' }
   -- })
   -- ```
   -- @param id [String currency ID; it is stored in lower case, and lookups lower-case the ID
   --   they are given]
-  -- @param data [Map currency definition: name, symbol, decimals, hidden, starting_amount,
-  --   model, model_table]
+  -- @param data [Map currency definition: name (phrase), symbol, decimals (how many digits of
+  --   an amount are shown behind the point, 0 if left out), format (the pattern of a full
+  --   amount with {amount}, {symbol} and {name}; '{amount} {symbol}' if left out, or
+  --   '{amount} {name}' without a symbol), hidden, starting_amount, model, model_table.
+  --   Amounts are whole numbers of the smallest unit]
   function Currencies:register_currency(id, data)
     if !isstring(id) or id == '' or !istable(data) then
       ErrorNoHalt('Currencies: register_currency needs a currency ID and a table that defines the currency.\n')
@@ -77,28 +97,119 @@ do
     return isstring(id) and stored[id:lower()] or nil
   end
 
-  --- Rounds an amount of money to the decimals of a currency.
+  --- Rounds an amount of money to a whole number of the smallest unit of its currency.
   -- ```
-  -- Currencies:round('tokens', 12.5)       -- 13 for a currency without decimals
+  -- Currencies:round('tokens', 12.5)       -- 13
   -- Currencies:round('tokens', 12.5, true) -- 12
   -- ```
-  -- @param id [String currency ID, letter case is ignored; a currency that is not registered
-  --   has no decimals]
+  -- @param _id [String currency ID; every currency counts whole units]
   -- @param amount [Number]
   -- @param down=false [Boolean round down instead of to the nearest value, for amounts that
   --   are paid out]
   -- @return [Number the rounded amount]
-  function Currencies:round(id, amount, down)
+  function Currencies:round(_id, amount, down)
+    if down then
+      return math.floor(amount + 0.000001)
+    end
+
+    return math.round(amount)
+  end
+
+  --- Writes an amount of a currency as a person reads the number: the last `decimals` digits
+  -- of the currency stand behind the point, and a negative amount has a minus sign in front.
+  -- No digits are grouped.
+  -- ```
+  -- Currencies:format_amount('dollars', 150) -- '1.50' with two decimals
+  -- Currencies:format_amount('dollars', 5)   -- '0.05'
+  -- Currencies:format_amount('tokens', 150)  -- '150' without decimals
+  -- ```
+  -- @param id [String currency ID, letter case is ignored; a currency that is not registered
+  --   has no decimals]
+  -- @param amount [Number whole number of the smallest unit]
+  -- @return [String]
+  function Currencies:format_amount(id, amount)
+    local currency_data = self:find_currency(id)
+    local decimals = currency_data and currency_data.decimals or 0
+    local digits = string_format('%.0f', math_abs(amount))
+
+    if decimals > 0 then
+      if #digits <= decimals then
+        digits = string_rep('0', decimals - #digits + 1)..digits
+      end
+
+      digits = digits:sub(1, -decimals - 1)..'.'..digits:sub(-decimals)
+    end
+
+    return amount < 0 ? '-'..digits : digits
+  end
+
+  local fields = {}
+
+  --- Writes an amount of a currency as a person reads it, with the `format` pattern of the
+  -- currency: `{amount}` is the number of `Currencies:format_amount`, `{symbol}` the symbol
+  -- of the currency and `{name}` its name, translated into the language of the realm the
+  -- function runs on, so the `{name}` form is meant for the client. The minus sign of a
+  -- negative amount goes in front of the whole text.
+  -- ```
+  -- Currencies:format('dollars', 150)  -- '$1.50' with the format '{symbol}{amount}'
+  -- Currencies:format('dollars', -150) -- '-$1.50'
+  -- Currencies:format('tokens', 50)    -- '50 ₮' with the symbol '₮' and no format
+  -- ```
+  -- @param id [String currency ID, letter case is ignored]
+  -- @param amount [Number whole number of the smallest unit]
+  -- @return [String the filled-in pattern; the number alone if the currency is not
+  --   registered]
+  function Currencies:format(id, amount)
+    local currency_data = self:find_currency(id)
+
+    if !currency_data then
+      return self:format_amount(id, amount)
+    end
+
+    local symbol = currency_data.symbol
+    local pattern = currency_data.format or (symbol ? '{amount} {symbol}' : '{amount} {name}')
+
+    fields.amount = self:format_amount(id, math_abs(amount))
+    fields.symbol = symbol or ''
+    fields.name = t(currency_data.name)
+
+    local text = pattern:gsub('{(%a+)}', fields)
+
+    return amount < 0 ? '-'..text : text
+  end
+
+  --- Reads an amount of a currency that a person has typed, such as `1.50` for 150 of a
+  -- currency with two decimals. The text is digits with at most one point and at least one
+  -- digit, with no more digits behind the point than the currency has decimals; spaces
+  -- around it are ignored. Nothing is rounded: anything else, a sign included, is refused.
+  -- ```
+  -- Currencies:parse('dollars', '1.5')   -- 150
+  -- Currencies:parse('dollars', '1.505') -- nil
+  -- Currencies:parse('tokens', '50')     -- 50
+  -- ```
+  -- @param id [String currency ID, letter case is ignored; a currency that is not registered
+  --   has no decimals]
+  -- @param text [String what was typed]
+  -- @return [Number the whole amount of the smallest unit, 0 included; nil if the text is not
+  --   an amount of the currency or the amount is above 2^53 - 1, beyond which numbers are
+  --   not exact]
+  function Currencies:parse(id, text)
+    if !isstring(text) then return end
+
+    local whole, fraction = text:Trim():match('^(%d*)%.?(%d*)$')
+
+    if !whole or whole == '' and fraction == '' then return end
+
     local currency_data = self:find_currency(id)
     local decimals = currency_data and currency_data.decimals or 0
 
-    if down then
-      local factor = 10 ^ decimals
+    if #fraction > decimals then return end
 
-      return math.floor(amount * factor + 0.000001) / factor
+    local amount = tonumber(whole..fraction..string_rep('0', decimals - #fraction))
+
+    if amount <= max_amount then
+      return amount
     end
-
-    return math.round(amount, decimals)
   end
 
   --- Returns the currencies that are shown for the money of an entity: those that are not
@@ -168,8 +279,7 @@ do
   -- that config is above 0. The GetStartingMoney hook may still change the amount for a
   -- particular character.
   -- @param id [String currency ID, letter case is ignored]
-  -- @return [Number amount, rounded to the decimals of the currency; 0 if the currency is
-  --   not registered]
+  -- @return [Number whole amount; 0 if the currency is not registered]
   function Currencies:get_starting_amount(id)
     local lower_id = isstring(id) and id:lower()
     local currency_data = lower_id and stored[lower_id]

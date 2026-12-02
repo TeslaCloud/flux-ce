@@ -91,7 +91,7 @@ function Currencies:AdjustPlayerInteractions(options, target)
           t('ui.currency.give.message', { currency = t(currency_data.name) }),
           '',
           function(text)
-            local value = tonumber(text)
+            local value = self:parse(currency_id, text)
 
             if value and value > 0 then
               Cable.send('fl_currency_give', value, currency_id, target)

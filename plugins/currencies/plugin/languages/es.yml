@@ -27,6 +27,7 @@ es:
     not_enough_money: Fondos insuficientes.
     invalid_currency: Esta no es una moneda válida.
     money_refused: El dinero no fue aceptado.
+    money_not_saved: No se pudo mover el dinero, así que nada ha cambiado.
   notification:
     currency:
       pickup: Has recogido {value} {currency}.
@@ -39,6 +40,7 @@ es:
       menu:
         give: Dar {currency}
       title: Dinero
+      balance: "{currency}: {amount}"
       give:
         title: Dar dinero
         message: Introduce la cantidad de {currency} que quieres dar.

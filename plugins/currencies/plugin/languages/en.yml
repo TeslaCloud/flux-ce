@@ -27,6 +27,7 @@ en:
     not_enough_money: Insufficient funds.
     invalid_currency: This is not a valid currency.
     money_refused: The money was not accepted.
+    money_not_saved: The money could not be moved, so nothing has changed.
   notification:
     currency:
       pickup: You picked up {value} {currency}.
@@ -39,6 +40,7 @@ en:
       menu:
         give: Give {currency}
       title: Money
+      balance: "{currency}: {amount}"
       give:
         title: Give money
         message: Please, enter the amount of {currency} to give.

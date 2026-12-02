@@ -27,6 +27,7 @@ ru:
     not_enough_money: Недостаточно денег.
     invalid_currency: Валюта не найдена.
     money_refused: Деньги не были приняты.
+    money_not_saved: Не удалось переместить деньги, поэтому ничего не изменилось.
   notification:
     currency:
       pickup: Вы подобрали {currency} x {value}.
@@ -39,6 +40,7 @@ ru:
       menu:
         give: Дать {currency}
       title: Деньги
+      balance: "{currency}: {amount}"
       give:
         title: Дать деньги
         message: Сколько валюты '{currency}' Вы хотите передать?

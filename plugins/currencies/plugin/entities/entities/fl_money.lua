@@ -1,9 +1,10 @@
---- Money lying in the world (`fl_money`): holds an amount of one currency and hands it to the
--- player who uses it (`Currencies:pickup_money`), unless the PlayerCanPickupMoney or the
--- PrePlayerPickupMoney hook prevents that. It is created by `Currencies:spawn_money`, which is
--- what `Entity:drop_money` puts the money of a player into the world with. While the
--- currencies_save_dropped_money config is on, the Currencies plugin saves these entities and puts them
--- back when the map is loaded again; they are saved again a second after a pickup.
+--- Money lying in the world (`fl_money`): holds a whole amount of one currency and hands it to
+-- the player who uses it (`Currencies:pickup_money`), unless the PlayerCanPickupMoney or the
+-- PrePlayerPickupMoney hook prevents that. It is created by `Currencies:spawn_money` and by
+-- `Currencies:drop_money`, which `Entity:drop_money` puts the money of a player into the world
+-- with. While the `currencies_save_dropped_money` config is on, every one of them has a row in
+-- the `dropped_money` table (its record is in the `dropped_money` field of the entity), which
+-- is deleted when the money is picked up or removed.
 
 AddCSLuaFile()
 
@@ -96,6 +97,12 @@ if SERVER then
       self:Remove()
     end
   end
+
+  --- Deletes the row of the money when it is removed for any reason but a pickup, a map
+  -- cleanup or the shutdown of the server.
+  function ENT:OnRemove()
+    Currencies:dropped_money_removed(self)
+  end
 else
   local title_color = Color(255, 255, 255)
   local outline_color = Color(0, 0, 0)
@@ -105,8 +112,8 @@ else
     self:DrawModel()
   end
 
-  --- Draws the currency name and amount when the local player looks at the entity, fading
-  -- out with distance.
+  --- Draws the amount, written by `Currencies:format`, when the local player looks at the
+  -- entity, fading out with distance.
   -- @param x [Number]
   -- @param y [Number]
   -- @param distance [Number distance between the local player and the entity]
@@ -122,7 +129,7 @@ else
     if self.target_name != name or self.target_amount != amount then
       self.target_name = name
       self.target_amount = amount
-      self.target_title = name..' x '..amount
+      self.target_title = Currencies:format(currency, amount)
     end
 
     local title = self.target_title

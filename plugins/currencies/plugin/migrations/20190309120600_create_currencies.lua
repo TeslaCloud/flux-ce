@@ -7,7 +7,7 @@ function CreateCurrencies:change()
   create_table('currencies', function(t)
     t:references('character', { foreign_key = { on_delete = 'cascade' } })
     t:string 'currency_id'
-    t:integer 'amount'
+    t:bigint 'amount'
     t:timestamps()
   end)
 end

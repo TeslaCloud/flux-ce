@@ -5,7 +5,7 @@ CMD.description = 'command.setmoney.description'
 CMD.syntax = 'command.setmoney.syntax'
 CMD.category = 'permission.categories.character_management'
 CMD.arguments = 2
-CMD.arg_types = { 'player', 'number', 'currency' }
+CMD.arg_types = { 'player', 'text', 'currency' }
 CMD.aliases = { 'setcash', 'settokens' }
 
 --- Returns the translated command description with every registered currency ID listed.
@@ -23,11 +23,10 @@ end
 --- Sets the balance of a currency for every target and notifies the targets and staff.
 -- @param actor [Player the player who ran the command]
 -- @param targets [List<Player> players matched by the first command argument]
--- @param amount [Number new balance; negative values become 0]
+-- @param amount [String new balance as it was typed, read with `Currencies:parse`]
 -- @param currency=nil [String currency ID; the default currency is used when it is
 --   omitted, see `Currencies:get_default_currency`]
 function CMD:on_run(actor, targets, amount, currency)
-  amount = math.max(0, amount)
   currency = Currencies:resolve_currency(currency)
 
   if !currency then
@@ -36,17 +35,26 @@ function CMD:on_run(actor, targets, amount, currency)
     return
   end
 
+  local value = Currencies:parse(currency, amount)
+
+  if !value then
+    actor:notify('error.invalid_amount')
+
+    return
+  end
+
   local currency_data = Currencies:find_currency(currency)
+  local shown = Currencies:format_amount(currency, value)
 
   for _, target in ipairs(targets) do
-    target:set_money(currency, amount)
-    target:notify('notification.currency.set', { value = amount, currency = currency_data.name })
+    target:set_money(currency, value)
+    target:notify('notification.currency.set', { value = shown, currency = currency_data.name })
   end
 
   self:notify_staff('command.setmoney.message', {
     player = get_player_name(actor),
     target = util.player_list_to_string(targets),
-    value = amount,
+    value = shown,
     currency = currency_data.name
   })
 end

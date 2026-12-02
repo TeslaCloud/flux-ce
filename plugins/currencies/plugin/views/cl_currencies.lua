@@ -57,9 +57,16 @@ local function create_line_button(line, size, icon, tooltip, callback)
   return button
 end
 
-local function request_amount(title, message, default, callback)
-  Derma_StringRequest(title, message, tostring(default or ''), function(text)
-    local value = tonumber(text)
+--- Asks the local player for an amount of a currency, read with `Currencies:parse`, and
+-- passes it on if it is above 0; tells the player that the amount is invalid otherwise.
+-- @param currency_id [String]
+-- @param title [String]
+-- @param message [String]
+-- @param default [String the text the prompt starts with]
+-- @param callback [Function called with the whole amount]
+local function request_amount(currency_id, title, message, default, callback)
+  Derma_StringRequest(title, message, default, function(text)
+    local value = Currencies:parse(currency_id, text)
 
     if value and value > 0 then
       callback(value)
@@ -88,7 +95,10 @@ function PANEL:rebuild()
     line:SetPaintBackground(false)
 
     local label = vgui.Create('DLabel', line)
-    label:SetText(t(currency_data.name)..': '..amount..' '..(currency_data.symbol or ''))
+    label:SetText(t('ui.currency.balance', {
+      currency = t(currency_data.name),
+      amount = Currencies:format(currency_id, amount)
+    }))
     label:SetFont(font)
     label:SetTextColor(Theme.get_color('text'))
     label:SizeToContents()
@@ -103,6 +113,7 @@ function PANEL:rebuild()
           local target = client:GetEyeTraceNoCursor().Entity
 
           request_amount(
+            currency_id,
             t'ui.currency.give.title',
             t('ui.currency.give.message', { currency = t(currency_data.name) }),
             '',
@@ -114,6 +125,7 @@ function PANEL:rebuild()
 
         create_line_button(line, button_size, 'coins', t'ui.currency.drop.title', function()
           request_amount(
+            currency_id,
             t'ui.currency.drop.title',
             t('ui.currency.drop.message', { currency = t(currency_data.name) }),
             '',
@@ -127,16 +139,17 @@ function PANEL:rebuild()
       else
         create_line_button(line, button_size, 'angle-double-left', t'ui.currency.take.title', function()
           request_amount(
+            currency_id,
             t'ui.currency.take.title',
             t('ui.currency.take.message', { currency = t(currency_data.name) }),
-            amount,
+            Currencies:format_amount(currency_id, amount),
             function(value)
               cable_send('fl_currency_take', self.entity, value, currency_id)
             end
           )
         end)
 
-        w = w + button_size + math.scale(4)
+        w += button_size + math.scale(4)
       end
     end
 

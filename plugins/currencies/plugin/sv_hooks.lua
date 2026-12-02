@@ -1,8 +1,8 @@
 --- Server-side hooks of the Currencies plugin: they load the balances together with the
 -- characters, give new characters their balances, network the balances of characters and
--- containers, hold the default rules for giving, dropping and picking up money, save and
--- load the money that lies in the world and drop the money of a container whose items are
--- dropped when it is removed.
+-- containers, hold the default rules for giving, dropping and picking up money, load, flush
+-- and respawn the money that lies in the world and drop the money of a container whose items
+-- are dropped when it is removed.
 
 local IsValid = IsValid
 local CurTime = CurTime
@@ -36,7 +36,7 @@ function Currencies:PostCreateCharacter(owner, char, char_data)
     --   `Currencies:get_starting_amount`]
     -- @param char_data [Map creation data the character was built from]
     -- @return [Number return the amount the character should start with; it is rounded to
-    --   the decimals of the currency and never below 0. Return nothing to keep the amount]
+    --   a whole number and never below 0. Return nothing to keep the amount]
     local result = hook.Run('GetStartingMoney', owner, char, currency_id, amount, char_data)
 
     if math.is_finite(result) then
@@ -50,25 +50,52 @@ function Currencies:PostCreateCharacter(owner, char, char_data)
   end
 end
 
---- Puts the saved money back into the world when the framework loads its data, if the
--- currencies_save_dropped_money config is on.
+--- Loads the dropped money of the map and spawns it when the framework loads its data, if the
+-- `currencies_save_dropped_money` config is on. Deletes the rows of the map otherwise, so
+-- that money which is long gone does not come back once the config is turned on again.
 function Currencies:LoadData()
   if Config.get('currencies_save_dropped_money') then
-    self:load_money()
+    self:load_dropped_money()
+  else
+    self:forget_dropped_money()
   end
 end
 
---- Saves the money that lies in the world when the framework saves its data, if the
--- currencies_save_dropped_money config is on. Deletes what has been saved for the map otherwise, so
--- that money which is long gone does not come back once the config is turned on again.
+--- Writes the dropped money that has moved, and the writes that have failed, when the
+-- framework saves its data.
 function Currencies:SaveData()
-  if Config.get('currencies_save_dropped_money') then
-    self:save_money()
-  else
-    Data.delete_plugin('money')
-  end
+  self:flush_dropped_money()
+end
 
-  self.money_dirty = nil
+--- Writes the dropped money that has moved before a map cleanup, and keeps its rows while the
+-- cleanup removes it.
+function Currencies:PreCleanupMap()
+  self:flush_dropped_money()
+
+  self.cleaning_up = true
+end
+
+--- Spawns the dropped money again once a map cleanup has removed it.
+function Currencies:PostCleanupMap()
+  self.cleaning_up = nil
+
+  self:respawn_dropped_money()
+end
+
+--- Inserts the rows of the money that lies in the world when the
+-- `currencies_save_dropped_money` config is turned on, and deletes the rows of the map when it
+-- is turned off. Changes before the data has loaded are left to `LoadData`.
+-- @param key [String config key]
+-- @param _old_value [Any]
+-- @param new_value [Any]
+function Currencies:ConfigChanged(key, _old_value, new_value)
+  if key != 'currencies_save_dropped_money' or !Flux.data_loaded then return end
+
+  if new_value then
+    self:record_dropped_money()
+  else
+    self:forget_dropped_money()
+  end
 end
 
 --- Networks the currency balances of the newly active character to the player, and to
@@ -196,29 +223,22 @@ function Currencies:PreOpenContainer(entity)
   entity:set_nv('fl_currencies', entity.currencies)
 end
 
---- Drops the money of a removed container next to where it was, when its items are dropped
--- as well; otherwise the money goes with the container, as its items do. The money is
+--- Drops the money of a container that is gone for good where it was, when its items are
+-- dropped as well; otherwise the money goes with the container, as its items do. The money is
 -- dropped on the next tick, with the items.
--- @param entity [Entity the container prop that is being removed]
+-- @param _container_id [Number]
 -- @param spilled [Boolean true if the items of the container are dropped on the ground]
-function Currencies:ContainerRemoved(entity, spilled)
-  local balances = entity.currencies
-
+-- @param origin [Vector where the container was]
+-- @param balances [Map<String, Number> the money of the container by currency ID, nil if it
+--   has none]
+function Currencies:ContainerRemoved(_container_id, spilled, origin, balances)
   if !spilled or !istable(balances) then return end
 
-  local origin = entity:WorldSpaceCenter()
-
   timer.Simple(0, function()
-    local dropped = false
-
     for currency_id, amount in pairs(balances) do
-      if isnumber(amount) and amount > 0 and IsValid(self:spawn_money(currency_id, amount, origin)) then
-        dropped = true
+      if isnumber(amount) and amount > 0 then
+        self:spawn_money(currency_id, amount, origin)
       end
-    end
-
-    if dropped then
-      self:queue_money_save()
     end
   end)
 end
