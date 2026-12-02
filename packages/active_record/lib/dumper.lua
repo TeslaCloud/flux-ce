@@ -45,10 +45,11 @@ end
 
 --- Generates the Lua source of the schema file ('db/schema.lua') from the schema and
 -- its metadata (indexes, foreign keys and primary keys), in the shape of the schema
--- statements that create it, with the versions of the migrations that have run, which loading
--- the file records as run. The internal 'ar_*' tables are left out.
+-- statements that create it, with the migrations that have run by name and scope, which
+-- loading the file records as run. The internal 'ar_*' tables are left out.
 -- @param version [Number/String schema version to write into the file]
--- @param migrated=nil [List<Number/String> versions of the migrations that have run]
+-- @param migrated=nil [List<String> the migrations that have run, see
+--   ActiveRecord::MigrationContext.migrated_key]
 -- @return [String Lua source code]
 function ActiveRecord.dump_schema(version, migrated)
   local lines = {
@@ -63,7 +64,8 @@ function ActiveRecord.dump_schema(version, migrated)
     '-- to apply correctly if those migrations use external dependencies or application',
     '-- code.',
     '--',
-    "-- It's strongly recommended that you check this file into your version control system.",
+    '-- It is written on every server, like the rest of `db/`, and lists the migrations that have',
+    '-- run by name and scope, under which they are found whatever versions installing them gave.',
     '--',
     '-- Dumped at '..to_datetime(os.time()),
     'ActiveRecord.Schema:define({',
@@ -71,16 +73,10 @@ function ActiveRecord.dump_schema(version, migrated)
     '  migrated = {'
   }
 
-  local versions = {}
+  migrated = migrated or {}
 
-  for index, migrated_version in ipairs(migrated or {}) do
-    versions[index] = string.format('%.0f', tonumber(migrated_version) or 0)
-  end
-
-  for first = 1, #versions, 6 do
-    local last = math.min(first + 5, #versions)
-
-    lines[#lines + 1] = '    '..table.concat(versions, ', ', first, last)..(last < #versions ? ',' : '')
+  for index, key in ipairs(migrated) do
+    lines[#lines + 1] = '    '..quote(key)..(index < #migrated ? ',' : '')
   end
 
   lines[#lines + 1] = '  }'

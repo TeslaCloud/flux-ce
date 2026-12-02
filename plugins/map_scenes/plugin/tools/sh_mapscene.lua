@@ -19,6 +19,7 @@ function TOOL:LeftClick(_trace)
   local owner = self:GetOwner()
 
   if !IsValid(owner) or !owner:can('manage_map_scenes') then return end
+  if !Flux.check_data_loaded(owner) then return false end
 
   if !MapScenes:add_point(owner:EyePos(), owner:EyeAngles()) then return false end
 

@@ -19,6 +19,8 @@ CMD.no_console = true
 --- Removes the static text the player is looking at if they placed it or are staff.
 -- @param actor [Player player running the command]
 function CMD:on_run(actor)
+  if !Flux.check_data_loaded(actor) then return end
+
   local trace = actor:GetEyeTraceNoCursor()
 
   if trace.Hit then

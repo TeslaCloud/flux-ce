@@ -28,6 +28,7 @@ function TOOL:LeftClick(_trace)
   local owner = self:GetOwner()
 
   if !IsValid(owner) or !owner:can('manage_spawn_points') then return end
+  if !Flux.check_data_loaded(owner) then return false end
 
   local group = self:GetClientInfo('group')
 
@@ -65,6 +66,7 @@ function TOOL:RightClick(trace)
   local owner = self:GetOwner()
 
   if !IsValid(owner) or !owner:can('manage_spawn_points') then return end
+  if !Flux.check_data_loaded(owner) then return false end
 
   local shoot_pos = owner:GetShootPos()
   local index = SpawnPoints:find_aimed_point(

@@ -114,6 +114,7 @@ function TOOL:ApplyMode(trace, reset)
   local owner = self:GetOwner()
 
   if !IsValid(owner) or !owner:can('manage_containers') then return end
+  if !Flux.check_data_loaded(owner) then return false end
 
   local handler = handlers[modes[self:GetClientNumber('mode')] or '']
 

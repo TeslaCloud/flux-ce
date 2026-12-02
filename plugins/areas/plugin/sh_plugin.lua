@@ -54,7 +54,9 @@ Area.tool_modes = {
       area_type = area_type,
       OnLeftClick = data.OnLeftClick,
       OnRightClick = data.OnRightClick,
-      OnReload = data.OnReload or function(_mode, _tool, trace)
+      OnReload = data.OnReload or function(_mode, tool, trace)
+        if SERVER and !Flux.check_data_loaded(tool:GetOwner()) then return false end
+
         local area = Areas.find_at(trace.HitPos, area_type)[1]
 
         if area then

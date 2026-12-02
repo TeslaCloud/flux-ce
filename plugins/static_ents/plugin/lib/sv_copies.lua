@@ -231,13 +231,63 @@ function StaticEnts:copy(entity)
   return columns, fingerprint
 end
 
+local support_depth = 4
+local max_support_depth = 8
+
+--- Checks whether an entity stands still on what is there whenever it is spawned from its row:
+-- the world, a frozen static entity, or a static entity that stands still itself, followed down
+-- through at most eight entities; what lies under its center, within four units of its bounds,
+-- counts. An entity that stands on anything else, which may be gone or move, does not, nor does
+-- one whose center hangs over nothing. Entities that are being removed, such as those that a
+-- map cleanup removes in the tick it spawns the static entities again, are looked through.
+-- @param entity [Entity]
+-- @param depth=0 [Number how many entities have been followed down]
+-- @return [Boolean]
+local function rests_on_static(entity, depth)
+  depth = depth or 0
+
+  local mins = entity:WorldSpaceAABB()
+  local start = entity:WorldSpaceCenter()
+  local trace_data = {
+    start = start,
+    endpos = Vector(start.x, start.y, mins.z - support_depth),
+    filter = { entity },
+    mask = MASK_SOLID
+  }
+  local trace = nil
+
+  for _ = 1, max_support_depth do
+    trace = util.TraceLine(trace_data)
+
+    local hit = trace.Entity
+
+    if !IsValid(hit) or !hit:IsMarkedForDeletion() then break end
+
+    trace_data.filter[#trace_data.filter + 1] = hit
+  end
+
+  if !trace.Hit then return false end
+  if trace.HitWorld then return true end
+
+  local support = trace.Entity
+
+  if !IsValid(support) or support.static_id == nil then return false end
+
+  local physics = support:GetPhysicsObject()
+
+  if IsValid(physics) and !physics:IsMotionEnabled() then return true end
+
+  return depth < max_support_depth and rests_on_static(support, depth + 1)
+end
+
 --- Puts the physics objects of a spawned static entity to sleep that were at rest when it was
 -- copied, so that a prop which lay still is not woken by being spawned and does not settle
--- again.
+-- again. An entity that does not stand still on the world or on static entities stays awake,
+-- since what it lay on may be gone or move, and falls or settles.
 -- @param entity [Entity]
 -- @param data [Map the data of its row]
 function StaticEnts:restore_sleep(entity, data)
-  if !istable(data.PhysicsObjects) then return end
+  if !istable(data.PhysicsObjects) or !rests_on_static(entity) then return end
 
   for key, physics in pairs(data.PhysicsObjects) do
     local object = istable(physics) and physics.Sleep and entity:GetPhysicsObjectNum(tonumber(key) or -1)

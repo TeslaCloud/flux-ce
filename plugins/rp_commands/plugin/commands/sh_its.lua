@@ -16,6 +16,8 @@ CMD.no_console = true
 -- @param actor [Player player running the command]
 -- @param text [String the static text, as it was typed]
 function CMD:on_run(actor, text)
+  if !Flux.check_data_loaded(actor) then return end
+
   local cur_time = CurTime()
 
   if actor.next_its and actor.next_its >= cur_time then

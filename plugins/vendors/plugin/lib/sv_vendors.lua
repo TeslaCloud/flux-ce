@@ -176,28 +176,11 @@ function Vendors:save_vendor(vendor, old_data)
     old_data = nil
   end
 
-  local inserting = !record.fetched
-
   copy_columns(record, vendor)
 
   record.dirty = true
 
-  --- Prints the failure and leaves the vendor to the next flush, without the row that the
-  -- transaction has inserted.
-  -- @param error_text [String]
-  local function rolled_back(error_text)
-    if inserting then
-      record.id = nil
-      record.fetched = false
-    end
-
-    report_failure('Vendor '..record.name, error_text)
-  end
-
-  local ran = false
-  local _committed, error_text = Vendor:transaction(function(transaction)
-    ran = true
-
+  Vendor:transaction(function(transaction)
     record:save()
 
     local id = record.id
@@ -215,12 +198,10 @@ function Vendors:save_vendor(vendor, old_data)
       record.dirty = nil
     end)
 
-    transaction:after_rollback(rolled_back)
+    transaction:after_rollback(function(error_text)
+      report_failure('Vendor '..record.name, error_text)
+    end)
   end)
-
-  if !ran then
-    rolled_back(error_text)
-  end
 end
 
 --- Writes what a trade changes on the side of a vendor: its money pool, unless it has

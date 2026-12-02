@@ -295,8 +295,9 @@ do
     --- Moves money from this entity to another one if the CanEntityGiveMoney hook allows it,
     -- writes both balances in one transaction and, once they have been written, runs the
     -- EntityMoneyReceived hook and notifies the players involved (see
-    -- `Currencies:save_transfer`). A player who gives and has moved money less than half a
-    -- second ago has to wait (`Currencies:is_throttled`), whatever asks for the transfer. The
+    -- `Currencies:save_transfer`). The player who asks for the transfer, the giver unless
+    -- another one is named, has to wait if they have moved money less than half a second ago
+    -- (`Currencies:is_throttled`). Nothing moves before the data of the server has loaded. The
     -- amount is checked next, before any hook is asked: it has to be a positive whole number,
     -- and this entity has to hold it. The CanEntityReceiveMoney and GetReceivedMoney hooks are
     -- run for the receiver before anything is moved, so they can refuse the transfer or lower
@@ -313,13 +314,21 @@ do
     -- @param target=nil [Entity receiver; a player gives to the entity they look at when nil]
     -- @param currency [String currency ID, letter case is ignored]
     -- @param value [Number amount to move]
+    -- @param asker=nil [Player the player who asks for the transfer, such as one who takes
+    --   money out of an inventory; the giver if it is a player and none is given]
     -- @return [Boolean false when the transfer is refused or could not be written, String
     --   error phrase, which is left out when a hook that refuses the transfer leaves it out
     --   and when the players have been told that the transfer could not be written; nothing
     --   otherwise]
-    function entity_meta:give_money_to(target, currency, value)
-      if self:IsPlayer() and Currencies:is_throttled(self) then
+    function entity_meta:give_money_to(target, currency, value, asker)
+      asker = asker or (self:IsPlayer() ? self : nil)
+
+      if asker and Currencies:is_throttled(asker) then
         return false, 'error.wait'
+      end
+
+      if !Flux.data_loaded then
+        return false, 'error.data_not_loaded'
       end
 
       if !target and self:IsPlayer() then

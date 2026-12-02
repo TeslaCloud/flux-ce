@@ -88,20 +88,19 @@ end
 
 --- Writes a purchase or a sale in one transaction: the balance of the player in a currency, the
 -- row of the main door and, for a sale, the deletion of its access rows. If the transaction
--- rolls back or cannot start, the failure is printed, revert puts memory back and the door is
--- written again by the next flush. Joins the transaction that is open, if any; revert then
--- runs if that one rolls back, after this has returned.
+-- rolls back, the failure is printed, revert puts memory back and the door is written again by
+-- the next flush. Joins the transaction that is open, if any; on_commit and revert then run on
+-- the outcome of that one, after this has returned.
 -- @param actor [Player]
 -- @param root [Entity the main door of the group]
 -- @param currency [String ID of the currency of the balance to write]
 -- @param sold [Boolean whether the door has been sold]
 -- @param revert [Function puts memory back]
--- @return [Boolean false if the trade has been rolled back or could not start by the time this
---   returns, true if it has been committed or has joined a transaction that is open]
-local function save_trade(actor, root, currency, sold, revert)
+-- @param on_commit=nil [Function called once the trade has been written]
+-- @return [Boolean false if the trade has been rolled back by the time this returns, true if it
+--   has been committed or has joined a transaction that is open]
+local function save_trade(actor, root, currency, sold, revert, on_commit)
   local record = Doors:find_record(root)
-  local inserting = record and !record.fetched
-
   local failed = false
 
   --- Prints the failure, puts memory back and leaves the door to the next flush.
@@ -115,19 +114,11 @@ local function save_trade(actor, root, currency, sold, revert)
     revert()
 
     if record then
-      if inserting then
-        record.id = nil
-        record.fetched = false
-      end
-
       record.dirty = true
     end
   end
 
-  local ran = false
-  local _committed, error_text = Door:transaction(function(transaction)
-    ran = true
-
+  Door:transaction(function(transaction)
     Currencies:save_balance(actor, currency)
     Doors:save_door(root)
 
@@ -135,12 +126,12 @@ local function save_trade(actor, root, currency, sold, revert)
       Doors:save_accesses(root)
     end
 
+    if on_commit then
+      transaction:after_commit(on_commit)
+    end
+
     transaction:after_rollback(rolled_back)
   end)
-
-  if !ran then
-    rolled_back(error_text)
-  end
 
   return !failed
 end
@@ -239,9 +230,10 @@ end
 --- Makes a player sell a door that their active character owns, together with the doors
 -- linked with it: asks the PlayerCanSellDoor hook, pays the refund, releases the door and
 -- writes the sale. Nothing changes if the CanEntityReceiveMoney hook refuses the refund, or
--- if the player has asked to buy or sell a door less than a second ago. The player is told
--- about a sale, with the refund they have actually received; a refusal is returned for the
--- caller to tell.
+-- if the player has asked to buy or sell a door less than a second ago. The refund is reported
+-- with the EntityMoneyReceived hook once the sale has been written. The player is told about a
+-- sale, with the refund they have actually received; a refusal is returned for the caller to
+-- tell.
 -- @param actor [Player]
 -- @param entity [Entity the door]
 -- @return [Boolean whether the door was sold, String error phrase if it was not, Map
@@ -274,10 +266,14 @@ function Doors:sell(actor, entity)
   local received = 0
 
   if refund > 0 then
-    received = actor:give_money(currency, refund, 'door_sale')
+    received = Currencies:adjust_received(actor, currency, refund, 'door_sale')
 
     if received == false then
       return false, 'error.money_refused'
+    end
+
+    if received > 0 then
+      actor:set_money(currency, actor:get_money(currency) + received)
     end
   end
 
@@ -306,6 +302,8 @@ function Doors:sell(actor, entity)
     restore_owner(root, owner, access, text, locked)
 
     actor:set_money(currency, actor:get_money(currency) - received)
+  end, function()
+    Currencies:report_received(actor, currency, received, 'door_sale')
   end)
 
   if !saved then

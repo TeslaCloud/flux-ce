@@ -433,56 +433,62 @@ function ActiveRecord.MigrationContext:migrations_status()
   return status
 end
 
---- Records the versions of a schema file that lists them as run, without running anything,
--- leaving out those that have no migration file. Used after such a schema file has been loaded,
--- which brings the database to the state those migrations describe; every other migration,
--- older or newer, stays pending.
--- @param versions [List<Number/String>]
-function ActiveRecord.MigrationContext:assume_migrated(versions)
-  local ran = {}
-  local files = {}
+--- Returns the key under which the schema file lists a migration that has run: its name and
+-- the scope it was installed under, which stay the same on every server, unlike the version
+-- that installing it may have changed.
+-- @param migration [ActiveRecord::MigrationProxy]
+-- @return [String e.g. 'create_static_texts.rp_commands']
+function ActiveRecord.MigrationContext.migrated_key(migration)
+  local scope = migration.scope
 
-  for _, ran_version in ipairs(self:get_all_versions()) do
-    ran[ran_version] = true
+  return (scope and scope != '') ? migration.name..'.'..scope : migration.name
+end
+
+--- Returns the keys of the migrations that have run and have a file, for the schema file (see
+-- .migrated_key), in the order of their versions.
+-- @return [List<String>]
+function ActiveRecord.MigrationContext:migrated_keys()
+  local ran = {}
+  local keys = {}
+
+  for _, version in ipairs(self:get_all_versions()) do
+    ran[version] = true
   end
 
   for _, migration in ipairs(self:migrations()) do
-    files[migration.version] = true
+    if ran[migration.version] then
+      keys[#keys + 1] = ActiveRecord.MigrationContext.migrated_key(migration)
+    end
   end
 
-  for _, version in ipairs(versions) do
-    version = tonumber(version)
+  return keys
+end
 
-    if version and files[version] and !ran[version] then
+--- Records the migrations that a schema file lists as run, without running anything: each one
+-- is found by its name and scope (see .migrated_key) and recorded under the version that its
+-- file has here, and those that have no file are left out. Used after such a schema file has
+-- been loaded, which brings the database to the state those migrations describe; every other
+-- migration, older or newer, stays pending.
+-- @param keys [List<String>]
+function ActiveRecord.MigrationContext:assume_migrated(keys)
+  local ran = {}
+  local listed = {}
+
+  for _, version in ipairs(self:get_all_versions()) do
+    ran[version] = true
+  end
+
+  for _, key in ipairs(keys) do
+    listed[key] = true
+  end
+
+  for _, migration in ipairs(self:migrations()) do
+    local version = migration.version
+
+    if listed[ActiveRecord.MigrationContext.migrated_key(migration)] and !ran[version] then
       ran[version] = true
 
       ActiveRecord.SchemaMigration:create_version(version)
-    end
-  end
-end
-
---- Records the given version and every older migration as run, without running
--- anything. Used for a database that stores its newest migration version in its metadata
--- alone (see ActiveRecord.Tasks.import_metadata_version).
--- @param version [Number/String]
-function ActiveRecord.MigrationContext:assume_migrated_upto_version(version)
-  version = tonumber(version)
-
-  if !version then return end
-
-  local ran = {}
-
-  for _, ran_version in ipairs(self:get_all_versions()) do
-    ran[ran_version] = true
-  end
-
-  if !ran[version] then
-    ActiveRecord.SchemaMigration:create_version(version)
-  end
-
-  for _, migration in ipairs(self:migrations()) do
-    if migration.version < version and !ran[migration.version] then
-      ActiveRecord.SchemaMigration:create_version(migration.version)
     end
   end
 end

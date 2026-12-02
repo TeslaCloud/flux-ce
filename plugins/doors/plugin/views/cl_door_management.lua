@@ -214,7 +214,7 @@ end
 --- Fills the list with the characters that have access to the door, followed by the
 -- characters of the other players on the server, which can be given access. A character on
 -- the access list is shown under the name that the server has worked out for the local
--- player, else under the name of its player, else as away.
+-- player, or as away when the server has sent none.
 function PANEL:rebuild()
   local info = self.info
   local owner_id = IsValid(self.door) and Doors:get_owner_id(self.door) or nil
@@ -232,14 +232,7 @@ function PANEL:rebuild()
   end
 
   for _, entry in ipairs(info.access or {}) do
-    local target = online[entry.id]
-    local name = entry.name
-
-    if !name and IsValid(target) then
-      name = target:name()
-    elseif !name then
-      name = t('ui.door.management.away', { id = entry.id })
-    end
+    local name = entry.name or t('ui.door.management.away', { id = entry.id })
 
     listed[entry.id] = true
 

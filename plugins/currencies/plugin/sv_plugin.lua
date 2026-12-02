@@ -122,7 +122,7 @@ end
 
 --- Runs the EntityMoneyReceived hook for money that an entity has received, if the amount is
 -- above 0: right after `Entity:give_money` has added it, and once the transaction that writes
--- a transfer or a pickup has been committed. Server only.
+-- a transfer, a pickup, or a sale to a vendor or of a door has been committed. Server only.
 -- @param entity [Entity the entity that has received the money]
 -- @param currency [String ID of a registered currency]
 -- @param value [Number whole amount that was added]
@@ -131,15 +131,16 @@ function Currencies:report_received(entity, currency, value, source)
   if value <= 0 then return end
 
   --- Called on the server after money has been added to an entity with `Entity:give_money`,
-  -- and once a transfer with `Entity:give_money_to` or a pickup of money from the ground has
-  -- been written; not for money that is set back because its write has failed. This is the
-  -- place to log where money comes from.
+  -- and once a transfer with `Entity:give_money_to`, a pickup of money from the ground, or the
+  -- sale of an item to a vendor or of a door has been written; not for money that is set back
+  -- because its write has failed. This is the place to log where money comes from.
   -- @param entity [Entity the entity that has received the money]
   -- @param currency [String currency ID]
   -- @param amount [Number amount that was added, after the GetReceivedMoney hook]
   -- @param source [Any what the money comes from, as passed to give_money: the giving entity,
-  --   the fl_money entity that was picked up, which may have been removed by then, a string
-  --   that names the reason, or nil if the caller has not said]
+  --   the fl_money entity that was picked up, which may have been removed by then, the vendor
+  --   that bought an item, a string that names the reason, such as 'door_sale', or nil if the
+  --   caller has not said]
   hook.Run('EntityMoneyReceived', entity, currency, value, source)
 end
 
@@ -198,10 +199,10 @@ end
 
 --- Writes the balance of the active character of a player in a currency now, and cancels the
 -- save that a change of the balance has queued. It issues one statement, an update of the
--- record, and belongs in the function of a transaction (`ActiveRecord::Base#transaction`),
--- where it writes the side of a player of money that changes hands. Does nothing when the
--- character or its record of the currency has no row yet: the record is then written by the
--- queued save or with the first save of the character.
+-- record or the insert of a record that has no row yet, and belongs in the function of a
+-- transaction (`ActiveRecord::Base#transaction`), where it writes the side of a player of
+-- money that changes hands. Does nothing when the character has no row yet: its records are
+-- then written with its first save.
 -- ```
 -- Door:transaction(function(transaction)
 --   Currencies:save_balance(actor, 'tokens')
@@ -224,7 +225,7 @@ function Currencies:save_balance(actor, currency_id)
 
   local record = self:find_balance_record(char, currency_id)
 
-  if !record or !record.id then return end
+  if !record then return end
 
   timer.Remove(balance_timer(char_id, currency_id))
 
@@ -285,8 +286,8 @@ local function notify_failure(target)
 end
 
 --- Writes both sides of money that has been moved in memory from one holder to another in
--- one transaction (see `Entity:give_money_to`). If the transaction rolls back or cannot start,
--- the giver gets the money back, the receiver loses what it got, and the players among them
+-- one transaction (see `Entity:give_money_to`). If the transaction rolls back, the giver gets
+-- the money back, the receiver loses what it got, and the players among them
 -- are told. Joins the transaction that is open, if any, and then follows its outcome.
 -- @param giver [Entity the player or other entity that has paid]
 -- @param receiver [Entity the player or other entity that has received the money]
@@ -310,10 +311,7 @@ function Currencies:save_transfer(giver, receiver, currency_id, paid, received, 
     notify_failure(receiver)
   end
 
-  local ran = false
-  local committed, error_text = Currency:transaction(function(transaction)
-    ran = true
-
+  local committed = Currency:transaction(function(transaction)
     save_holder(giver, currency_id)
     save_holder(receiver, currency_id)
 
@@ -323,10 +321,6 @@ function Currencies:save_transfer(giver, receiver, currency_id, paid, received, 
 
     transaction:after_rollback(rolled_back)
   end)
-
-  if !ran then
-    rolled_back(error_text)
-  end
 
   return committed
 end
@@ -559,7 +553,7 @@ end
 --   otherwise]
 function Currencies:drop_money(actor, currency, amount, position, normal)
   if !Flux.data_loaded then
-    return false, 'error.cant_now'
+    return false, 'error.data_not_loaded'
   end
 
   local money_ent = create_money(currency, amount, position, nil, normal)
@@ -601,20 +595,13 @@ function Currencies:drop_money(actor, currency, amount, position, normal)
     notify_failure(actor)
   end
 
-  local ran = false
-  local committed, error_text = DroppedMoney:transaction(function(transaction)
-    ran = true
-
+  local committed = DroppedMoney:transaction(function(transaction)
     self:save_balance(actor, currency)
     record:save()
 
     transaction:after_commit(notify_drop)
     transaction:after_rollback(rolled_back)
   end)
-
-  if !ran then
-    rolled_back(error_text)
-  end
 
   if committed == false then
     return false
@@ -662,10 +649,7 @@ local function save_pickup(actor, entity, record, received, on_commit)
     notify_failure(actor)
   end
 
-  local ran = false
-  local committed, error_text = DroppedMoney:transaction(function(transaction)
-    ran = true
-
+  local committed = DroppedMoney:transaction(function(transaction)
     Currencies:save_balance(actor, currency)
 
     if record.id then
@@ -682,10 +666,6 @@ local function save_pickup(actor, entity, record, received, on_commit)
 
     transaction:after_rollback(rolled_back)
   end)
-
-  if !ran then
-    rolled_back(error_text)
-  end
 
   return committed
 end
@@ -821,17 +801,19 @@ end
 local function replace_rows()
   local map = game.GetMap()
 
-  --- Prints the failure and leaves the records without rows.
+  --- Prints the failure and leaves the records to be written again.
   -- @param error_text [String]
   local function rolled_back(error_text)
     report_failure('The dropped money of the map', error_text)
-    reset_records()
+
+    for record in pairs(records) do
+      if !record.removed then
+        record.dirty = true
+      end
+    end
   end
 
-  local ran = false
-  local _committed, error_text = DroppedMoney:transaction(function(transaction)
-    ran = true
-
+  DroppedMoney:transaction(function(transaction)
     DroppedMoney:where('map', map):delete_all()
     reset_records()
 
@@ -854,10 +836,6 @@ local function replace_rows()
 
     transaction:after_rollback(rolled_back)
   end)
-
-  if !ran then
-    rolled_back(error_text)
-  end
 end
 
 --- Writes the records of money that has moved or been frozen or unfrozen since it was last

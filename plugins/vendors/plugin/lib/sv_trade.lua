@@ -18,23 +18,30 @@ const trade_interval = 1
 
 --- Writes a trade in one transaction: the balance of the customer, if money has changed hands,
 -- and the side of the vendor (see `Vendors:save_trade`). Nothing is written when no money has
--- changed hands and the stock of the item is unlimited. If the transaction rolls back or
--- cannot start, the failure is printed, revert puts memory back and the customer is told.
--- Joins the transaction that is open, if any; revert then runs if that one rolls back, after
--- this has returned.
+-- changed hands and the stock of the item is unlimited. If the transaction rolls back, the
+-- failure is printed, revert puts memory back and the customer is told. Joins the transaction
+-- that is open, if any; on_commit and revert then run on the outcome of that one, after this
+-- has returned.
 -- @param actor [Player the customer]
 -- @param vendor [Entity]
 -- @param currency [String currency ID]
 -- @param amount [Number the money that has changed hands]
 -- @param item_id=nil [String ID of the item whose stock has changed]
 -- @param revert [Function puts memory back]
--- @return [Boolean false if the trade has been rolled back or could not start by the time this
---   returns, true if it has been committed, has joined a transaction that is open or had
---   nothing to write]
-local function save_trade(actor, vendor, currency, amount, item_id, revert)
+-- @param on_commit=nil [Function called once the trade has been written, or at once when there
+--   is nothing to write]
+-- @return [Boolean false if the trade has been rolled back by the time this returns, true if
+--   it has been committed, has joined a transaction that is open or had nothing to write]
+local function save_trade(actor, vendor, currency, amount, item_id, revert, on_commit)
   local entry = item_id and vendor.vendor_data.sells[item_id]
 
-  if amount <= 0 and !entry?.stock then return true end
+  if amount <= 0 and !entry?.stock then
+    if on_commit then
+      on_commit()
+    end
+
+    return true
+  end
 
   local failed = false
 
@@ -51,22 +58,19 @@ local function save_trade(actor, vendor, currency, amount, item_id, revert)
     actor:notify('error.money_not_saved')
   end
 
-  local ran = false
-  local _committed, error_text = Vendor:transaction(function(transaction)
-    ran = true
-
+  Vendor:transaction(function(transaction)
     if amount > 0 then
       Currencies:save_balance(actor, currency)
     end
 
     Vendors:save_trade(vendor, item_id)
 
+    if on_commit then
+      transaction:after_commit(on_commit)
+    end
+
     transaction:after_rollback(rolled_back)
   end)
-
-  if !ran then
-    rolled_back(error_text)
-  end
 
   return !failed
 end
@@ -250,10 +254,12 @@ end
 --- Buys an item from a player who is trading with a vendor. Refused if the player does not
 -- have the item, if the vendor does not take it, if the PlayerCanDropItem or the
 -- PlayerCanSellToVendor hook vetoes it, if the money pool of the vendor does not cover the
--- price or if the CanEntityReceiveMoney hook refuses the money. The player is paid first, then
--- the item is taken out of their inventory and the money pool of the vendor goes down by what
--- the player has received, which the GetReceivedMoney hook may have lowered. Once the trade
--- has been written the item is removed; if the write fails, it goes back where it was.
+-- price or if the CanEntityReceiveMoney hook refuses the money. The item is taken out of the
+-- inventory of the player, then the player is paid and the money pool of the vendor goes down
+-- by what the player has received, which the GetReceivedMoney hook may have lowered. Once the
+-- trade has been written the item is removed and the payment is reported with the
+-- EntityMoneyReceived hook; if the write fails, the item goes back where it was and the payment
+-- is taken back.
 -- @param actor [Player the customer]
 -- @param vendor [Entity]
 -- @param instance_id [Number instance ID of the item]
@@ -320,7 +326,7 @@ function Vendors:sell(actor, vendor, instance_id)
   local paid = 0
 
   if price > 0 then
-    paid = actor:give_money(currency, price, vendor)
+    paid = Currencies:adjust_received(actor, currency, price, vendor)
 
     if paid == false then
       actor:notify('error.money_refused')
@@ -332,13 +338,13 @@ function Vendors:sell(actor, vendor, instance_id)
   local x, y = item_obj.x, item_obj.y
 
   if !inventory:release_item(item_obj) then
-    if paid > 0 then
-      actor:take_money(currency, paid)
-    end
-
     inventory:sync()
 
     return false
+  end
+
+  if paid > 0 then
+    actor:set_money(currency, actor:get_money(currency) + paid)
   end
 
   local money = data.money
@@ -355,6 +361,8 @@ function Vendors:sell(actor, vendor, instance_id)
     data.money = money
 
     inventory:add_item(item_obj, x, y)
+  end, function()
+    Currencies:report_received(actor, currency, paid, vendor)
   end)
 
   inventory:sync()

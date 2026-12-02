@@ -157,25 +157,16 @@ function ActiveRecord.Adapters.Mysqloo:connect(config, on_connected, on_failed)
   end
 end
 
---- Waits until a condition is met, delivering the callbacks of MySQLOO in the meantime. MySQLOO
--- connects and runs the queries in a thread of its own and calls their callbacks only from its
--- Think hook, which does not run while the server waits, and from the wait functions of its
--- objects. While the connection is being made, the server thread is held and nothing is
--- delivered: the condition is checked again and again until the timeout, since the wait
--- function of the connection would wait for as long as the system takes to give up on the
--- host. Once it is made or has failed, the wait function of the connection delivers its
--- callback and those of the queries that are done, and that of the newest asynchronous query
--- waits for it and for every query started before it, until it finishes however long that
--- takes, since the wait function of a query has no time limit. The timeout is checked between
--- these waits. Gives up at once when there is no connection or no query left to wait for.
--- @param condition [Function returns true once there is nothing more to wait for]
--- @param timeout=10 [Number seconds after which to stop waiting, checked between the waits]
+--- Waits for the condition, see #wait_until.
+-- @param adapter [ActiveRecord::Adapters::Mysqloo]
+-- @param condition [Function]
+-- @param timeout [Number]
 -- @return [Boolean whether the condition is met]
-function ActiveRecord.Adapters.Mysqloo:wait_until(condition, timeout)
-  local deadline = SysTime() + (timeout or 10)
+local function wait_for(adapter, condition, timeout)
+  local deadline = SysTime() + timeout
 
   while condition() != true do
-    local connection = self.connection
+    local connection = adapter.connection
 
     if !connection or SysTime() > deadline then
       return false
@@ -187,7 +178,7 @@ function ActiveRecord.Adapters.Mysqloo:wait_until(condition, timeout)
 
     if condition() == true then break end
 
-    local query_obj = self._last_query
+    local query_obj = adapter._last_query
 
     if !query_obj or !query_obj:isRunning() then
       return false
@@ -197,6 +188,41 @@ function ActiveRecord.Adapters.Mysqloo:wait_until(condition, timeout)
   end
 
   return true
+end
+
+--- Waits until a condition is met, delivering the callbacks of MySQLOO in the meantime. MySQLOO
+-- connects and runs the queries in a thread of its own and calls their callbacks only from its
+-- Think hook, which does not run while the server waits, and from the wait functions of its
+-- objects. While the connection is being made, the server thread is held and nothing is
+-- delivered: the condition is checked again and again until the timeout, since the wait
+-- function of the connection would wait for as long as the system takes to give up on the
+-- host. Once it is made or has failed, the wait function of the connection delivers its
+-- callback and those of the queries that are done, and that of the newest asynchronous query
+-- waits for it and for every query started before it, until it finishes however long that
+-- takes, since the wait function of a query has no time limit. The timeout is checked between
+-- these waits. Gives up at once when there is no connection or no query left to wait for, and
+-- when the condition is not met yet and the wait is asked for by a callback that another wait
+-- delivers, such as a transaction that a query callback starts while the statements before
+-- another transaction are drained: MySQLOO does not deliver the other callbacks from there,
+-- so that wait could only end at the timeout.
+-- @param condition [Function returns true once there is nothing more to wait for]
+-- @param timeout=10 [Number seconds after which to stop waiting, checked between the waits]
+-- @return [Boolean whether the condition is met]
+function ActiveRecord.Adapters.Mysqloo:wait_until(condition, timeout)
+  if condition() == true then return true end
+  if self._waiting then return false end
+
+  self._waiting = true
+
+  local succeeded, met = pcall(wait_for, self, condition, timeout or 10)
+
+  self._waiting = nil
+
+  if !succeeded then
+    error(met, 0)
+  end
+
+  return met
 end
 
 --- Closes the MySQL connection, if there is one, and stops pinging it.

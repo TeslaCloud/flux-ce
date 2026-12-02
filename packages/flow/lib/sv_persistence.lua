@@ -52,6 +52,25 @@ function Flux.abort_data_load(reason)
   end
 end
 
+--- Checks whether the data of the server has loaded, and tells a player who asks for
+-- something that needs it to try again later when it has not. Players carried over a map
+-- change are in the game before the data of the map they arrive on has loaded, since the
+-- engine does not ask `CheckPassword` about them again.
+-- ```
+-- if !Flux.check_data_loaded(actor) then return end
+-- ```
+-- @param actor=nil [Player the player who asks]
+-- @return [Boolean whether the data has loaded]
+function Flux.check_data_loaded(actor)
+  if Flux.data_loaded then return true end
+
+  if IsValid(actor) and actor:IsPlayer() then
+    actor:notify('error.data_not_loaded')
+  end
+
+  return false
+end
+
 --- Puts `sv_hibernate_think` back to the value it had when the server started, unless it has
 -- been changed from 1 since.
 local function release_hibernate_think()
@@ -146,7 +165,10 @@ end
 -- nothing until the data has loaded (`Flux.data_loaded`), the save while the server shuts down
 -- included. A ShouldSaveData handler can skip a periodic save; the save while the server shuts
 -- down or changes the map (`Flux.shutting_down`) always happens.
-function Flux.save_data()
+-- @param reason [String why the data is saved: 'periodic' for the save every
+--   `flow_data_save_interval` seconds, 'empty' when the last player leaves, 'shutdown' while the
+--   server shuts down or changes the map]
+function Flux.save_data(reason)
   if !Flux.data_loaded then return end
 
   --- Asks whether the persistent data may be saved now. Called on the server every
@@ -166,8 +188,13 @@ function Flux.save_data()
   Data.flush()
 
   --- Called on the server for plugins to save their persistent data, from `Flux.save_data`.
-  -- The counterpart of `LoadData`.
-  hook.Run('SaveData')
+  -- The counterpart of `LoadData`. A handler that spreads its writes over the following ticks
+  -- does so for a periodic save only and writes everything at once for the others, after which
+  -- the server stops thinking or the map unloads.
+  -- @param reason [String why the data is saved: 'periodic' for the save every
+  --   `flow_data_save_interval` seconds, 'empty' when the last player leaves, 'shutdown' while
+  --   the server shuts down or changes the map]
+  hook.Run('SaveData', reason)
   --- Called on the server after a data save, when every `SaveData` handler has run. This is
   -- the place for work that depends on the saved state, such as a backup or a log entry.
   -- Database queries that the handlers have started may still be running.

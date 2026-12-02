@@ -25,6 +25,7 @@ function TOOL:LeftClick(trace)
   local owner = self:GetOwner()
 
   if !IsValid(owner) or !owner:can('manage_pictures') then return end
+  if !Flux.check_data_loaded(owner) then return false end
 
   local url = self:GetClientInfo('url')
   local width = self:GetClientNumber('width')

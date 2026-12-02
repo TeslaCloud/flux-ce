@@ -248,7 +248,7 @@ function GM:PlayerDisconnected(actor)
   Log:notify('notification.player_disconnected', { player = actor:steam_name(), action = 'player_events' })
 
   if player.GetCount() <= 1 and !Flux.shutting_down then
-    Flux.save_data()
+    Flux.save_data('empty')
     ActiveRecord.drain()
   end
 end
@@ -529,7 +529,7 @@ function GM:OneSecond()
   if !Flux.next_save_data then
     Flux.next_save_data = cur_time + 10
   elseif Flux.next_save_data <= cur_time then
-    Flux.save_data()
+    Flux.save_data('periodic')
 
     Flux.next_save_data = cur_time + config_get('flow_data_save_interval', 360)
   end
@@ -578,7 +578,7 @@ function GM:ShutDown()
     ActiveRecord.adapter:sync(true)
   end
 
-  Flux.save_data()
+  Flux.save_data('shutdown')
 
   for _, client in player_iterator() do
     client:save_player()

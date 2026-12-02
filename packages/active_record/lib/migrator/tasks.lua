@@ -126,18 +126,10 @@ function Tasks.schema_dump()
 
   local context = Tasks.context()
 
-  File.write(path, ActiveRecord.dump_schema(context:current_version(), context:get_all_versions()))
+  File.write(path, ActiveRecord.dump_schema(context:current_version(), context:migrated_keys()))
   Flux.dev_print('ActiveRecord - Dumped the schema into '..path)
 
   return path
-end
-
---- Checks whether the schema file holds a 'Structure' object (the one-argument form of
--- ActiveRecord.Schema:define). Such a file cannot be loaded.
--- @return [Boolean]
-function Tasks.structure_schema_file()
-  local contents = File.read(Tasks.schema_path())
-  return isstring(contents) and contents:find('ActiveRecord%.Schema:define%(%s*%d') != nil
 end
 
 --- Loads the schema file, which creates the tables it describes and records the migrations
@@ -148,14 +140,6 @@ function Tasks.schema_load()
 
   if !file.Exists(path, 'GAME') then
     error('ActiveRecord - the schema file '..path..' does not exist. Run the migrations to generate it.', 0)
-  end
-
-  if Tasks.structure_schema_file() then
-    error(
-      'ActiveRecord - the schema file '..path..' holds a \'Structure\' object and cannot be loaded. '..
-      'Run the migrations to regenerate it.',
-      0
-    )
   end
 
   print('ActiveRecord - Loading the schema from '..path..'...')
@@ -172,72 +156,9 @@ function Tasks.schema_load()
   definition()
 end
 
---- Records the migrations as run for a database whose newest migration version is stored
--- under the 'version' key of the 'ar_metadata' table, with nothing in the
--- 'ar_schema_migrations' table. Every migration file up to that version is considered
--- run, the key is deleted, and the indexes and foreign keys of a schema file that holds
--- a 'Structure' object are imported into the metadata.
-function Tasks.import_metadata_version()
-  if #Tasks.context():get_all_versions() > 0 then return end
-
-  local metadata_version = tonumber(ActiveRecord.get_meta_key('version', 0)) or 0
-
-  if metadata_version <= 0 then return end
-
-  print('ActiveRecord - Recording the migrations up to version '..metadata_version..' as run...')
-
-  Tasks.context():assume_migrated_upto_version(metadata_version)
-  ActiveRecord.delete_meta_key('version')
-
-  if table.Count(ActiveRecord.metadata.indexes) == 0 and Tasks.structure_schema_file() then
-    local structure = include((Tasks.schema_path():gsub('^gamemodes/', '')))
-
-    if istable(structure) and istable(structure.metadata) then
-      Tasks.import_structure_metadata(structure.metadata)
-    end
-  end
-end
-
---- Imports the metadata (indexes, references and primary keys) of a schema file that
--- holds a 'Structure' object.
--- @param metadata [Map]
-function Tasks.import_structure_metadata(metadata)
-  for name, args in pairs(metadata.indexes or {}) do
-    if istable(args) and isstring(args[1]) and args[2] then
-      ActiveRecord.store_metadata('index', name, {
-        table = args[1],
-        columns = istable(args[2]) and args[2] or { args[2] },
-        unique = tobool(args.unique) or nil,
-        length = args.length,
-        using = args.using,
-        where = args.where
-      })
-    end
-  end
-
-  for name, args in pairs(metadata.references or {}) do
-    if istable(args) then
-      ActiveRecord.store_metadata('foreign_key', name, {
-        from_table = args.table_name or args.table,
-        to_table = args.foreign_table,
-        column = args.key,
-        primary_key = args.foreign_key or 'id',
-        on_delete = tobool(args.cascade) ? 'cascade' : nil
-      })
-    end
-  end
-
-  for name, args in pairs(metadata.prim_keys or {}) do
-    if istable(args) and args[1] then
-      ActiveRecord.store_metadata('primary_key', name, { table = args[1], column = args[2] })
-    end
-  end
-end
-
---- Records what the database has run and installs the migrations of the packages and plugins:
--- imports the version of a database that keeps it in the metadata, copies the registered
--- migrations into the schema's folder (see ActiveRecord::MigrationContext#install_migrations)
--- and warns about versions that have been run but have no file anymore. The connection does
+--- Installs the migrations of the packages and plugins: copies the registered migrations into
+-- the schema's folder (see ActiveRecord::MigrationContext#install_migrations) and warns about
+-- versions that have been run but have no file anymore. The connection does
 -- this on the server and in fpkg's tasks, before anything else uses the database. Until it has
 -- succeeded, the context counts as needing migration (see
 -- ActiveRecord::MigrationContext#needs_migration).
@@ -246,7 +167,6 @@ function Tasks.install()
 
   context.install_failed = true
 
-  Tasks.import_metadata_version()
   context:install_migrations()
 
   context.install_failed = nil
@@ -268,7 +188,7 @@ end
 function Tasks.prepare()
   local fresh = #Tasks.context():get_all_versions() == 0 and table.Count(ActiveRecord.schema) == 0
 
-  if fresh and file.Exists(Tasks.schema_path(), 'GAME') and !Tasks.structure_schema_file() then
+  if fresh and file.Exists(Tasks.schema_path(), 'GAME') then
     Tasks.schema_load()
   end
 

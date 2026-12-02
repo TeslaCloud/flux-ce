@@ -294,18 +294,40 @@ local function call_error_callback(error_callback, error_text)
   end
 end
 
---- Wraps the error callback of a query so that its error is recorded in a watch.
+--- The checks of the failures that statements expect, keyed by their error callbacks.
+local expected_failures = setmetatable({}, { __mode = 'k' })
+
+--- Wraps the error callback of a query so that its error is recorded in a watch, unless the
+-- query expects it.
 -- @param watch [Map see ActiveRecord::Adapters::Abstract#watch_queries]
 -- @param error_callback=nil [Function]
 -- @return [Function]
 local function watched(watch, error_callback)
-  return function(error_text)
-    watch.error_text = watch.error_text or error_text
+  local expected = error_callback and expected_failures[error_callback]
+
+  local function wrapper(error_text)
+    if !expected or !expected(tostring(error_text)) then
+      watch.error_text = watch.error_text or error_text
+    end
 
     if isfunction(error_callback) then
       error_callback(error_text)
     end
   end
+
+  expected_failures[wrapper] = expected
+
+  return wrapper
+end
+
+--- Makes the failures of a statement that pass a check expected ones: such a failure is handed
+-- to the error callback of the statement without being printed and, while the queries are
+-- watched, without failing the transaction. The statement is told apart by its error callback,
+-- which no other statement may share.
+-- @param error_callback [Function the error callback of the statement]
+-- @param check [Function called with the error text, returns true for an expected failure]
+function ActiveRecord.Adapters.Abstract:expect_failure(error_callback, check)
+  expected_failures[error_callback] = check
 end
 
 --- Starts watching the queries that #raw_query is given, for a transaction: the first error
@@ -336,24 +358,6 @@ end
 --- Stops watching the queries that #raw_query is given, see #watch_queries.
 function ActiveRecord.Adapters.Abstract:stop_watching_queries()
   self._watch = nil
-end
-
---- Runs a function whose queries the current watch leaves out (see #watch_queries), so that a
--- failure that the function expects and handles does not fail the transaction (see
--- #fail_watch for those that do).
--- @param callback [Function]
-function ActiveRecord.Adapters.Abstract:unwatched(callback)
-  local watch = self._watch
-
-  self._watch = nil
-
-  local success, exception = pcall(callback)
-
-  self._watch = watch
-
-  if !success then
-    error(exception, 0)
-  end
 end
 
 --- Counts the pending queries: the asynchronous queries that the adapter has started and that
@@ -403,7 +407,7 @@ function ActiveRecord.Adapters.Abstract:send_query(_query, _callback, _query_typ
 end
 
 --- Calls the error callback of a failed query, if it has one, and reports the failure
--- through #query_failed.
+-- through #query_failed, unless the query expects it (see #expect_failure).
 -- @param query [String SQL that failed]
 -- @param error_text [String error reported by the database]
 -- @param error_callback=nil [Function called with the error text]
@@ -411,6 +415,14 @@ end
 -- @return [Any whatever #query_failed returns]
 function ActiveRecord.Adapters.Abstract:report_failure(query, error_text, error_callback, raise)
   call_error_callback(error_callback, error_text)
+
+  local expected = error_callback and expected_failures[error_callback]
+
+  if expected and expected(tostring(error_text)) then
+    self.last_error = tostring(error_text)
+
+    return
+  end
 
   return self:query_failed(query, error_text, raise)
 end

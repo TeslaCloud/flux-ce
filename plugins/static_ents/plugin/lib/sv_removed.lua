@@ -170,6 +170,8 @@ function StaticEnts:request_restore(actor)
     return
   end
 
+  if !Flux.check_data_loaded(actor) then return end
+
   local id = find_aimed(actor)
 
   if id and self:restore(id) then
@@ -186,6 +188,8 @@ function StaticEnts:request_delete(actor)
 
     return
   end
+
+  if !Flux.check_data_loaded(actor) then return end
 
   local id = find_aimed(actor)
 
@@ -209,6 +213,8 @@ function StaticEnts:request_purge(actor)
 
     return
   end
+
+  if !Flux.check_data_loaded(actor) then return end
 
   local count = #self:get_removed_ids()
 

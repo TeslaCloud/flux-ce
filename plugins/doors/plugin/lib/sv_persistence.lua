@@ -288,10 +288,7 @@ function Doors:save_accesses(entity)
     return
   end
 
-  local ran = false
-  local _committed, error_text = DoorAccess:transaction(function(transaction)
-    ran = true
-
+  DoorAccess:transaction(function(transaction)
     DoorAccess:where('door_id', record.id):delete_all()
     DoorAccess:upsert_all(rows, { unique_by = { 'door_id', 'character_id' } })
 
@@ -301,10 +298,6 @@ function Doors:save_accesses(entity)
 
     transaction:after_rollback(failed)
   end)
-
-  if !ran then
-    failed(error_text)
-  end
 end
 
 --- Writes the doors that are marked dirty and the writes of doors and access rows that have

@@ -3,8 +3,9 @@
 -- the player who asks: a container, or another player whose inventories are being viewed.
 -- The receivers check the types of what they are sent; `Entity:give_money_to` and
 -- `Entity:drop_money` check the currencies, refuse an amount that is not a whole number and
--- make a player who gives or drops money wait half a second before moving money again, and
--- the take receiver makes the player who takes the money wait (`Currencies:is_throttled`).
+-- make the player who gives, drops or takes money wait half a second before moving money
+-- again (`Currencies:is_throttled`); a take counts against the player who takes, not the one
+-- whose money is taken.
 
 local IsValid = IsValid
 local cable_send = Cable.send
@@ -42,13 +43,7 @@ Cable.receive('fl_currency_take', function(actor, entity, amount, currency)
 
   if !inventory then return end
 
-  if Currencies:is_throttled(actor) then
-    actor:notify('error.wait')
-
-    return
-  end
-
-  local success, err = entity:give_money_to(actor, currency, amount)
+  local success, err = entity:give_money_to(actor, currency, amount, actor)
 
   if success == false and err then
     actor:notify(err)

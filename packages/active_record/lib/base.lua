@@ -909,9 +909,10 @@ local function apply_conditions(query, query_map, method)
 end
 
 --- Changes columns of every row that the conditions of the query match, with a single
--- UPDATE and without loading any object, and sets their `updated_at` as #save does if the
--- table has the column. A column given ActiveRecord.null becomes NULL. Objects that are loaded
--- already keep their values. Without conditions every row is changed.
+-- UPDATE and without loading any object, running callbacks or validations. `updated_at` is
+-- only changed when it is among the columns given. A column given ActiveRecord.null becomes
+-- NULL. Objects that are loaded already keep their values. Without conditions every row is
+-- changed.
 -- ```
 -- User:where('steam_id', steam_id):update_all({ role = 'admin' }, function(count) ... end)
 -- ```
@@ -936,10 +937,6 @@ function ActiveRecord.Base:update_all(fields, callback, error_callback)
     end
 
     statement:update(column, value)
-  end
-
-  if fields.updated_at == nil and schema.updated_at then
-    statement:update('updated_at', to_datetime(os.time()))
   end
 
   query.query_map = a{}
@@ -1365,9 +1362,11 @@ end
 --- @ignore
 -- Makes an object of a model with column values and saves it, then calls the callback with the
 -- object, whether it was saved, the error text if it was not and whether it failed a validation.
-local function create_record(model, attributes, callback)
+local function create_record(model, attributes, callback, expected_failure)
   local record = model.new()
   local invalid = false
+
+  record._expected_insert_failure = expected_failure
 
   for column, value in pairs(attributes) do
     if value != ActiveRecord.null then
@@ -1447,10 +1446,11 @@ function ActiveRecord.Base:find_or_create_by(attributes, callback, error_callbac
 end
 
 --- Creates and saves an object with the column values given or, when its insert hits a unique
--- index, finds the first object that has them. Inside a transaction the insert is made in a
--- savepoint, so that hitting a unique index leaves the transaction as it was, while any other
--- failure of the insert fails the transaction. An object that fails its validations is handed
--- to the callback unsaved, without an id.
+-- index, finds the first object that has them. The insert hitting a unique index is not printed
+-- as a failed query. Inside a transaction the insert is made in a savepoint, so that hitting a
+-- unique index leaves the transaction as it was, while any other failure of the insert, and a
+-- failure of what the callbacks of the object save along with it, fails the transaction. An
+-- object that fails its validations is handed to the callback unsaved, without an id.
 -- ```
 -- Recognize:create_or_find_by({ character_id = id, target_id = target }, function(record) ... end)
 -- ```
@@ -1479,7 +1479,7 @@ function ActiveRecord.Base:create_or_find_by(attributes, callback, error_callbac
   end
 
   if !adapter:transaction_open() then
-    create_record(self, attributes, created)
+    create_record(self, attributes, created, is_unique_violation)
 
     return self
   end
@@ -1498,18 +1498,14 @@ function ActiveRecord.Base:create_or_find_by(attributes, callback, error_callbac
 
   local record, saved, save_error, invalid = nil, false, nil, false
 
-  adapter:unwatched(function()
-    create_record(self, attributes, function(new_record, success, error_text, failed_validation)
-      record, saved, save_error, invalid = new_record, success, error_text, failed_validation
-    end)
-  end)
+  create_record(self, attributes, function(new_record, success, error_text, failed_validation)
+    record, saved, save_error, invalid = new_record, success, error_text, failed_validation
+  end, is_unique_violation)
 
   if saved or invalid then
     adapter:raw_query('RELEASE SAVEPOINT active_record_1;')
   elseif is_unique_violation(save_error) then
     adapter:raw_query('ROLLBACK TO SAVEPOINT active_record_1;')
-  else
-    adapter:fail_watch(save_error)
   end
 
   created(record, saved, save_error, invalid)
@@ -1705,6 +1701,8 @@ function ActiveRecord.Base:save(callback)
     self.saving = true
 
     if !self.fetched then
+      ActiveRecord.Transaction.remember(self)
+
       self.fetched = true
 
       if self.before_create then
@@ -1753,17 +1751,27 @@ function ActiveRecord.Base:save(callback)
           query:insert(unset, nil)
         end
 
-        query:callback(gen_callback(self, true, callback, written))
-        query:on_error(function(error_text)
+        local function insert_failed(error_text)
           self.fetched = false
           self.saving = false
           self._save_pending = nil
 
           report_save(callback, false, error_text)
           report_pending(self, false, error_text)
-        end)
+        end
+
+        if self._expected_insert_failure then
+          ActiveRecord.adapter:expect_failure(insert_failed, self._expected_insert_failure)
+
+          self._expected_insert_failure = nil
+        end
+
+        query:callback(gen_callback(self, true, callback, written))
+        query:on_error(insert_failed)
       query:execute()
     elseif self.id then
+      ActiveRecord.Transaction.remember(self)
+
       local type_to_db = ActiveRecord.type_to_db
       local changed = false
       local written = { id = self.id, created_at = self.created_at }
@@ -1843,6 +1851,8 @@ end
 --   false and the error text if it could not be]
 function ActiveRecord.Base:destroy(callback)
   local class_name = self.class_name
+
+  ActiveRecord.Transaction.remember(self)
 
   self._destroyed = true
 

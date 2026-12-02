@@ -33,6 +33,7 @@ function TOOL:LeftClick(trace)
   local owner = self:GetOwner()
 
   if !IsValid(owner) or !owner:can('manage_texts') then return end
+  if !Flux.check_data_loaded(owner) then return false end
 
   local text = self:GetClientInfo('text')
   local style = self:GetClientNumber('style')

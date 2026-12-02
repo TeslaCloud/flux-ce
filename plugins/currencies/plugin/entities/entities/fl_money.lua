@@ -58,8 +58,9 @@ if SERVER then
   --- Lets the activator pick the money up: asks the PlayerCanPickupMoney and the
   -- PrePlayerPickupMoney hooks, gives the money to the activator with
   -- `Currencies:pickup_money` and removes the entity. Only players pick money up, at most
-  -- once every half second (`Currencies:is_throttled`), and money that is being removed
-  -- cannot be picked up again. The entity stays if either hook returns false, if the money
+  -- once every half second (`Currencies:is_throttled`), and only once the data of the server has
+  -- loaded, which they are told otherwise; money that is being removed cannot be picked up
+  -- again. The entity stays if either hook returns false, if the money
   -- is refused, as it is when the CanEntityReceiveMoney hook refuses it, or if the pickup
   -- could not be written.
   -- @param activator [Entity]
@@ -68,7 +69,7 @@ if SERVER then
   -- @param _value [Number]
   function ENT:Use(activator, _caller, _use_type, _value)
     if !IsValid(activator) or !activator:IsPlayer() or self:IsMarkedForDeletion() then return end
-    if Currencies:is_throttled(activator) then return end
+    if Currencies:is_throttled(activator) or !Flux.check_data_loaded(activator) then return end
 
     --- Decides whether a player may pick up money lying in the world: the rule, such as the
     -- Currencies plugin keeping money that has just been dropped from being picked up. Called

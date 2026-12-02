@@ -27,8 +27,9 @@
 -- for both sides in one transaction: `Currencies:save_balance` writes the side of a player,
 -- the `SaveEntityMoney` hook that of any other holder. The server waits while such a
 -- transaction runs, so a player moves money at most once every half second
--- (`Currencies:is_throttled`). Money is neither dropped nor picked up, and no row of dropped
--- money is written, before the data of the server has loaded (`Flux.data_loaded`).
+-- (`Currencies:is_throttled`). Money is neither dropped, picked up nor given, and no row of
+-- dropped money is written, before the data of the server has loaded (`Flux.data_loaded`); the
+-- player who asks is told so.
 --
 -- Hooks decide what is allowed: `CanEntityContainMoney` names the entities that can hold
 -- money, `CanEntitySpendMoney`, `CanEntityGiveMoney`, `PlayerCanDropMoney` and

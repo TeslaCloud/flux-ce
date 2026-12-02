@@ -87,6 +87,8 @@ function StaticEnts:PlayerSetEntityStatic(actor, is_static)
     return
   end
 
+  if !Flux.check_data_loaded(actor) then return end
+
   local trace = actor:GetEyeTraceNoCursor()
   local entity = trace.Entity
 
@@ -124,8 +126,9 @@ end
 -- `StaticEnts:flush_gradually`; the save while the server shuts down or changes the map and
 -- the one when the last player leaves, after which the empty server stops thinking, run the
 -- PersistenceSave hook, which writes them all at once.
-function StaticEnts:SaveData()
-  if !Flux.shutting_down and player.GetCount() > 1 then
+-- @param reason [String why the data is saved, see the SaveData hook]
+function StaticEnts:SaveData(reason)
+  if reason == 'periodic' then
     self:flush_gradually()
 
     return

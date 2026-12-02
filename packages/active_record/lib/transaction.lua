@@ -11,27 +11,42 @@
 -- issues its statements, which attaches the callbacks for its outcome to it.
 class 'ActiveRecord::Transaction'
 
---- Starts without callbacks.
+--- Starts without callbacks and without records.
 function ActiveRecord.Transaction:init()
   self.commit_callbacks = {}
   self.rollback_callbacks = {}
+  self.records = {}
+  self.record_states = {}
+end
+
+--- Raises an error for a callback attached to a transaction that has ended.
+-- @param transaction [ActiveRecord::Transaction]
+local function check_open(transaction)
+  if transaction.ended then
+    error('ActiveRecord - Cannot attach a callback to a transaction that has ended', 3)
+  end
 end
 
 --- Attaches a callback that runs once the transaction has been committed. Callbacks run in the
--- order they were attached, each once.
+-- order they were attached, each once. Raises an error once the transaction has ended.
 -- @param callback [Function]
 -- @return [ActiveRecord::Transaction(self)]
 function ActiveRecord.Transaction:after_commit(callback)
+  check_open(self)
+
   self.commit_callbacks[#self.commit_callbacks + 1] = callback
 
   return self
 end
 
 --- Attaches a callback that runs once the transaction has been rolled back, with the error text.
--- Callbacks run in the order they were attached, each once.
+-- Callbacks run in the order they were attached, each once. Raises an error once the
+-- transaction has ended.
 -- @param callback [Function]
 -- @return [ActiveRecord::Transaction(self)]
 function ActiveRecord.Transaction:after_rollback(callback)
+  check_open(self)
+
   self.rollback_callbacks[#self.rollback_callbacks + 1] = callback
 
   return self
@@ -39,6 +54,42 @@ end
 
 --- The transaction that `ActiveRecord::Base#transaction` has open.
 local current_transaction = nil
+
+--- @warning [Internal]
+-- Remembers the state of an object that the open transaction is about to write or delete, the
+-- first time it does: its id, whether it has been loaded or saved, the values of its row and
+-- whether it has been destroyed. If the transaction rolls back, the object gets that state back
+-- before the rollback callbacks run, so that it can be saved again. Does nothing outside of a
+-- transaction. Called by ActiveRecord::Base#save and #destroy.
+-- @param record [ActiveRecord::Base]
+function ActiveRecord.Transaction.remember(record)
+  local transaction = current_transaction
+
+  if !transaction or transaction.record_states[record] then return end
+
+  transaction.record_states[record] = {
+    id = record.id,
+    fetched = record.fetched,
+    saved_attributes = record._saved_attributes,
+    destroyed = record._destroyed
+  }
+
+  transaction.records[#transaction.records + 1] = record
+end
+
+--- Gives the objects that a transaction has written or deleted the state they had before it.
+-- @param transaction [ActiveRecord::Transaction]
+local function restore_records(transaction)
+  for _, record in ipairs(transaction.records) do
+    local state = transaction.record_states[record]
+
+    record.id = state.id
+    record.fetched = state.fetched
+    record._saved_attributes = state.saved_attributes
+    record._destroyed = state.destroyed
+    record.saving = false
+  end
+end
 
 --- Calls callbacks in order. An error raised by one is printed and the others still run.
 -- @param callbacks [List<Function>]
@@ -85,7 +136,23 @@ end
 -- an insert, the object `find_or_create_by` finds). The statements after a failed one are not
 -- sent and their error callbacks are called, and the transaction is rolled back. An error
 -- raised by the function rolls the transaction back as well; it is printed and not raised again.
--- On a database server the time that it held the server is printed in development.
+-- When the statements started before are still pending after the wait of `ActiveRecord.drain`,
+-- the transaction fails at once: BEGIN is not sent, the function still runs, its statements are
+-- not sent and their error callbacks are called, and the rollback callbacks run. Every object
+-- that the function has saved or destroyed gets back the id, the loaded state and the values of
+-- its row that it had before, if the transaction rolls back. On a database server the time that
+-- it held the server is printed in development.
+--
+-- The wait is what the server feels. Measured on PostgreSQL and on MariaDB on the same machine
+-- as the server, a transfer of money between two players held the server for 2 to 2.5 ms when
+-- nothing was pending, the first one after a boot for 9 to 10 ms, and for 260 to 290 ms when it
+-- came right after `Flux.save_data` had started 301 statements, 300 of them updates of doors,
+-- about 0.9 ms per pending statement. When the wait times out, the server is held for the whole
+-- timeout of 10 seconds on PostgreSQL; on MariaDB the wait for a running statement has no time
+-- limit, so a statement that took 12 seconds held the server for 12 seconds, after which the
+-- transaction was committed. A transaction that a statement callback starts while the
+-- statements before another one are drained runs at once on PostgreSQL and fails at once on
+-- MariaDB unless nothing is pending, see `ActiveRecord::Adapters::Mysqloo#wait_until`.
 --
 -- A transaction opened inside the function, or inside a callback of one of its statements,
 -- joins the open one: its function runs at once, its callbacks run on the outcome of the open
@@ -128,25 +195,33 @@ function ActiveRecord.Base:transaction(body)
       ..'open', 2)
   end
 
-  if !ActiveRecord.drain() then
-    return false, 'ActiveRecord - The statements started before the transaction are still pending, so it was not '
-      ..'started'
-  end
-
-  local transaction = ActiveRecord.Transaction.new()
   local started = SysTime()
+  local drained = ActiveRecord.drain()
+  local waited = SysTime() - started
+  local transaction = ActiveRecord.Transaction.new()
   local was_sync = adapter:is_sync()
   local raise_errors = adapter._raise_errors
+  local begun = false
 
   adapter:sync(true)
   adapter:raise_errors(false)
 
   local watch = adapter:watch_queries()
 
+  if !drained then
+    adapter:fail_watch('ActiveRecord - The statements started before the transaction are still pending, so it was '
+      ..'not started')
+  end
+
   current_transaction = transaction
 
   local success, exception = pcall(function()
-    adapter:begin_db_transaction()
+    if drained then
+      begun = true
+
+      adapter:begin_db_transaction()
+    end
+
     body(transaction)
   end)
 
@@ -168,16 +243,18 @@ function ActiveRecord.Base:transaction(body)
     end)
   end
 
-  if error_text != nil then
+  if error_text != nil and begun then
     adapter:rollback_db_transaction()
   end
 
   adapter:raise_errors(raise_errors)
   adapter:sync(was_sync)
 
+  transaction.ended = true
+
   if !adapter:is_sqlite() then
-    Flux.dev_print('ActiveRecord - The transaction held the server for '
-      ..math.Round((SysTime() - started) * 1000, 1)..' ms')
+    Flux.dev_print('ActiveRecord - The transaction held the server for '..math.Round((SysTime() - started) * 1000, 1)
+      ..' ms, '..math.Round(waited * 1000, 1)..' ms of it waiting for the statements started before it')
   end
 
   if error_text == nil then
@@ -188,6 +265,7 @@ function ActiveRecord.Base:transaction(body)
 
   error_text = tostring(error_text)
 
+  restore_records(transaction)
   run_callbacks(transaction.rollback_callbacks, error_text)
 
   return false, error_text
