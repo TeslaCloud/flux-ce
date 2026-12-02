@@ -139,9 +139,10 @@
 -- * `EFFECT:read_back(target)`: reads a render target of the effect back with
 --   `render.CapturePixels` at the start of the frame after one in which its `draw` drew into the
 --   target and called `Specter:request_read_back(self, name)`, from `PreRender`, with the target
---   pushed: a read-back there costs the frame far less than one right after the draw (see
---   `lib/cl_pipeline.lua`, which also lists when a request is dropped; `Specter:cancel_read_back`
---   drops one). The light meter of the adaptation reads its copy this way.
+--   pushed: a read-back there makes the frame wait about a third less than one right after the
+--   draw, and a short frame follows either way (see `lib/cl_pipeline.lua`, which also lists when a
+--   request is dropped; `Specter:cancel_read_back` drops one). The light meter of the adaptation
+--   reads its copy this way.
 --
 -- Every method and pass function of an effect runs inside `pcall`: one that raises an error is
 -- reported once with the id of the effect, the render targets Specter pushed are popped, the blend

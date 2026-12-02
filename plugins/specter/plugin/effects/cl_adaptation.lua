@@ -13,12 +13,11 @@
 -- of the screen per side ('shadow/copy'). That is done eight times a second at most, when the
 -- `update` of the effect has asked for a reading on the lazy tick, and the copy is read back at
 -- the start of the next frame, before anything of that frame is drawn (`EFFECT:read_back`), so
--- that a reading arrives one frame after the frame it meters. On one machine a read-back right
--- after the copy, in the frame that drew it, made that frame 11 to 30 ms longer, and a read-back
--- of the same copy at the start of the next frame, which held the same texels, about 2 ms longer:
--- as far as the measurements show, a read-back makes the processor wait until the graphics card
--- has finished everything queued so far, which at the start of a frame is only the frame just
--- finished, which the engine waits for anyway, and later in a frame also the world of that frame.
+-- that a reading arrives one frame after the frame it meters, with the texels the copy held when
+-- it was drawn. A read-back makes the processor wait until the graphics card has finished what is
+-- queued: on one machine the frame that reads was about 25 ms longer with the copy read in the
+-- pass and about 17 ms longer with it read at the start of the next frame, a short frame following
+-- either way (see the overview of `lib/cl_pipeline.lua`), which is why it is read there.
 -- A copy that is not read in the frame right after it is never read (the effect released or
 -- stopped in between, its target made again at another screen size, frames that went by undrawn).
 -- A reading is how bright the view is to the eye, 0 for black and 1 for white: the average, over

@@ -101,11 +101,13 @@
 -- effect that applies is read. So the target read is the texture the effect drew into, and
 -- nothing else drew into it in between: the targets of an effect are its own, pushed only around
 -- its passes and its read-back. `Specter:cancel_read_back` drops the request of an effect that stops
--- reading. On one machine a read-back in the frame that drew the target, after the world of the
--- frame, made that frame 11 to 30 ms longer, and a read-back of the same texels at the start of the
--- next frame about 2 ms longer: as far as the measurements show, a read-back makes the processor
--- wait until the graphics card has finished everything queued so far, which at the start of a frame
--- is only the frame just finished, which the engine waits for anyway.
+-- reading. A read-back makes the processor wait until the graphics card has finished what is
+-- queued, whatever the size of the target, so the frame that reads is presented late and the one
+-- after it follows sooner. On one machine with integrated graphics at 1080p the frame that read was
+-- about 25 ms longer than a frame without a read (41 ms against 16) when it read in the pass after
+-- the world of the frame, and about 17 ms longer (33 ms against 16) when it read at the start of the
+-- next frame, a short frame following either way; that is why the read is at the start of the next
+-- frame, where the texels are the ones the target held when it was drawn.
 --
 -- **Errors.** The steps of an effect in a frame (its fallback, the constants and draw functions of
 -- its passes), its `prepare` method and its `shader` functions run inside `pcall`, and so does its
