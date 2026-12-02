@@ -28,7 +28,6 @@
 local IsValid = IsValid
 local CurTime = CurTime
 local isstring = isstring
-local isnumber = isnumber
 local pairs = pairs
 local ipairs = ipairs
 local math_abs = math.abs
@@ -342,7 +341,7 @@ end
 --   whole number above 0, the position is invalid, or the entity could not be created]
 local function create_money(currency, amount, position, angles, normal)
   if !Currencies:find_currency(currency) then return end
-  if !math.is_finite(amount) or amount <= 0 or Currencies:round(amount) != amount then return end
+  if !Currencies:is_valid_amount(amount) or amount == 0 then return end
   if !isvector(position) then return end
 
   local money_ent = ents.Create('fl_money')
@@ -706,7 +705,7 @@ function Currencies:pickup_money(actor, entity)
   local amount = entity:get_currency_amount()
   local currency_data = isstring(currency) and self:find_currency(currency)
 
-  if !currency_data or !isnumber(amount) or !Flux.data_loaded then return false end
+  if !currency_data or !self:is_valid_amount(amount) or !Flux.data_loaded then return false end
 
   local received = self:adjust_received(actor, currency, amount, entity)
 

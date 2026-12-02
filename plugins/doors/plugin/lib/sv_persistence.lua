@@ -4,13 +4,13 @@
 -- row for every character that its owner has given access. Doors that are spawned while the
 -- server runs have a map creation ID of -1 and are not stored. The records of the map are kept
 -- in `Doors.records` by map creation ID, as the working copy of the rows, along with the access
--- list (`accesses`) and the name of the owner (`owner_name`) of every main door that has one.
+-- list (`accesses`) of every main door that has one.
 --
--- `Doors:load` loads the doors of the map with their accesses and the names of their owners
--- once, when the data loads, and `Doors:apply_records` applies them to the doors, again after a
--- map cleanup. A row whose owner the database has cleared because the character was deleted is
--- released: what was paid, the text and the access rows go. A map that has no stored door yet
--- runs the `InitialDoorsLoad` hook, and every door then gets its row.
+-- `Doors:load` loads the doors of the map with their accesses once, when the data loads, and
+-- `Doors:apply_records` applies them to the doors, again after a map cleanup. A row whose owner
+-- the database has cleared because the character was deleted is released: what was paid, the
+-- text and the access rows go. A map that has no stored door yet runs the `InitialDoorsLoad`
+-- hook, and every door then gets its row.
 --
 -- `Doors:save_door` writes the row of a door now, `Doors:save_access` one access row of a main
 -- door and `Doors:save_accesses` all of them. A door whose lock has changed is marked dirty with
@@ -158,7 +158,6 @@ local function copy_state(record, entity)
   record.conditions = entity.conditions
   record.parent_map_creation_id = parent_id >= 0 and parent_id or nil
   record.character_id = owner?.id
-  record.owner_name = owner?.name
   record.paid = owner?.paid ?? 0
   record.currency_id = owner?.currency
   record.text = owner and state.text or nil
@@ -355,7 +354,6 @@ local function apply_record(door, record)
 
   state.owner = {
     id = record.character_id,
-    name = record.owner_name or '',
     paid = record.paid or 0,
     currency = record.currency_id
   }
@@ -382,7 +380,7 @@ function Doors:apply_records()
   self:restore_links(doors)
 end
 
---- Takes the accesses of a loaded record and the name of its owner off the record, and clears
+--- Takes the accesses of a loaded record off the record, and clears
 -- the ownership of a record whose owner the database has cleared.
 -- @param record [Door]
 -- @return [Boolean true if the record has been released and has to be written]
@@ -393,8 +391,6 @@ local function take_loaded(record)
     accesses[tonumber(access.character_id)] = { level = access.level }
   end
 
-  record.owner_name = record.character?.name
-  record.character = nil
   record.door_accesses = nil
   record.accesses = accesses
 
@@ -429,14 +425,14 @@ local function set_up_doors()
   end
 end
 
---- Loads the doors of the map with their accesses and the names of their owners, applies
+--- Loads the doors of the map with their accesses, applies
 -- them and writes the records that have been released. A map that has no stored door yet is set
 -- up instead (see the InitialDoorsLoad hook). A failed query aborts the data load and nothing
 -- is set up or written, and so does a data load that has been aborted already.
 function Doors:load()
   if Flux.data_load_aborted then return end
 
-  Door:where('map', game.GetMap()):preload('character', 'door_accesses'):get(function(loaded)
+  Door:where('map', game.GetMap()):preload('door_accesses'):get(function(loaded)
     if #loaded == 0 then
       set_up_doors()
 

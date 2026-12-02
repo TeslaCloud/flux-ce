@@ -141,7 +141,8 @@ function Tasks.structure_schema_file()
 end
 
 --- Loads the schema file, which creates the tables it describes and records the migrations
--- it lists as run (`flux db:schema:load`); see ActiveRecord::Schema.
+-- it lists as run (`flux db:schema:load`); see ActiveRecord::Schema. Raises the error of a file
+-- that does not compile or whose definition fails, so that nothing runs after it.
 function Tasks.schema_load()
   local path = Tasks.schema_path()
 
@@ -159,7 +160,16 @@ function Tasks.schema_load()
 
   print('ActiveRecord - Loading the schema from '..path..'...')
 
-  include((path:gsub('^gamemodes/', '')))
+  local definition = CompileFile((path:gsub('^gamemodes/', '')))
+
+  if !isfunction(definition) then
+    error(
+      'ActiveRecord - the schema file '..path..' does not compile. Delete it and run the migrations to regenerate it.',
+      0
+    )
+  end
+
+  definition()
 end
 
 --- Records the migrations as run for a database whose newest migration version is stored

@@ -104,7 +104,6 @@ services:
       - .:/home/steam/flux_server/garrysmod/gamemodes/${FLUX_SCHEMA:-hl2rp}/packages/flux
       - ./docker/sqlite:/home/steam/sqlite
       - data:/home/steam/flux_server/garrysmod/data
-      - settings:/home/steam/flux_server/garrysmod/settings/flux
       # Workshop downloads. They fail when garrysmod/cache is a mount instead.
       - workshop:/home/steam/flux_server/steam_cache
     tmpfs:
@@ -155,7 +154,6 @@ services:
 
 volumes:
   data:
-  settings:
   workshop:
   postgres:
   mariadb:

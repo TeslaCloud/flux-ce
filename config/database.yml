@@ -34,6 +34,11 @@
 # indexes that make complex database operations that Flux performs safer
 # and faster.
 #
+# The database holds everything the server stores. In production, keep it
+# on another host: SQLite keeps it in sv.db on the server's own disk, which
+# is lost with the server, and a production server that uses SQLite warns
+# about it when it starts.
+#
 # mysqloo - default port is 3306
 # pg      - default port is 5432
 #

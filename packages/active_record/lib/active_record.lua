@@ -693,7 +693,8 @@ function ActiveRecord.open_database()
 end
 
 --- Bootstraps ActiveRecord on the server once the adapter is connected: readies the database
--- (see ActiveRecord.open_database), installs the migrations of the packages and plugins (see
+-- (see ActiveRecord.open_database), warns in production that an SQLite database is a file of
+-- the server that is lost with it, installs the migrations of the packages and plugins (see
 -- ActiveRecord.Tasks.install), brings the database up to date (see ActiveRecord.Tasks.prepare)
 -- and fires the 'ActiveRecordReady' hook, which runs even when they failed. A database that
 -- cannot be used is reported and left alone: ActiveRecord is not marked as ready, nothing is
@@ -711,6 +712,12 @@ function ActiveRecord.on_connected()
     ErrorNoHalt('ActiveRecord - '..reason..'\n')
 
     return false
+  end
+
+  if IS_PRODUCTION and ActiveRecord.adapter:is_sqlite() then
+    MsgC(Color(255, 200, 0), 'ActiveRecord - Warning: this production server keeps its database in sv.db, a file on '
+      ..'its own disk that is lost with the server. Use PostgreSQL or MySQL on another host, see "Database setup" '
+      ..'in the readme of Flux.\n')
   end
 
   local success, exception = pcall(ActiveRecord.Tasks.install)

@@ -26,7 +26,8 @@
 -- used, and `InitialDoorsLoad` lets a schema set the doors up on a map that has no stored
 -- door yet. `PlayerCanBuyDoor`, `PlayerCanSellDoor` and `PlayerCanChangeDoorAccess` can refuse
 -- what players do with ownable doors, `DoorOwnerChanged` and `DoorAccessChanged` report
--- the changes, and `GetDoorAccessName` names the characters on the access list of a door.
+-- the changes, and `GetDoorAccessName` names the owner of a door and the characters on its
+-- access list.
 
 PLUGIN:set_global('Doors')
 

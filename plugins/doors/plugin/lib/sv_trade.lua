@@ -206,7 +206,7 @@ function Doors:buy(actor, entity)
   end
 
   if price <= 0 then
-    self:set_owner(root, character_id, actor:name(true))
+    self:set_owner(root, character_id)
     self:save_door(root)
 
     actor:notify('notification.door.taken', nil, Color('lightgreen'))
@@ -216,7 +216,7 @@ function Doors:buy(actor, entity)
 
   actor:take_money(currency, price)
 
-  self:set_owner(root, character_id, actor:name(true), price, currency)
+  self:set_owner(root, character_id, price, currency)
 
   local saved = save_trade(actor, root, currency, false, function()
     restore_owner(root)

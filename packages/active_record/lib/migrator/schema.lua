@@ -5,8 +5,8 @@
 -- `flux db:schema:load` or when the server starts with an empty database, builds the whole
 -- database at once and records those migrations as run, so that the migrations installed
 -- since, whatever their version, run afterward as pending ones.
--- Schema files that define a 'Structure' object with a `create_tables` method are
--- recognized, but they cannot be loaded.
+-- A schema file without the list of migrated versions cannot be loaded, and neither can one
+-- that defines a 'Structure' object with a `create_tables` method, which is recognized.
 
 class 'ActiveRecord::Schema'
 
@@ -20,8 +20,8 @@ end
 --- Defines the schema of the database. Used by the generated 'db/schema.lua' file,
 -- which is loaded with `flux db:schema:load` or when a fresh database is set up.
 -- The statements of the callback are run right away, after which the migrations listed under
--- `migrated` that have a file are recorded as run; without the list, the given version and
--- every older migration are.
+-- `migrated` that have a file are recorded as run. A definition without the list raises an
+-- error before anything is run.
 -- ```
 -- ActiveRecord.Schema:define({ version = 20190309120000, migrated = { 20190309120000 } }, function()
 --   create_table('users', { force = true }, function(t)
@@ -53,14 +53,22 @@ function ActiveRecord.Schema:create_tables()
   return self
 end
 
---- Runs the statements of a schema definition and records its migrated versions as run, or the
--- migrations up to its version when it lists none.
+--- Runs the statements of a schema definition and records its migrated versions as run. Raises
+-- an error without running anything when the definition lists no migrated versions.
 -- @warning [Internal]
 -- @param info [Map version and migrated]
 -- @param callback [Function]
 function ActiveRecord.Schema.load(info, callback)
   if !ActiveRecord.ready then
     error('ActiveRecord - the schema can only be loaded once ActiveRecord is ready!', 0)
+  end
+
+  if !istable(info.migrated) then
+    error(
+      'ActiveRecord - the schema file lists no migrated versions and cannot be loaded. '..
+      'Delete it and run the migrations to regenerate it.',
+      0
+    )
   end
 
   local adapter = ActiveRecord.adapter
@@ -92,11 +100,7 @@ function ActiveRecord.Schema.load(info, callback)
 
   local context = ActiveRecord.migration_context or ActiveRecord.MigrationContext.new()
 
-  if istable(info.migrated) then
-    context:assume_migrated(info.migrated)
-  elseif info.version then
-    context:assume_migrated_upto_version(info.version)
-  end
+  context:assume_migrated(info.migrated)
 
   ActiveRecord.Model:populate()
 end

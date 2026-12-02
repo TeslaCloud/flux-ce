@@ -61,8 +61,8 @@ do
 
   if SERVER then
     --- Checks an amount of money that an entity is about to part with, before anything else
-    -- is asked: the amount has to be a positive whole number, the currency has to be
-    -- registered and the entity has to hold the amount. An amount that is not a whole number
+    -- is asked: the amount has to be above 0 and accepted by `Currencies:is_valid_amount`, the
+    -- currency has to be registered and the entity has to hold the amount. An amount that is not a whole number
     -- is refused rather than rounded, so that both sides of a transfer always change by
     -- exactly the same sum. Then runs the CanEntitySpendMoney hook.
     -- @param entity [Entity the entity that parts with the money, a player or a container]
@@ -71,16 +71,12 @@ do
     -- @return [Boolean true if the amount may be spent; false and String error phrase, which
     --   a hook may leave out, otherwise]
     local function check_spend(entity, currency, value)
-      if !is_finite(value) or value <= 0 then
+      if !Currencies:is_valid_amount(value) or value == 0 then
         return false, 'error.invalid_amount'
       end
 
       if !Currencies:find_currency(currency) then
         return false, 'error.invalid_currency'
-      end
-
-      if Currencies:round(value) != value then
-        return false, 'error.invalid_amount'
       end
 
       if !entity:has_money(currency, value) then

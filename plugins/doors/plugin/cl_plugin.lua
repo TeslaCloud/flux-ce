@@ -137,7 +137,8 @@ function Doors:open_menu(entity, can_lock, conditions, info)
   end
 
   if staff and info.owned then
-    local label = t('ui.door.evict', { name = info.owner_name or '' })
+    local owner_name = info.owner_name or t('ui.door.management.away', { id = self:get_owner_id(entity) })
+    local label = t('ui.door.evict', { name = owner_name })
     local message = t'ui.door.evict_message'
 
     menu:AddOption(label, function()

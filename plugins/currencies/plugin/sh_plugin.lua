@@ -40,6 +40,7 @@
 
 local isstring = isstring
 local math_abs = math.abs
+local math_floor = math.floor
 local string_format = string.format
 local string_rep = string.rep
 
@@ -50,8 +51,8 @@ Currencies.stored = stored
 
 local fallback_model = 'models/props_lab/box01a.mdl'
 
---- The largest amount that `Currencies:parse` reads, 2^53 - 1, the last whole number up to which
--- every whole number is exact.
+--- The largest amount that `Currencies:is_valid_amount` accepts, 2^53 - 1, the last whole number
+-- up to which every whole number is exact.
 const max_amount = 9_007_199_254_740_991
 
 do
@@ -113,10 +114,23 @@ do
   -- @return [Number the rounded amount]
   function Currencies:round(amount, down)
     if down then
-      return math.floor(amount + 0.000001)
+      return math_floor(amount + 0.000001)
     end
 
     return math.round(amount)
+  end
+
+  --- Checks whether a value is an amount of money: a whole number from 0 to 2^53 - 1, beyond
+  -- which numbers are not exact. NaN and the infinities are not amounts.
+  -- ```
+  -- Currencies:is_valid_amount(150) -- true
+  -- Currencies:is_valid_amount(1.5) -- false
+  -- Currencies:is_valid_amount(-1)  -- false
+  -- ```
+  -- @param amount [Any]
+  -- @return [Boolean]
+  function Currencies:is_valid_amount(amount)
+    return isnumber(amount) and amount >= 0 and amount <= max_amount and amount == math_floor(amount)
   end
 
   --- Writes an amount of a currency as a person reads the number: the last `decimals` digits
@@ -203,7 +217,8 @@ do
   --- Reads an amount of a currency that a person has typed, such as `1.50` for 150 of a
   -- currency with two decimals. The text is digits with at most one point and at least one
   -- digit, with no more digits behind the point than the currency has decimals; spaces
-  -- around it are ignored. Nothing is rounded: anything else, a sign included, is refused.
+  -- around it are ignored. Nothing is rounded: anything else, a sign included, is refused, and
+  -- so is an amount that `Currencies:is_valid_amount` refuses.
   -- ```
   -- Currencies:parse('dollars', '1.5')   -- 150
   -- Currencies:parse('dollars', '1.505') -- nil
@@ -213,8 +228,7 @@ do
   --   has no decimals]
   -- @param text [String what was typed]
   -- @return [Number the whole amount of the smallest unit, 0 included; nil if the text is not
-  --   an amount of the currency or the amount is above 2^53 - 1, beyond which numbers are
-  --   not exact]
+  --   an amount of the currency]
   function Currencies:parse(id, text)
     if !isstring(text) then return end
 
@@ -229,7 +243,7 @@ do
 
     local amount = tonumber(whole..fraction..string_rep('0', decimals - #fraction))
 
-    if amount <= max_amount then
+    if self:is_valid_amount(amount) then
       return amount
     end
   end

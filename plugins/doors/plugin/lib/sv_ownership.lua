@@ -160,16 +160,14 @@ end
 -- or paid here, and the door does not have to be ownable; `Doors:buy` is what players go
 -- through.
 -- ```
--- Doors:set_owner(entity, target:get_character_id(), target:name(true))
+-- Doors:set_owner(entity, target:get_character_id())
 -- ```
 -- @param entity [Entity the door]
 -- @param character_id [Number ID of the character]
--- @param name='' [String name of the character, shown to staff and to those who manage
---   the door]
 -- @param paid=0 [Number what was paid for the door; the refund is a share of it]
 -- @param currency=nil [String ID of the currency it was paid in]
 -- @return [Boolean false if the character ID is not a number]
-function Doors:set_owner(entity, character_id, name, paid, currency)
+function Doors:set_owner(entity, character_id, paid, currency)
   character_id = tonumber(character_id)
 
   if !character_id then return false end
@@ -180,7 +178,6 @@ function Doors:set_owner(entity, character_id, name, paid, currency)
 
   state.owner = {
     id = character_id,
-    name = isstring(name) and name or '',
     paid = tonumber(paid) or 0,
     currency = isstring(currency) and currency or nil
   }
@@ -193,7 +190,7 @@ function Doors:set_owner(entity, character_id, name, paid, currency)
   -- given with `Doors:set_owner` or taken with `Doors:clear_owner`. Not called for the
   -- owners that are restored when the doors are loaded.
   -- @param entity [Entity the door, or the main door of its group]
-  -- @param owner [Map the new owner with the id, name, paid and currency fields; nil if
+  -- @param owner [Map the new owner with the id, paid and currency fields; nil if
   --   the door has no owner anymore]
   -- @param old_owner [Map the previous owner, nil if the door had none]
   hook.Run('DoorOwnerChanged', root, state.owner, old_owner)

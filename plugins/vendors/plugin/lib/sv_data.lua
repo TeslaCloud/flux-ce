@@ -66,12 +66,12 @@ end
 --- Makes a whole amount of money out of a value received from a client or read from a save.
 -- An amount that is not a whole number is refused rather than rounded.
 -- @param value [Any]
--- @return [Number the amount, or nil if the value is not a whole number from 0 to
+-- @return [Number the amount, or nil if `Currencies:is_valid_amount` refuses it or it is above
 --   `Vendors.max_price`]
 local function clean_amount(value)
   value = tonumber(value)
 
-  if !math.is_finite(value) or value < 0 or value > Vendors.max_price or value != math.floor(value) then return end
+  if !Currencies:is_valid_amount(value) or value > Vendors.max_price then return end
 
   return value
 end

@@ -69,10 +69,11 @@ end
 -- @param entity [Entity the door]
 -- @return [Map ownable (Boolean), owned (Boolean), level (Number access level of the
 --   player), price (Number) and currency (String, may be nil) of the door, group_size
---   (Number of doors in its group); owner_name (String) for those who manage the door and
---   for staff; text (String) and access (List of Maps with id, level and the name under which
---   the player sees the character, nil while no player plays it, sorted by id; see
---   `Doors:get_access_name`) for those who manage the door; refund (Number) and
+--   (Number of doors in its group); owner_name (String the name under which the player sees
+--   the owner, nil while no player plays it; see `Doors:get_access_name`) for those who manage
+--   the door and for staff; text (String) and access (List of Maps with id, level and the name
+--   under which the player sees the character, nil while no player plays it, sorted by id) for
+--   those who manage the door; refund (Number) and
 --   refund_currency (String, may be nil) for the owner]
 function Doors:get_menu_info(actor, entity)
   local root = self:get_root(entity)
@@ -90,7 +91,7 @@ function Doors:get_menu_info(actor, entity)
   }
 
   if owner and (level >= DOOR_ACCESS_MANAGE or actor:can('manage_doors')) then
-    info.owner_name = owner.name
+    info.owner_name = self:get_access_name(actor, owner.id, root)
   end
 
   if level >= DOOR_ACCESS_MANAGE then

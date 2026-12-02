@@ -168,7 +168,9 @@ function PANEL:set_info(info)
   local owner_text = t'ui.door.management.you_own'
 
   if !is_owner then
-    owner_text = t('ui.door.management.owner', { name = info.owner_name or '' })
+    local owner_name = info.owner_name or t('ui.door.management.away', { id = Doors:get_owner_id(self.door) })
+
+    owner_text = t('ui.door.management.owner', { name = owner_name })
   end
 
   self.owner_label:SetText(owner_text)

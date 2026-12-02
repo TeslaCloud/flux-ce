@@ -4,9 +4,9 @@
 -- `Doors:change_text` are what the door menu of a player asks for, with every rule checked,
 -- and write what they change; `Doors:set_access` and `Doors:set_text` change the state without
 -- asking, for staff tools and other plugins, and leave the writing to the caller
--- (`Doors:save_access`, `Doors:save_door`). The access list holds no names: the name a
--- character is listed under is worked out for each player who looks at the list
--- (`Doors:get_access_name`).
+-- (`Doors:save_access`, `Doors:save_door`). Neither the access list nor the owner holds a
+-- name: the name under which a character is listed or named as the owner is worked out for
+-- each player who looks at the door menu (`Doors:get_access_name`).
 
 if !Doors then
   PLUGIN:set_global('Doors')
@@ -110,9 +110,10 @@ function Doors:set_text(entity, text)
   self:sync(root)
 end
 
---- Returns the name under which a player sees a character on the access list of a door. It is
--- worked out each time it is asked for, so that it follows what the player knows of the
--- character, and only while the character is the active character of a player on the server.
+--- Returns the name under which a player sees the owner of a door or a character on its access
+-- list. It is worked out each time it is asked for, so that it follows what the player knows
+-- of the character, and only while the character is the active character of a player on the
+-- server.
 -- @param viewer [Player the player who looks at the list]
 -- @param character_id [Number ID of the character]
 -- @param entity [Entity the door, or the main door of its group]
@@ -122,13 +123,13 @@ function Doors:get_access_name(viewer, character_id, entity)
 
   if !IsValid(target) then return end
 
-  --- Lets plugins change the name under which a player sees a character on the access list
-  -- of a door, for example when the player does not know the real name of the character.
-  -- Called on the server each time the name is needed: when the door menu of a player who
-  -- manages the door is built and when a player changes the access of a character, and only
-  -- while the character is the active character of a player on the server.
-  -- @param viewer [Player the player who looks at the access list]
-  -- @param target [Player the player whose active character is on the list]
+  --- Lets plugins change the name under which a player sees the owner of a door or a character
+  -- on its access list, for example when the player does not know the real name of the
+  -- character. Called on the server each time the name is needed: when the door menu of a
+  -- player who manages the door or of staff is built and when a player changes the access of a
+  -- character, and only while the character is the active character of a player on the server.
+  -- @param viewer [Player the player who looks at the door menu]
+  -- @param target [Player the player whose active character owns the door or is on the list]
   -- @param entity [Entity the door, or the main door of its group]
   -- @return [String the name to show the viewer; the name of the character is used when
   --   nothing is returned]

@@ -462,8 +462,8 @@ function ActiveRecord.MigrationContext:assume_migrated(versions)
 end
 
 --- Records the given version and every older migration as run, without running
--- anything. Used after a schema file that gives its version alone has been loaded, which
--- brings the database to the state the migrations up to that version describe.
+-- anything. Used for a database that stores its newest migration version in its metadata
+-- alone (see ActiveRecord.Tasks.import_metadata_version).
 -- @param version [Number/String]
 function ActiveRecord.MigrationContext:assume_migrated_upto_version(version)
   version = tonumber(version)

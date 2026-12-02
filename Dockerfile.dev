@@ -61,8 +61,8 @@ COPY --from=lua_shared --chown=steam:steam --chmod=755 /lua_shared/ bin/linux64/
 # Create the mount points of docker-compose.yml as the "steam" user, since named
 # volumes take over the owner of the folder they are first mounted on. "_flux" is
 # where Flux writes generated files, it cannot create that folder on first boot.
-RUN mkdir -p garrysmod/lua/_flux garrysmod/settings/flux \
-      garrysmod/data steam_cache /home/steam/sqlite /home/steam/schema
+RUN mkdir -p garrysmod/lua/_flux garrysmod/data steam_cache /home/steam/sqlite \
+      /home/steam/schema
 
 # The server keeps its SQLite database in garrysmod/sv.db. The link moves it into
 # a folder of its own, which can be mounted from the host without the file having

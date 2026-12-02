@@ -84,16 +84,15 @@ function Recognition:PreDeleteCharacter(_actor, id, character)
   self:forget_character(id)
 end
 
---- Puts a character on the access list of a door under the name that the player who gives
--- the access knows it by, so that the list does not give away a real name. A stranger is
--- listed by the start of their physical description.
--- @param actor [Player the player who gives the access]
--- @param target [Player the player whose active character receives it]
+--- Names the owner of a door and the characters on its access list as the player who looks at
+-- the door menu knows them, so that the menu does not give away a real name. A stranger is
+-- named by the start of their physical description.
+-- @param viewer [Player the player who looks at the door menu]
+-- @param target [Player the player whose active character owns the door or is on the list]
 -- @param _entity [Entity the door, or the main door of its group]
--- @return [String the name to list the character under, nil while the recognition system
---   is off]
-function Recognition:GetDoorAccessName(actor, target, _entity)
+-- @return [String the name to show the viewer, nil while the recognition system is off]
+function Recognition:GetDoorAccessName(viewer, target, _entity)
   if !self:is_enabled() then return end
 
-  return self:get_known_name(actor, target)
+  return self:get_known_name(viewer, target)
 end

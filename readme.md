@@ -183,11 +183,21 @@ _The `admin` role may do anything,_ unless a permission is revoked for the playe
 
 ### Database setup
 
-Depending on your use case, you may want to set up a database. SQLite is the default option and requires no further setup. It is perfect if you simply want to take a look at Flux and how it works. If you want to run Flux in production, however, you should consider setting up a MySQL (MariaDB) or PostgreSQL (14 or newer) database.
+Depending on your use case, you may want to set up a database. SQLite is the default option and requires no further setup. It is perfect if you simply want to take a look at Flux and how it works, and for development and tests. In production, use a MySQL (MariaDB) or PostgreSQL (14 or newer) database on another host: the database holds everything the server stores (see [Deployment](#deployment)), and SQLite keeps it in `garrysmod/sv.db` on the server's own disk, which is lost with the server. A server that runs in the `production` [environment](#environment) on SQLite warns about this when it starts.
 
 Copy `gamemodes/<your_schema>/packages/flux/config/database.yml` to `gamemodes/<your_schema>/config/database.yml` and edit the section of the copy that is named after the [environment](#environment) the server runs in, which is `production:` unless you changed it. The comments in the file explain the fields: the `adapter` is `sqlite`, `mysqloo` (or `mysql`, `mariadb`) or `pg` (or `postgres`, `postgresql`), and `port: ~` stands for the default port of the adapter. MySQL connections use utf8mb4. The adapter needs its [binary module](#binary-modules), and the database has to exist, owned by the user of `database.yml` on PostgreSQL (see [Upgrading](#upgrading) for the commands that create one).
 
 When the server has connected, its console says which database it uses and which section of which file that comes from. A connection that fails is tried again.
+
+### Deployment
+
+Everything a Flux server creates while it runs is stored in its database: the configs changed in game, game time and the server level, static props and their constraints, containers with their items and money, doors, vendors, dropped money, areas, spawn points and the other things placed on a map, along with users, characters, items and bans. Nothing of it is written to the server's disk, so a server can be deleted and installed again at any time: after `fpkg install`, the config files and a start, it is back where it stopped. The backups of the database are the backups of the server; nothing else needs one. What the server's folder still holds is recreated by the installation and a start: `garrysmod/lua/_flux/`, the `db/` folder of the schema (its migrations are installed from the packages and plugins, the database records which of them have run and `db/schema.lua` is dumped from it) and the `config/` folder of the schema, which the deploy writes.
+
+A deploy writes the configuration of the server into `gamemodes/<your_schema>/config/`: `database.local.yml` (the database), `settings.local.yml` (the webhooks and other settings) and `environment.local.lua` (the environment), the way `docker/entrypoint.sh` does it for the development stack.
+
+The server does not let players in until its data has loaded from the database, and it keeps running its timers while it waits (it manages `sv_hibernate_think` itself), so a server that starts while its database is down loads its data on its own once the database is back.
+
+Several servers of one schema can share a database, each on another map, such as a city on one server and the outlands on another, with the same users, characters, items, bans, configs, game time and server level. Each server reads and writes only the rows of its own map for what belongs to a map. They run the same schema with the same package versions (`fpkg.lock`), and at most one server runs a map of the database at a time. A change one of them makes to what they share, such as a config, reaches the others when they start again. After an update, start one server first and let it bring the database up to date, then the others: two servers that start at once would both run the pending migrations.
 
 ### Migrations
 

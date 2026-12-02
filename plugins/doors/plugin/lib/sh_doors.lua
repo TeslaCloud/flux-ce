@@ -144,19 +144,17 @@ function Doors:is_owner(actor, entity)
   return character_id != nil and character_id == self:get_owner_id(entity)
 end
 
---- Checks whether a number can be the price of a door: a whole amount of at least 0 that
--- `Currencies:parse` reads back from the amount written out for the default currency, which
--- keeps it within the amounts that currencies hold exactly, when the Currencies plugin is
--- loaded.
+--- Checks whether a number can be the price of a door: an amount of money that
+-- `Currencies:is_valid_amount` accepts, or a whole number of at least 0 while the Currencies
+-- plugin is not loaded.
 -- @param price [Any]
 -- @return [Boolean]
 function Doors:is_valid_price(price)
-  if !math.is_finite(price) or price < 0 or price != math.floor(price) then return false end
-  if !Currencies then return true end
+  if Currencies then
+    return Currencies:is_valid_amount(price)
+  end
 
-  local currency = Currencies:get_default_currency()
-
-  return Currencies:parse(currency, Currencies:format_amount(currency, price)) == price
+  return math.is_finite(price) and price >= 0 and price == math.floor(price)
 end
 
 --- Returns what a door costs: its own price if staff have set one, the doors_price config
