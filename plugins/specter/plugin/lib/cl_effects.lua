@@ -107,9 +107,10 @@ end
 
 --- Registers the switch and the strength slider of an effect as client settings, if it names
 -- them, and then its `extra_settings`, in Specter's category.
+-- @warning [Internal]
 -- @param id [String effect id]
 -- @param effect [Map effect definition]
-local function register_effect_settings(id, effect)
+function Specter:register_effect_settings(id, effect)
   local phrase = 'settings.specter.'..id
 
   if effect.setting then
@@ -171,7 +172,7 @@ function Specter:register_settings()
   table.sort(sorted, compare_settings)
 
   for i = 1, #sorted do
-    register_effect_settings(sorted[i].id, sorted[i])
+    self:register_effect_settings(sorted[i].id, sorted[i])
   end
 
   self.settings_ready = true
@@ -459,7 +460,7 @@ function Specter:register_effect(id, definition)
   end
 
   if self.settings_ready then
-    register_effect_settings(id, definition)
+    self:register_effect_settings(id, definition)
   end
 
   rebuild_update_list()

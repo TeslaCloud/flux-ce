@@ -791,7 +791,8 @@ end
 --- Pops the render targets the pipeline pushed, turns off the blend override and the scissor
 -- rectangle, and turns off the stencil test and puts its state back, which a pass that raised an
 -- error may have left on.
-local function reset_render_state()
+-- @warning [Internal]
+function Specter:reset_render_state()
   for _ = 1, open_targets do
     pop_render_target()
   end
@@ -800,7 +801,7 @@ local function reset_render_state()
 
   render.OverrideBlend(false)
   render.SetScissorRect(0, 0, 0, 0, false)
-  Specter:reset_stencil()
+  self:reset_stencil()
 end
 
 --- Asks for a render target of an effect to be read back at the start of the next frame, in
@@ -864,7 +865,7 @@ function Specter:run_read_back()
     return
   end
 
-  reset_render_state()
+  self:reset_render_state()
   self:fail_effect(effect, 'read_back', message)
 end
 
@@ -907,7 +908,7 @@ function Specter:render_frame()
     if drawn then
       copied = result
     else
-      reset_render_state()
+      self:reset_render_state()
       copied = false
 
       self:fail_effect(effect, 'pass', result)

@@ -31,12 +31,14 @@ const function end_beat()
   end
 end
 
---- Returns the health fraction of the local player if their heart should be heard.
+--- Returns the health fraction of the local player if their heart should be heard: the 'heartbeat'
+-- effect is applied, effects are active, the player is alive and their health is below
+-- `heartbeat_health` of `Specter.defaults`.
 -- @return [Number/Nil the fraction of health, nil if no heartbeat is heard]
-local function get_heartbeat_fraction()
-  if !Specter:is_effect_enabled('heartbeat') or !Specter:effects_active() or !PLAYER:Alive() then return end
+function Specter:get_heartbeat_fraction()
+  if !self:is_effect_enabled('heartbeat') or !self:effects_active() or !PLAYER:Alive() then return end
 
-  local fraction = Specter:get_health_fraction()
+  local fraction = self:get_health_fraction()
 
   if fraction >= defaults.heartbeat_health then return end
 
@@ -46,7 +48,7 @@ end
 --- Starts the heartbeat when it should be heard and stops it when it should not. Called eight
 -- times a second by the `update` of the 'heartbeat' effect.
 function Specter:update_heartbeat()
-  if !get_heartbeat_fraction() then
+  if !self:get_heartbeat_fraction() then
     self:stop_heartbeat()
 
     return
@@ -64,7 +66,7 @@ end
 -- the edges of the low health picture have started, a beat that is played swells them unless it
 -- comes within 0.35 seconds of the last swell; a skipped one leaves them to their calm timer.
 function Specter:play_heartbeat()
-  local fraction = get_heartbeat_fraction()
+  local fraction = self:get_heartbeat_fraction()
 
   if !fraction then
     self:stop_heartbeat()

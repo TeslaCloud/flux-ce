@@ -194,8 +194,9 @@ end
 
 --- Reports a problem with a registration of shaders or with the parameters of a material through
 -- `ErrorNoHalt`, once per message for the session.
+-- @warning [Internal]
 -- @param message [String]
-local function report(message)
+function Shadow.report(message)
   if reports[message] then return end
 
   reports[message] = true
@@ -369,7 +370,7 @@ function Shadow.register_shaders(namespace, build)
   local source = (debug.getinfo(2, 'S').source:gsub('^@', ''))
 
   if !isstring(namespace) or !namespace:match('^[a-z][a-z0-9_]*$') then
-    report('The shaders of '..source..' are ignored: their namespace '..tostring(namespace)..
+    Shadow.report('The shaders of '..source..' are ignored: their namespace '..tostring(namespace)..
       ' is not lowercase letters, digits and underscores starting with a letter')
 
     return
@@ -382,7 +383,7 @@ function Shadow.register_shaders(namespace, build)
     owners[namespace] = owner
     owner_order[#owner_order + 1] = namespace
   elseif owner.source != source then
-    report('The shaders of '..source..' are ignored: their namespace '..namespace..' belongs to '..owner.source)
+    Shadow.report('The shaders of '..source..' are ignored: their namespace '..namespace..' belongs to '..owner.source)
 
     return
   end
@@ -410,20 +411,6 @@ function Shadow.session_name(shader, suffix)
   return join(namespace, name, owner and owner.token or '0', suffix)
 end
 
---- The mounted name of a compiled shader of a namespace, nil while the namespace has no mounted
--- build or its mounted build lacks the shader.
--- @param namespace [String]
--- @param name [String]
--- @param suffix [String `ps20b` or `vs20`]
--- @return [String]
-local function mounted_name(namespace, name, suffix)
-  local owner = owners[namespace]
-
-  if !has_shader(owner, name, suffix) then return end
-
-  return join(namespace, name, owner.token, suffix)
-end
-
 --- The mounted name of a compiled shader, for a material built by hand: the value of
 -- `$pixshader` (suffix `ps20b`) or `$vertexshader` (suffix `vs20`).
 -- ```
@@ -437,8 +424,11 @@ end
 --   shader]
 function Shadow.shader_name(shader, suffix)
   local namespace, name = split_id(shader, 'shadow')
+  local owner = owners[namespace]
 
-  return mounted_name(namespace, name, suffix)
+  if !has_shader(owner, name, suffix) then return end
+
+  return join(namespace, name, owner.token, suffix)
 end
 
 --- Creates the material of a pixel shader. A pass material reads the screen effect texture as
@@ -552,7 +542,7 @@ local function check_parameters(shader, entry, parameters, pass)
   local caller = pass ? 'Shadow.create_pass_material' : 'Shadow.create_material'
 
   entry.conflicting = asked
-  report(caller.."('"..shader.."') returns the one material of the shader, made with other parameters than "..
+  Shadow.report(caller.."('"..shader.."') returns the one material of the shader, made with other parameters than "..
     'asked for, which it keeps (made with / asked for): '..differences)
 end
 

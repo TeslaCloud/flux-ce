@@ -110,8 +110,10 @@ local function update_sum()
   view.roll = bob_view.roll + view_offsets.roll
 end
 
---- Brings the headbob to rest and stops the frame work of the view effects.
-local function stop_bob()
+--- Brings the headbob to rest and stops the frame work of the view effects, leaving what the
+-- AdjustViewEffects hook adds and the fall shake as they are.
+-- @warning [Internal]
+function Specter:stop_headbob()
   reset_angles(bob_view)
   reset_bob(bob)
 
@@ -122,7 +124,7 @@ end
 
 --- Puts the view back to where nothing is added to it. Called while effects are not active.
 function Specter:reset_view()
-  stop_bob()
+  self:stop_headbob()
   reset_angles(view_offsets)
   reset_bob(bob_info)
   reset_bob(bob_target)
@@ -392,7 +394,7 @@ function Specter:update_view(frame_time)
 
   if !enabled and shake.duration == 0 and math_abs(bob.pitch) + math_abs(bob.yaw) + math_abs(bob.roll)
   + math_abs(bob.lean) + math_abs(drift) < settled then
-    stop_bob()
+    self:stop_headbob()
   end
 
   update_sum()

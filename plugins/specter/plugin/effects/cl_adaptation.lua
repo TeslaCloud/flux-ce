@@ -423,31 +423,32 @@ end
 -- layer and the white balance fade out, if there are any, and the pass stops resetting and setting
 -- the exposure of the engine, which goes on from the scale it was last given (after the camera, the
 -- next frame is drawn with the scale it reset last) and glides from there toward its own goal
--- without a jump.
--- @param effect [Map the effect]
-local function release(effect)
-  effect.metering = false
-  effect.reading = nil
-  effect.followed = nil
-  effect.goal = nil
-  effect.goal_to = nil
-  effect.goal_time = nil
-  effect.reading_stops = nil
-  effect.copy_stops = nil
-  effect.driving = false
-  effect.drawn_frame = nil
-  effect.stops_to = nil
-  effect.move_length = nil
+-- without a jump. The update runs it while the passes of the effect are not drawn, effects are not
+-- active or the lighting of the map changes its kind; when an error stops the effect it runs as
+-- well, and the pass is not drawn again, so the exposure of the engine stays the engine's.
+function EFFECT:stop()
+  self.metering = false
+  self.reading = nil
+  self.followed = nil
+  self.goal = nil
+  self.goal_to = nil
+  self.goal_time = nil
+  self.reading_stops = nil
+  self.copy_stops = nil
+  self.driving = false
+  self.drawn_frame = nil
+  self.stops_to = nil
+  self.move_length = nil
 
-  forget_hunt(effect)
+  forget_hunt(self)
 
-  Specter:cancel_read_back(effect)
+  Specter:cancel_read_back(self)
   Specter:remove_layer(layer_id, release_time)
 
-  effect.balancing = false
-  effect.red = nil
+  self.balancing = false
+  self.red = nil
 
-  drop_balance(effect)
+  drop_balance(self)
 end
 
 --- Returns the stops the readings call for: below 0 for a reading above the bright one, above 0
@@ -822,7 +823,7 @@ function EFFECT:update()
   local hdr = is_hdr_enabled()
 
   if !self.active or strength <= 0 or !Specter:effects_active() or hdr != self.engine then
-    release(self)
+    self:stop()
 
     self.engine = hdr
 
@@ -872,11 +873,4 @@ function EFFECT:update()
   end
 
   balance_white(self, values.adaptation_white_balance * strength, metered)
-end
-
---- Takes the layers of the effect away when an error stops it and forgets the exposure it set; the
--- pass is not drawn again, so the exposure of the engine is the engine's: it goes on from the last
--- scale the pass gave it and glides from there toward its own goal without a jump.
-function EFFECT:stop()
-  release(self)
 end
