@@ -15,3 +15,17 @@ function Recognize:after_create()
     self:destroy()
   end
 end
+
+--- Gives up the recognition once it has been taken off the list of its character. A saved
+-- record is deleted from the database, and a record that is still being inserted is marked,
+-- so that it deletes itself once it has an ID.
+-- @param keep_row=false [Boolean leave the row of a saved record for the caller to delete]
+function Recognize:discard(keep_row)
+  if self.id then
+    if !keep_row then
+      self:destroy()
+    end
+  elseif self.fetched then
+    self.discarded = true
+  end
+end

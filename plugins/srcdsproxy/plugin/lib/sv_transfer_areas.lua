@@ -103,7 +103,11 @@ function SrcdsProxy:may_enter(actor, backend)
   return Proxy.may_enter(actor, backend)
 end
 
-local function clear_hud(actor, state)
+--- Takes the countdown or the move of a player off their HUD, if it is shown there, and
+-- forgets the move.
+-- @param actor [Player]
+-- @param state [Map the transfer state of the player]
+function SrcdsProxy:clear_transfer_hud(actor, state)
   local countdown = state.countdown
 
   if (countdown and countdown.shown) or state.moving then
@@ -119,7 +123,7 @@ end
 function SrcdsProxy:cancel_transfer_countdown(actor, state)
   if !state.countdown then return end
 
-  clear_hud(actor, state)
+  self:clear_transfer_hud(actor, state)
 
   state.countdown = nil
 end
@@ -245,7 +249,7 @@ function SrcdsProxy:update_transfer_state(actor, state, stored, cur_time)
   end
 
   if state.moving and !handled[state.moving] then
-    clear_hud(actor, state)
+    self:clear_transfer_hud(actor, state)
   end
 
   local countdown = state.countdown

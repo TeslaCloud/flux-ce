@@ -140,12 +140,12 @@ end
 -- it belongs to, regardless of whether the rule is switched on.
 -- @param entity [Entity a valid entity]
 -- @return [String rule ID ('players', 'vehicles' or 'ragdolls'); nil if none of them applies]
-local function find_physgun_rule(entity)
+function PropProtection:find_physgun_rule(entity)
   if entity:IsPlayer() then
     return 'players'
   elseif entity:IsVehicle() and IsValid(entity:GetDriver()) then
     return 'vehicles'
-  elseif PropProtection:is_player_ragdoll(entity) then
+  elseif self:is_player_ragdoll(entity) then
     return 'ragdolls'
   end
 end
@@ -156,18 +156,18 @@ end
 -- @param entity [Entity a valid entity]
 -- @return [String rule ID ('owned', 'map' or 'world'); nil if the entity belongs to the
 --   active character of the player]
-local function find_ownership_rule(actor, entity)
+function PropProtection:find_ownership_rule(actor, entity)
   local key = entity:get_nv('fl_prop_owner')
 
   if key then
-    if key != PropProtection:get_key(actor) then
+    if key != self:get_key(actor) then
       return 'owned'
     end
 
     return
   end
 
-  if PropProtection:is_map_entity(entity) then
+  if self:is_map_entity(entity) then
     return 'map'
   end
 
@@ -184,7 +184,7 @@ end
 -- @return [String rule ID ('players', 'vehicles', 'ragdolls', 'owned', 'map' or 'world'); nil
 --   if the entity belongs to the active character of the player and no other rule applies]
 function PropProtection:find_rule(actor, entity, action)
-  return action == 'physgun' and find_physgun_rule(entity) or find_ownership_rule(actor, entity)
+  return action == 'physgun' and self:find_physgun_rule(entity) or self:find_ownership_rule(actor, entity)
 end
 
 --- Checks whether the rules do not apply to a player: they hold the
@@ -228,12 +228,12 @@ function PropProtection:can_manipulate(actor, entity, action, detail)
   local rule
 
   if !self:can_bypass(actor, action) then
-    local physgun_rule = action == 'physgun' and find_physgun_rule(entity) or nil
+    local physgun_rule = action == 'physgun' and self:find_physgun_rule(entity) or nil
 
     if physgun_rule and config_get(rules[physgun_rule]) then
       rule = physgun_rule
     else
-      local ownership_rule = find_ownership_rule(actor, entity)
+      local ownership_rule = self:find_ownership_rule(actor, entity)
 
       if ownership_rule and config_get(rules[ownership_rule]) then
         rule = ownership_rule

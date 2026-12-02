@@ -25,7 +25,11 @@ local function removal_timer(key)
   return 'fl_prop_removal_'..key
 end
 
-local function unlist(key, entity)
+--- Takes an entity out of the index of the entities owned under a key, and forgets the key
+-- and stops its removal timer once nothing is left under it. Server only.
+-- @param key [String ownership key, see PropProtection:get_key]
+-- @param entity [Entity]
+function PropProtection:unlist(key, entity)
   local entities = owned[key]
 
   if !entities then return end
@@ -108,7 +112,7 @@ function PropProtection:take_ownership(entity)
 
   if !key then return false end
 
-  unlist(key, entity)
+  self:unlist(key, entity)
 
   entity.prop_owner_permanent = nil
   entity:set_nv('fl_prop_owner', nil)
@@ -133,7 +137,7 @@ function PropProtection:forget_entity(entity)
   held[entity] = nil
 
   if key then
-    unlist(key, entity)
+    self:unlist(key, entity)
   end
 end
 

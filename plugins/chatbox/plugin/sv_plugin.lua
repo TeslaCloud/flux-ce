@@ -30,9 +30,10 @@ Chatbox.server_options = Chatbox.server_options or {
   refused = true
 }
 
---- Tells a player that they are sending messages too fast, once a second at most.
+--- Tells a player that they are sending messages too fast, once a second at most. Serverside
+-- only.
 -- @param actor [Player]
-local function notify_too_fast(actor)
+function Chatbox.notify_too_fast(actor)
   local cur_time = CurTime()
 
   if cur_time >= (actor.fl_next_chat_notice_at or 0) then
@@ -440,7 +441,7 @@ end
 --   has to wait]
 function Chatbox.check_command_text(actor, text)
   if !submitting and !Chatbox.check_interval(actor) then
-    notify_too_fast(actor)
+    Chatbox.notify_too_fast(actor)
 
     return
   end
@@ -500,7 +501,7 @@ function Chatbox.submit(actor, text, team_chat)
   if !IsValid(actor) or !isstring(text) then return false end
 
   if !Chatbox.check_interval(actor) then
-    notify_too_fast(actor)
+    Chatbox.notify_too_fast(actor)
 
     return false
   end

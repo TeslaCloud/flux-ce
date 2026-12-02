@@ -214,7 +214,7 @@ end
 --- Returns the seconds since the plugin first ran on the server, by the clock of the realm
 -- that asks.
 -- @return [Number never lower than 0; 0 while the first run is not known]
-local function get_elapsed()
+function Levels.get_elapsed()
   local first_boot = Levels.get_first_boot()
 
   if !first_boot then return 0 end
@@ -236,7 +236,7 @@ function Levels.get_server_level()
 
   if !Levels.first_boot then return -1 end
 
-  return Levels.get_server_level_at(get_elapsed())
+  return Levels.get_server_level_at(Levels.get_elapsed())
 end
 
 --- Returns how far the server is into its current level.
@@ -251,7 +251,7 @@ function Levels.get_server_level_progress()
 
   local step = Levels.get_seconds_for_server_level(level + 1)
 
-  return math_clamp(get_elapsed() - Levels.get_seconds_to_server_level(level), 0, step), step
+  return math_clamp(Levels.get_elapsed() - Levels.get_seconds_to_server_level(level), 0, step), step
 end
 
 --- Returns the time until the server reaches its next level.
@@ -460,10 +460,64 @@ if SERVER then
     return max_health
   end
 
-  --- Levels up a player's character as far as its kept experience and the level cap allow.
+  --- Gives a player combat experience unless the PlayerCanGainCombatExperience hook refuses it,
+  -- after the AdjustCombatExperience hook has changed it. Server only.
+  -- @param actor [Player the player who fought]
+  -- @param amount [Number experience before the hook]
+  -- @param reason [String 'damage' or 'kill']
+  -- @param victim [Entity the NPC or player that was hurt or killed]
+  -- @param damage_info=nil [CTakeDamageInfo the damage that was dealt, nil for a kill]
+  function Levels.give_combat_experience(actor, amount, reason, victim, damage_info)
+    local info = {
+      amount = amount,
+      reason = reason,
+      victim = victim,
+      damage_info = damage_info
+    }
+
+    --- Decides whether a player gains experience in combat while the `levels_combat_experience`
+    -- config is on. Called on the server by the Levels plugin for the damage a player deals to
+    -- an NPC or another player and for every NPC a player kills, before
+    -- `AdjustCombatExperience`.
+    -- @param actor [Player The player who would gain the experience]
+    -- @param info [Map amount (Number experience to give), reason ('damage' or 'kill'),
+    --   victim (Entity the NPC or player that was hurt or killed) and damage_info
+    --   (CTakeDamageInfo the damage that was dealt; nil for a kill)]
+    -- @return [Boolean Return false to give no experience]
+    if hook.Run('PlayerCanGainCombatExperience', actor, info) == false then return end
+
+    --- Lets plugins change the experience a player gains in combat, once
+    -- `PlayerCanGainCombatExperience` has allowed it. Every handler may change the table, so
+    -- a handler returns nothing.
+    -- Change `info.amount` to give another amount; an amount that is not above 0 gives none.
+    -- ```
+    -- function PLUGIN:AdjustCombatExperience(actor, info)
+    --   if info.victim:IsPlayer() then
+    --     info.amount = 0
+    --   end
+    -- end
+    -- ```
+    -- @param actor [Player The player who gains the experience]
+    -- @param info [Map amount (Number experience to give), reason ('damage' or 'kill'),
+    --   victim (Entity the NPC or player that was hurt or killed) and damage_info
+    --   (CTakeDamageInfo the damage that was dealt; nil for a kill)]
+    hook.Run('AdjustCombatExperience', actor, info)
+
+    amount = math_floor(tonumber(info.amount) or 0)
+
+    if amount > 0 then
+      actor:give_experience(amount, info.reason)
+    end
+  end
+
+  --- Levels up a player's character as far as its kept experience and the level cap allow,
+  -- taking the experience each level needs, and tells the player about the level reached
+  -- unless asked not to. Called when the level cap rises, when the experience per level
+  -- changes and when a character becomes active. Server only.
   -- @param target [Player]
+  -- @param silent=false [Boolean do not tell the player]
   -- @return [Boolean true if the character has gone up]
-  local function catch_up(target)
+  function Levels.catch_up(target, silent)
     local character = get_character(target)
 
     if !character then return false end
@@ -471,14 +525,22 @@ if SERVER then
     local old_level = get_stored_level(character)
     local level, experience = Levels.advance(old_level, get_stored_experience(character), Levels.get_level_cap())
 
-    return level > old_level and Levels.update(target, level, experience, 'catch_up')
+    if level <= old_level or !Levels.update(target, level, experience, 'catch_up') then return false end
+
+    if !silent then
+      target:notify('notification.levels.level_up', { level = target:get_level() })
+    end
+
+    return true
   end
 
   --- Raises a player's character to the level floor if it is below it, keeping its
-  -- experience.
+  -- experience as it is, and tells the player about the level reached unless asked not to.
+  -- Server only.
   -- @param target [Player]
+  -- @param silent=false [Boolean do not tell the player]
   -- @return [Boolean true if the character was raised]
-  local function raise_to_floor(target)
+  function Levels.raise_to_floor(target, silent)
     local character = get_character(target)
 
     if !character then return false end
@@ -486,32 +548,11 @@ if SERVER then
     local level = Levels.get_level_floor()
 
     if get_stored_level(character) >= level then return false end
+    if !Levels.update(target, level, get_stored_experience(character), 'level_floor') then return false end
 
-    return Levels.update(target, level, get_stored_experience(character), 'level_floor')
-  end
-
-  --- Levels up a player's character as far as its kept experience and the level cap allow,
-  -- taking the experience each level needs, and tells the player about the level reached.
-  -- Called when the level cap rises, when the experience per level changes and when a
-  -- character becomes active. Server only.
-  -- @param target [Player]
-  -- @return [Boolean true if the character has gone up]
-  function Levels.catch_up(target)
-    if !catch_up(target) then return false end
-
-    target:notify('notification.levels.level_up', { level = target:get_level() })
-
-    return true
-  end
-
-  --- Raises a player's character to the level floor if it is below it, keeping its
-  -- experience as it is, and tells the player about the level reached. Server only.
-  -- @param target [Player]
-  -- @return [Boolean true if the character was raised]
-  function Levels.raise_to_floor(target)
-    if !raise_to_floor(target) then return false end
-
-    target:notify('notification.levels.level_up', { level = target:get_level() })
+    if !silent then
+      target:notify('notification.levels.level_up', { level = target:get_level() })
+    end
 
     return true
   end
@@ -526,8 +567,8 @@ if SERVER then
   -- @see [Levels.raise_to_floor]
   -- @see [Levels.catch_up]
   function Levels.apply_server_level(target)
-    local raised = raise_to_floor(target)
-    local caught_up = catch_up(target)
+    local raised = Levels.raise_to_floor(target, true)
+    local caught_up = Levels.catch_up(target, true)
 
     if !raised and !caught_up then return false end
 
@@ -536,16 +577,9 @@ if SERVER then
     return true
   end
 
-  --- Loads the saved data of the server level of the schema.
-  -- @return [Map first_boot (Number unix time) and level (Number last server level seen);
-  --   empty if nothing was saved yet]
-  local function read_server_data()
-    local data = Data.load('levels', {})
-
-    return istable(data) and data or {}
-  end
-
-  local function save_server_data()
+  --- Saves the time the plugin first ran on the server and the last server level seen.
+  -- Server only.
+  function Levels.save_server_data()
     Data.save('levels', {
       first_boot = Levels.first_boot,
       level = Levels.last_server_level
@@ -570,7 +604,7 @@ if SERVER then
 
     Levels.last_server_level = level
 
-    save_server_data()
+    Levels.save_server_data()
 
     if level != old_level then
       --- Called on the server when the server level has changed, because time has passed,
@@ -590,7 +624,12 @@ if SERVER then
   -- the current time as the first run if none was saved yet, networks the first run and
   -- checks the server level. The plugin calls it from its LoadData handler. Server only.
   function Levels.load_server_data()
-    local data = read_server_data()
+    local data = Data.load('levels', {})
+
+    if !istable(data) then
+      data = {}
+    end
+
     local first_boot = tonumber(data.first_boot)
     local level = tonumber(data.level)
 
@@ -603,7 +642,7 @@ if SERVER then
     Levels.last_server_level = level or Levels.get_server_level()
 
     if Levels.first_boot != first_boot or level == nil then
-      save_server_data()
+      Levels.save_server_data()
     end
 
     ActiveNetwork.set_nv('levels_first_boot', Levels.first_boot)
@@ -622,7 +661,7 @@ if SERVER then
 
     Levels.first_boot = math_floor(unix_time)
 
-    save_server_data()
+    Levels.save_server_data()
     ActiveNetwork.set_nv('levels_first_boot', Levels.first_boot)
 
     Levels.check_server_level()

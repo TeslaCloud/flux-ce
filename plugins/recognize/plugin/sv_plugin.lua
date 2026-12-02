@@ -19,27 +19,12 @@ local ranges = {
 local color_light_green = Color('green'):lighten(100)
 local color_salmon = Color('salmon')
 
---- Gives up a stored recognition that has been taken off the list of its character. A
--- saved record is deleted from the database, and a record that is still being inserted is
--- marked, so that it deletes itself once it has an ID.
--- @param record [Recognize]
--- @param keep_row=false [Boolean leave the row of a saved record for the caller to delete]
-local function discard(record, keep_row)
-  if record.id then
-    if !keep_row then
-      record:destroy()
-    end
-  elseif record.fetched then
-    record.discarded = true
-  end
-end
-
 --- Deletes the rows of the `recognizes` table that match conditions.
 -- @param conditions [Map column names to the values the deleted rows have]
 -- @param except_ids=nil [List<Number> IDs of the characters whose rows are left alone.
 --   They are written into the query as whole numbers rather than bound, so that a full
 --   server cannot run into the limit that a database puts on bound values]
-local function delete_rows(conditions, except_ids)
+function Recognition:delete_rows(conditions, except_ids)
   local query = Recognize:where(conditions)
 
   if except_ids and #except_ids > 0 then
@@ -96,7 +81,7 @@ function Recognition:remove_records(character, target_id, name)
     local record = records[i]
 
     if (!target_id or tonumber(record.target_id) == target_id) and (!name or record.name == name) then
-      discard(record)
+      record:discard()
 
       table.remove(records, i)
 
@@ -118,13 +103,13 @@ function Recognition:clear_records(character)
   if !istable(records) then return 0 end
 
   for _, record in ipairs(records) do
-    discard(record, true)
+    record:discard(true)
   end
 
   character.recognizes = {}
 
   if character.id then
-    delete_rows({ character_id = character.id })
+    self:delete_rows({ character_id = character.id })
   end
 
   return #records
@@ -178,7 +163,7 @@ function Recognition:forget_character(character_id, name)
     conditions.name = name
   end
 
-  delete_rows(conditions, loaded_ids)
+  self:delete_rows(conditions, loaded_ids)
 
   return count
 end

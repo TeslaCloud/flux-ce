@@ -4,17 +4,6 @@
 
 local config_get = Config.get
 
-local function leave_combat(combat, entity)
-  local was_acting = combat:get_acting_member() == entity
-
-  combat:remove_member(entity)
-  combat:check()
-
-  if was_acting and !combat.finished then
-    combat:next_turn()
-  end
-end
-
 --- Removes a killed NPC from its combat and ends the combat if it is over.
 -- @param npc [NPC killed NPC]
 -- @param attacker [Entity entity that killed the NPC]
@@ -22,7 +11,7 @@ function CombatSystem:OnNPCKilled(npc, attacker)
   local combat = npc:get_combat() or IsValid(attacker) and attacker:get_combat()
 
   if combat then
-    leave_combat(combat, npc)
+    combat:leave(npc)
   end
 end
 
@@ -32,7 +21,7 @@ function CombatSystem:EntityRemoved(entity)
   local combat = entity:get_combat()
 
   if combat then
-    leave_combat(combat, entity)
+    combat:leave(entity)
   end
 end
 
@@ -44,7 +33,7 @@ function CombatSystem:PlayerDeath(target, _inflictor, attacker)
   local combat = target:get_combat() or IsValid(attacker) and attacker:get_combat()
 
   if combat then
-    leave_combat(combat, target)
+    combat:leave(target)
   end
 end
 

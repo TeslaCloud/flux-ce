@@ -12,20 +12,20 @@ local math_clamp = math.Clamp
 -- @param changes [Map amount by limb ID: positive amounts hurt, negative amounts heal; both
 --   are rounded up to whole points, unknown limbs are skipped]
 -- @return [Map the change that was applied by limb ID, limbs that did not change left out]
-local function change_limbs(target, changes)
+function Limbs:change_limbs(target, changes)
   local applied = {}
 
   if !IsValid(target) or !target:IsPlayer() or !target:is_character_loaded() then
     return applied
   end
 
-  local stored = Limbs:get_stored(target) or {}
-  local max_damage = Limbs.max_damage
+  local stored = self:get_stored(target) or {}
+  local max_damage = self.max_damage
 
   for limb, amount in pairs(changes) do
     amount = tonumber(amount)
 
-    if Limbs:is_limb(limb) and amount and amount == amount and amount != 0 then
+    if self:is_limb(limb) and amount and amount == amount and amount != 0 then
       local current = math_clamp(tonumber(stored[limb]) or 0, 0, max_damage)
       local rounded = amount > 0 and math.ceil(amount) or -math.ceil(-amount)
       local new_damage = math_clamp(current + rounded, 0, max_damage)
@@ -41,7 +41,7 @@ local function change_limbs(target, changes)
     return applied
   end
 
-  target:set_character_data(Limbs.data_key, next(stored) != nil and stored or nil)
+  target:set_character_data(self.data_key, next(stored) != nil and stored or nil)
 
   for limb, amount in pairs(applied) do
     local new_damage = tonumber(stored[limb]) or 0
@@ -88,7 +88,7 @@ function Limbs:damage(target, limb, amount)
     return 0
   end
 
-  return change_limbs(target, { [limb] = amount })[limb] or 0
+  return self:change_limbs(target, { [limb] = amount })[limb] or 0
 end
 
 --- Hurts several limbs of a player at once, which saves and sends the limbs only once.
@@ -112,7 +112,7 @@ function Limbs:damage_limbs(target, hits)
     end
   end
 
-  return change_limbs(target, changes)
+  return self:change_limbs(target, changes)
 end
 
 --- Heals one limb of a player. Works whether limb damage is enabled or not.
@@ -132,7 +132,7 @@ function Limbs:heal(target, limb, amount)
     return 0
   end
 
-  local healed = change_limbs(target, { [limb] = -amount })[limb]
+  local healed = self:change_limbs(target, { [limb] = -amount })[limb]
 
   return healed and -healed or 0
 end
@@ -162,7 +162,7 @@ function Limbs:heal_all(target, amount)
 
   local total = 0
 
-  for _limb, healed in pairs(change_limbs(target, changes)) do
+  for _limb, healed in pairs(self:change_limbs(target, changes)) do
     total -= healed
   end
 

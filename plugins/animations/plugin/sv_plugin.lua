@@ -134,10 +134,10 @@ end
 -- @param id [String ID of the animation]
 -- @return [Map plan with the animation data, the sequences and the angle to face; or nil,
 --   String phrase that says why not, Map arguments of the phrase]
-local function prepare(actor, id)
-  local data = Animations:get(id)
+function Animations:prepare(actor, id)
+  local data = self:get(id)
 
-  if !data or !actor:has_initialized() or Animations:is_restricted(actor) then
+  if !data or !actor:has_initialized() or self:is_restricted(actor) then
     return nil, 'error.cant_now'
   end
 
@@ -159,7 +159,7 @@ local function prepare(actor, id)
     return nil, 'error.animations.not_on_ground'
   end
 
-  local sequences = Animations:get_sequences(actor, data)
+  local sequences = self:get_sequences(actor, data)
 
   if !sequences then
     return nil, 'error.animations.model'
@@ -230,7 +230,7 @@ end
 -- @return [Boolean whether the animation can be started, String phrase that says why not,
 --   Map arguments of the phrase or nil]
 function Animations:can_play(actor, id)
-  local plan, reason, arguments = prepare(actor, id)
+  local plan, reason, arguments = self:prepare(actor, id)
 
   if !plan then
     return false, reason, arguments
@@ -255,7 +255,7 @@ end
 -- @return [Boolean whether the animation has started, String phrase that says why not,
 --   Map arguments of the phrase or nil]
 function Animations:play(actor, id)
-  local plan, reason, arguments = prepare(actor, id)
+  local plan, reason, arguments = self:prepare(actor, id)
 
   if !plan then
     return false, reason, arguments

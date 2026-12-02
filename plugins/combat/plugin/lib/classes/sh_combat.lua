@@ -400,3 +400,17 @@ function Combat:next_turn()
     self:next_turn()
   end
 end
+
+--- Removes a member that has died or been removed from the combat, ends the combat if it is
+-- over and, if the member was acting, gives the turn to the next member.
+-- @param entity [Entity the member]
+function Combat:leave(entity)
+  local was_acting = self:get_acting_member() == entity
+
+  self:remove_member(entity)
+  self:check()
+
+  if was_acting and !self.finished then
+    self:next_turn()
+  end
+end

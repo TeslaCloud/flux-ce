@@ -40,56 +40,6 @@ local function can_gain_combat_experience(actor)
     actor:IsPlayer() and actor:is_character_loaded()
 end
 
---- Gives a player combat experience unless the PlayerCanGainCombatExperience hook refuses it,
--- after the AdjustCombatExperience hook has changed it.
--- @param actor [Player the player who fought]
--- @param amount [Number experience before the hook]
--- @param reason [String 'damage' or 'kill']
--- @param victim [Entity the NPC or player that was hurt or killed]
--- @param damage_info=nil [CTakeDamageInfo the damage that was dealt, nil for a kill]
-local function give_combat_experience(actor, amount, reason, victim, damage_info)
-  local info = {
-    amount = amount,
-    reason = reason,
-    victim = victim,
-    damage_info = damage_info
-  }
-
-  --- Decides whether a player gains experience in combat while the `levels_combat_experience`
-  -- config is on. Called on the server by the Levels plugin for the damage a player deals to
-  -- an NPC or another player and for every NPC a player kills, before
-  -- `AdjustCombatExperience`.
-  -- @param actor [Player The player who would gain the experience]
-  -- @param info [Map amount (Number experience to give), reason ('damage' or 'kill'),
-  --   victim (Entity the NPC or player that was hurt or killed) and damage_info
-  --   (CTakeDamageInfo the damage that was dealt; nil for a kill)]
-  -- @return [Boolean Return false to give no experience]
-  if hook.Run('PlayerCanGainCombatExperience', actor, info) == false then return end
-
-  --- Lets plugins change the experience a player gains in combat, once
-  -- `PlayerCanGainCombatExperience` has allowed it. Every handler may change the table, so
-  -- a handler returns nothing.
-  -- Change `info.amount` to give another amount; an amount that is not above 0 gives none.
-  -- ```
-  -- function PLUGIN:AdjustCombatExperience(actor, info)
-  --   if info.victim:IsPlayer() then
-  --     info.amount = 0
-  --   end
-  -- end
-  -- ```
-  -- @param actor [Player The player who gains the experience]
-  -- @param info [Map amount (Number experience to give), reason ('damage' or 'kill'),
-  --   victim (Entity the NPC or player that was hurt or killed) and damage_info
-  --   (CTakeDamageInfo the damage that was dealt; nil for a kill)]
-  hook.Run('AdjustCombatExperience', actor, info)
-
-  amount = math_floor(tonumber(info.amount) or 0)
-
-  if amount > 0 then
-    actor:give_experience(amount, info.reason)
-  end
-end
-
 --- Gives a new character level 1 and no experience, so that the record has them from the
 -- moment it is first saved.
 -- @param _owner [Player]
@@ -266,7 +216,7 @@ function Levels:PostEntityTakeDamage(entity, damage_info, took)
 
   local per_damage = math_max(tonumber(config_get('levels_experience_per_damage', 2)) or 0, 0)
 
-  give_combat_experience(attacker, math_floor(damage * per_damage), 'damage', entity, damage_info)
+  Levels.give_combat_experience(attacker, math_floor(damage * per_damage), 'damage', entity, damage_info)
 end
 
 --- Gives a player experience for an NPC they have killed while the
@@ -281,5 +231,5 @@ function Levels:OnNPCKilled(npc, attacker, _inflictor)
   local per_kill = math_max(tonumber(config_get('levels_experience_per_kill', 50)) or 0, 0)
   local scale = math_max(npc:GetMaxHealth() / 10, 1)
 
-  give_combat_experience(attacker, math_round(per_kill * scale), 'kill', npc)
+  Levels.give_combat_experience(attacker, math_round(per_kill * scale), 'kill', npc)
 end

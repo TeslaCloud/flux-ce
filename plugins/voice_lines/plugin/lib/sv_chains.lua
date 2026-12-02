@@ -36,13 +36,12 @@ end
 -- after it has passed, then says the next one with `VoiceLines:continue_chain`.
 -- @param actor [Player]
 -- @param chain [Map the state of the chain]
-local function schedule(actor, chain)
+function VoiceLines:schedule_chain(actor, chain)
   local entry = chain.lines[chain.position]
 
-  timer.Create(timer_name(actor), VoiceLines:get_duration(entry.line, VoiceLines:get_gender(actor)) + entry.pause, 1,
-    function()
-      VoiceLines:continue_chain(actor)
-    end)
+  timer.Create(timer_name(actor), self:get_duration(entry.line, self:get_gender(actor)) + entry.pause, 1, function()
+    VoiceLines:continue_chain(actor)
+  end)
 end
 
 --- Starts a chain of lines whose first line a player is saying, see `VoiceLines:parse_chain`,
@@ -68,7 +67,7 @@ function VoiceLines:start_chain(actor, lines, volume, radio)
 
   actor.fl_voice_line_chain = chain
 
-  schedule(actor, chain)
+  self:schedule_chain(actor, chain)
 end
 
 --- Says the next line of the chain of a player, as a message of its own at the volume of the
@@ -118,7 +117,7 @@ function VoiceLines:continue_chain(actor)
   if actor.fl_voice_line_chain != chain then return end
 
   if chain.position < #chain.lines then
-    schedule(actor, chain)
+    self:schedule_chain(actor, chain)
   else
     actor.fl_voice_line_chain = nil
   end

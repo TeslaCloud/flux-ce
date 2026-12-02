@@ -122,16 +122,17 @@ local function get_overrides(key)
   return cached.overrides
 end
 
---- Checks a formula that is about to be stored, when the Dice library can tell.
+--- Checks a formula that is about to be stored, when the Dice library can tell. Serverside
+-- only.
 -- @param formula [String]
 -- @return [Boolean whether it can be rolled, String the error if it cannot]
-local function check_formula(formula)
+function D20:check_formula(formula)
   if !isstring(formula) or formula == '' then
     return false, 'the formula is empty'
   end
 
   if Dice and isfunction(Dice.is_valid) then
-    return Dice.is_valid(formula, D20:get_variables())
+    return Dice.is_valid(formula, self:get_variables())
   end
 
   return true
@@ -154,7 +155,7 @@ function D20:set_weapon_dice(class, formula)
   end
 
   if formula != nil then
-    local valid, err = check_formula(formula)
+    local valid, err = self:check_formula(formula)
 
     if !valid then
       return false, err
@@ -195,7 +196,7 @@ function D20:set_npc_dice(class, formula)
   end
 
   if formula != nil then
-    local valid, err = check_formula(formula)
+    local valid, err = self:check_formula(formula)
 
     if !valid then
       return false, err
