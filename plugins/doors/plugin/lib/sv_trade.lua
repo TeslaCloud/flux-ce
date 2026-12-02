@@ -60,7 +60,7 @@ end
 
 --- Sets the owner, the access list and the text of a group of doors back to what they were
 -- before a purchase or a sale that has been rolled back, and locks the doors again that were
--- locked. Nothing is written but the locks, which are marked for the next save.
+-- locked. Writes nothing; the doors it locks again are marked for the next save.
 -- @param root [Entity the main door of the group]
 -- @param owner=nil [Map the owner to put back]
 -- @param access=nil [Map the access list to put back]
