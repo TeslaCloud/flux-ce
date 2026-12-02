@@ -38,7 +38,7 @@ const master_setting = 'specter_effects'
 const category = 'settings.categories.specter'
 
 const default_order = 1000
-const method_keys = { 'prepare', 'fallback', 'update', 'stop' }
+const method_keys = { 'prepare', 'fallback', 'update', 'stop', 'read_back' }
 const table_keys = { 'parameters', 'reads', 'defaults', 'extra_settings' }
 const number_keys = { 'order', 'settings_order', 'max_strength' }
 const string_keys = { 'config', 'setting', 'strength' }
@@ -384,13 +384,15 @@ end
 --
 -- The methods, each optional: `prepare(values)` when the final values are computed while a pass
 -- is active, `fallback(values)` in place of the passes while a shader of theirs is unavailable,
--- `update()` on the lazy tick (see `Specter:update_effects`), and `stop()` when an error stops the
--- effect (see `Specter:fail_effect`). Every method and function of a pass runs protected: one that
--- raises an error is reported once with the id of the effect, every render target the pipeline
--- pushed is popped, the render state a failed pass may have left on is turned off (see
--- `lib/cl_pipeline.lua`), the `stop` method of the effect runs, and the effect is neither drawn nor
--- updated again until it is registered again (a refresh of its file does that), while the other
--- effects go on.
+-- `update()` on the lazy tick (see `Specter:update_effects`), `stop()` when an error stops the
+-- effect (see `Specter:fail_effect`), and `read_back(target)` at the start of the frame after one in
+-- which a pass asked for a read-back of that render target with `Specter:request_read_back`, with
+-- the target pushed (see `lib/cl_pipeline.lua`). Every method and function of a pass runs
+-- protected: one that raises an error is reported once with the id of the effect, every render
+-- target the pipeline pushed is popped, the render state a failed pass may have left on is turned
+-- off (see `lib/cl_pipeline.lua`), the `stop` method of the effect runs, and the effect is neither
+-- drawn nor updated again until it is registered again (a refresh of its file does that), while
+-- the other effects go on.
 --
 -- Registering an effect again replaces its definition; parameters the earlier definition declared
 -- and the later one does not list stay registered as free parameters, which no gate affects. A
@@ -474,7 +476,7 @@ end
 -- the effect keeps on the screen or running; an error in it is reported and goes no further.
 -- @warning [Internal]
 -- @param effect [Map effect definition]
--- @param stage [String what raised the error: 'update', 'prepare', 'shader' or 'pass']
+-- @param stage [String what raised the error: 'update', 'prepare', 'shader', 'pass' or 'read_back']
 -- @param message [Any the error]
 -- @return [Boolean false]
 function Specter:fail_effect(effect, stage, message)

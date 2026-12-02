@@ -85,13 +85,36 @@
 -- and after any pass without a target, `draw` steps and fallbacks included. Passes in a row that
 -- draw into the same target share one push of it.
 --
+-- **Read-back.** A `draw` function that drew into a target of its effect may ask for that target
+-- to be read back with `render.CapturePixels` at the start of the next frame, from `PreRender`,
+-- before anything of that frame is drawn (`Specter:request_read_back`): the `read_back` method of
+-- the effect is then called with the target pushed, and the pipeline pops it afterward. The
+-- pipeline holds one request at a time; a later one replaces it. The request is dropped and nothing
+-- is read when the frame is not the one right after the frame of the request by `FrameNumber` (so a
+-- target drawn before frames the engine counted without drawing them, as in a loading screen, is
+-- not read), when the effect is not the one registered under its id, is not active or has failed,
+-- or when its targets were made again since (`Specter:reset_targets`). Whether it is active is
+-- decided on the final values, which the read-back computes first when something changed what they
+-- are made of since they were last computed, in place of the frame, which then computes them only
+-- if they are marked again (a fade that runs): an effect that stopped applying after its pass drew,
+-- its look taken away or its gate closed, is not read, while after `Specter:invalidate()` alone an
+-- effect that applies is read. So the target read is the texture the effect drew into, and
+-- nothing else drew into it in between: the targets of an effect are its own, pushed only around
+-- its passes and its read-back. `Specter:cancel_read_back` drops the request of an effect that stops
+-- reading. On one machine a read-back in the frame that drew the target, after the world of the
+-- frame, made that frame 11 to 30 ms longer, and a read-back of the same texels at the start of the
+-- next frame about 2 ms longer: as far as the measurements show, a read-back makes the processor
+-- wait until the graphics card has finished everything queued so far, which at the start of a frame
+-- is only the frame just finished, which the engine waits for anyway.
+--
 -- **Errors.** The steps of an effect in a frame (its fallback, the constants and draw functions of
--- its passes), its `prepare` method and its `shader` functions run inside `pcall`. When one raises
--- an error, every render target the pipeline pushed for it is popped, the blend override and the
--- scissor rectangle that its draw may have left on are turned off, the stencil test is turned off
--- and its state put back (`Specter:reset_stencil`), the error is reported once with the id of the
--- effect, and the effect is neither drawn nor updated again until it is registered again
--- (`Specter:fail_effect`); the other effects of the frame are drawn as if nothing happened. A pass
+-- its passes), its `prepare` method and its `shader` functions run inside `pcall`, and so does its
+-- `read_back` method at the start of the next frame. When one raises an error, every render target
+-- the pipeline pushed for it is popped, the blend override and the scissor rectangle that its draw
+-- may have left on are turned off, the stencil test is turned off and its state put back
+-- (`Specter:reset_stencil`), the error is reported once with the id of the effect, and the effect
+-- is neither drawn nor updated again until it is registered again (`Specter:fail_effect`); the
+-- other effects of the frame are drawn as if nothing happened. A pass
 -- that does not fail is trusted to leave that state as it found it: a `draw` function that uses
 -- the stencil ends with `Specter:reset_stencil()`. The check of the render targets runs in the
 -- same call, before the first pass, and stops an effect this way too.
@@ -107,6 +130,7 @@ if !Specter then
 end
 
 const RealTime = RealTime
+const FrameNumber = FrameNumber
 const ScrW = ScrW
 const ScrH = ScrH
 const isstring = isstring
@@ -775,6 +799,71 @@ local function reset_render_state()
   render.OverrideBlend(false)
   render.SetScissorRect(0, 0, 0, 0, false)
   Specter:reset_stencil()
+end
+
+--- Asks for a render target of an effect to be read back at the start of the next frame, in
+-- place of any request before it: the `read_back` method of the effect is called from `PreRender`
+-- with the target pushed (see the module overview). Called from the `draw` function of a pass of
+-- the effect after it drew into the target; an effect without a `read_back` method or without
+-- the target raises an error there, which stops it as any error of a pass does.
+-- @param effect [Map effect definition]
+-- @param name [String the name of the target in the effect]
+function Specter:request_read_back(effect, name)
+  if !isfunction(effect.read_back) or !effect.render_targets[name] then
+    error("it asks for a read-back of the render target '"..tostring(name).."' without a read_back method or "
+      ..'without that target', 0)
+  end
+
+  state.read_effect = effect
+  state.read_name = name
+  state.read_frame = FrameNumber()
+end
+
+--- Drops the read-back an effect asked for, if it has not run yet.
+-- @param effect [Map effect definition]
+function Specter:cancel_read_back(effect)
+  if state.read_effect == effect then
+    state.read_effect = nil
+  end
+end
+
+--- Runs the read-back asked for in the frame before: calls the `read_back` method of the effect
+-- inside `pcall` with its target pushed, and pops it. Drops the request instead when this frame
+-- does not follow the frame of the request by `FrameNumber`, when the effect is not the one
+-- registered under its id, is not active or has failed, or when its targets were made again since.
+-- Before it tests the effect, computes the final values when they are marked for computing
+-- (`Specter:invalidate`), which clears the mark, so that an effect that stopped applying after its
+-- pass drew is not read. A `read_back` that raises an error stops the effect as a pass that raises
+-- does: the render targets pushed are popped, the render state is put back and
+-- `Specter:fail_effect` reports it. Called from `PreRender` while a read-back is asked for.
+-- @warning [Internal]
+function Specter:run_read_back()
+  local effect = state.read_effect
+
+  state.read_effect = nil
+
+  if state.read_frame != FrameNumber() - 1 then return end
+
+  if state.dirty then
+    self:update_values()
+  end
+
+  if effects[effect.id] != effect or !effect.active or effect.failed or !effect.targets_made then return end
+
+  local target = effect.render_targets[state.read_name]
+
+  push_target(target)
+
+  local ran, message = pcall(effect.read_back, effect, target)
+
+  if ran then
+    pop_target()
+
+    return
+  end
+
+  reset_render_state()
+  self:fail_effect(effect, 'read_back', message)
 end
 
 --- Draws one frame of the pipeline: advances the fades, computes the final values if something

@@ -10,9 +10,18 @@
 -- **The meter.** The effect has one pass, at order 190, before every other pass of Specter, so
 -- that it meters the picture of the world as the map and the passes of other plugins left it
 -- and never the result of the grade: the screen copy drawn into the 'meter' target, a sixtieth
--- of the screen per side ('shadow/copy'), and read back from there. That is done eight times a
--- second at most, when the `update` of the effect has asked for a reading on the lazy tick. A
--- reading is how bright the view is to the eye, 0 for black and 1 for white: the average, over
+-- of the screen per side ('shadow/copy'). That is done eight times a second at most, when the
+-- `update` of the effect has asked for a reading on the lazy tick, and the copy is read back at
+-- the start of the next frame, before anything of that frame is drawn (`EFFECT:read_back`), so
+-- that a reading arrives one frame after the frame it meters. On one machine a read-back right
+-- after the copy, in the frame that drew it, made that frame 11 to 30 ms longer, and a read-back
+-- of the same copy at the start of the next frame, which held the same texels, about 2 ms longer:
+-- as far as the measurements show, a read-back makes the processor wait until the graphics card
+-- has finished everything queued so far, which at the start of a frame is only the frame just
+-- finished, which the engine waits for anyway, and later in a frame also the world of that frame.
+-- A copy that is not read in the frame right after it is never read (the effect released or
+-- stopped in between, its target made again at another screen size, frames that went by undrawn).
+-- A reading is how bright the view is to the eye, 0 for black and 1 for white: the average, over
 -- the texels of the target (at most about a thousand of them, each one pixel of the screen), of
 -- the luminance of the 8-bit levels, the middle of the picture counting twice as much as the
 -- middle of an edge and the corners not at all. It is the level of the view as a whole: a patch
@@ -136,7 +145,9 @@
 --   lighting, which follows the engine's glide and takes seconds longer (see above).
 -- * 'adaptation_overshoot' ('mix', 0, 0 to 0.5, passive): the fraction of its step by which the
 --   exposure passes its goal before it settles; 0 stops at the goal, 0.2 is the visible swing of
---   a camera.
+--   a camera. Where 'adaptation_dark' and 'adaptation_bright' leave no band between them, the goal
+--   can move a little while the exposure is on its way, and the exposure then passes the goal it
+--   rests at by more than the fraction (measured once: 0.3 of the step for 0.2).
 -- * 'adaptation_shoulder' ('mix', 1, 0 to 1, passive): how much of the shoulder the brightening
 --   brings on a map without HDR lighting; 0 lets the brightened highlights clip at white.
 -- * 'adaptation_white_balance' ('mix', 0, 0 to 1, passive): the share of the color cast of the
@@ -296,16 +307,16 @@ end
 -- draws the next frame with exactly that exposure; on the first frame it does so, and on a frame
 -- whose number does not follow the last one it drew in (`self.drawn_frame`), the exposure is the
 -- scale the engine shows and does not move in that frame. When a reading was asked for, draws the
--- screen copy into the meter target, which is pushed, and reads it back into `self.reading`; on
--- such a map, while 'adaptation_overshoot' is above 0, first keeps the stops of the scale the frame
--- was drawn with, before anything is reset or set, in `self.reading_stops`, whether the exposure
--- has a goal yet or not.
+-- screen copy into the meter target, which is pushed, and asks for it to be read back at the start
+-- of the next frame (`EFFECT:read_back`); on such a map, while 'adaptation_overshoot' is above 0,
+-- first keeps the stops of the scale the frame was drawn with, before anything is reset or set, in
+-- `self.copy_stops`, whether the exposure has a goal yet or not, and otherwise keeps none there.
 -- @param _values [Map final values]
 -- @param material [IMaterial the material of the copy shader]
--- @param target [ITexture the meter target]
-function EFFECT:draw(_values, material, target)
-  if self.metering and self.engine and values.adaptation_overshoot > 0 then
-    self.reading_stops = engine_stops()
+-- @param _target [ITexture the meter target]
+function EFFECT:draw(_values, material, _target)
+  if self.metering then
+    self.copy_stops = self.engine and values.adaptation_overshoot > 0 ? engine_stops() : nil
   end
 
   local goal = self.goal
@@ -353,8 +364,18 @@ function EFFECT:draw(_values, material, target)
   self.metering = false
 
   draw_pass(material)
+  Specter:request_read_back(self, 'meter')
+end
 
+--- Reads the copy the pass drew into the meter target in the frame before, at the start of this
+-- frame, with the target pushed: into `self.reading` and, while the effect balances the white, the
+-- three color averages, as `read_meter` does, and together with it, into `self.reading_stops`, the
+-- stops the pass kept for that copy (nil when it kept none).
+-- @param target [ITexture the meter target]
+function EFFECT:read_back(target)
   read_meter(self, target:Width(), target:Height())
+
+  self.reading_stops, self.copy_stops = self.copy_stops, nil
 end
 
 --- Returns the stops the layer shows at a time.
@@ -399,10 +420,11 @@ local function drop_balance(effect)
 end
 
 --- Stops the adaptation and forgets the readings, so that the next one starts from the picture
--- as it is: the layer and the white balance fade out, if there are any, and the pass stops
--- resetting and setting the exposure of the engine, which goes on from the scale it was last given
--- (after the camera, the next frame is drawn with the scale it reset last) and glides from there
--- toward its own goal without a jump.
+-- as it is: a copy that waits to be read back is not read, so that no reading arrives after it; the
+-- layer and the white balance fade out, if there are any, and the pass stops resetting and setting
+-- the exposure of the engine, which goes on from the scale it was last given (after the camera, the
+-- next frame is drawn with the scale it reset last) and glides from there toward its own goal
+-- without a jump.
 -- @param effect [Map the effect]
 local function release(effect)
   effect.metering = false
@@ -412,6 +434,7 @@ local function release(effect)
   effect.goal_to = nil
   effect.goal_time = nil
   effect.reading_stops = nil
+  effect.copy_stops = nil
   effect.driving = false
   effect.drawn_frame = nil
   effect.stops_to = nil
@@ -419,6 +442,7 @@ local function release(effect)
 
   forget_hunt(effect)
 
+  Specter:cancel_read_back(effect)
   Specter:remove_layer(layer_id, release_time)
 
   effect.balancing = false
@@ -781,9 +805,14 @@ local function balance_white(effect, share, reading)
   Specter:set_layer(balance_layer_id, balance_values, balance_options)
 end
 
---- Follows the light: takes the reading of the pass since the last tick, asks for the next one,
--- and moves the exposure of the engine, on a map with HDR lighting, or the 'adaptation' layer
--- by the stops the readings call for, and balances the white. On a map with HDR lighting, while
+--- Follows the light: takes the reading that arrived since the last tick, with the stops kept for
+-- its copy, asks for the next one, and moves the exposure of the engine, on a map with HDR
+-- lighting, or the 'adaptation' layer by the stops the readings call for, and balances the white.
+-- An update that runs while a copy waits to be read back, after the pass that drew it and before
+-- the next frame starts, as at eight frames a second or fewer, finds no reading of it, leaves the
+-- copy and its stops alone and asks for the next reading all the same: the waiting copy is read at
+-- the start of the next frame, before the pass draws the next one, and the update after takes its
+-- reading together with the stops kept for its copy. On a map with HDR lighting, while
 -- 'adaptation_overshoot' is above 0, the reading is taken back to the scene by the stops of the
 -- scale its frame was drawn with before it is followed, and a reading of a frame drawn while it
 -- was 0, which kept no stops, is left out. Stops the adaptation while the passes of the effect are

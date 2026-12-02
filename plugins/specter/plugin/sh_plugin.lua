@@ -136,6 +136,12 @@
 -- * `EFFECT:stop()`: called once, inside `pcall`, when an error stops the effect, to take away
 --   what it keeps on the screen or running outside its passes: its layers, timers and sounds. An
 --   error in it is reported and goes no further.
+-- * `EFFECT:read_back(target)`: reads a render target of the effect back with
+--   `render.CapturePixels` at the start of the frame after one in which its `draw` drew into the
+--   target and called `Specter:request_read_back(self, name)`, from `PreRender`, with the target
+--   pushed: a read-back there costs the frame far less than one right after the draw (see
+--   `lib/cl_pipeline.lua`, which also lists when a request is dropped; `Specter:cancel_read_back`
+--   drops one). The light meter of the adaptation reads its copy this way.
 --
 -- Every method and pass function of an effect runs inside `pcall`: one that raises an error is
 -- reported once with the id of the effect, the render targets Specter pushed are popped, the blend
@@ -168,7 +174,8 @@
 -- refresh. With no pass active and nothing fading it returns after one check. Handlers of that
 -- hook run in the order the plugins were loaded: what the handlers of plugins loaded before
 -- Specter draw is part of the picture its passes change, while what later plugins and the schema
--- draw there is not.
+-- draw there is not. In `PreRender`, at the start of a frame, Specter runs the read-back a pass
+-- asked for in the frame before, if any, and otherwise returns after one check.
 --
 -- **Equipped items.** An equipable item whose definition has `specter_layer`, a Map of parameter
 -- values or the id of a look (what `Specter:set_layer` takes), gives the player who has it
@@ -183,13 +190,13 @@
 -- levels are those of the picture as the eye sees it, close to the 8-bit picture (0 black, 1
 -- white).
 --
--- * 'adaptation', pass 190 ('shadow/copy' into its 'meter' target, a sixtieth of the screen, read
---   back eight times a second at most): the picture follows how bright the view is, as an eye
---   does. A really dark place brightens over several seconds and the daylight seen from it is
---   blinding; after a view full of bright light, everything darker is very dark and comes back
---   slowly; in between nothing changes. A look may make it the automatic exposure of a camera,
---   which steers every view to one level, overshoots a little and settles, and add a slow
---   automatic white balance. Allowed by 'specter_adaptation', switched and scaled by
+-- * 'adaptation', pass 190 ('shadow/copy' into its 'meter' target, a sixtieth of the screen, eight
+--   times a second at most, read back at the start of the next frame): the picture follows how
+--   bright the view is, as an eye does. A really dark place brightens over several seconds and the
+--   daylight seen from it is blinding; after a view full of bright light, everything darker is very
+--   dark and comes back slowly; in between nothing changes. A look may make it the automatic
+--   exposure of a camera, which steers every view to one level, overshoots a little and settles,
+--   and add a slow automatic white balance. Allowed by 'specter_adaptation', switched and scaled by
 --   'adaptation_effect' and 'adaptation_effect_strength'. On a map with HDR lighting its pass
 --   sets the exposure of the engine itself, which brings back what was burnt out and takes
 --   sunlight far beyond white. The eye sets the goal of the tone mapping scale, which the engine

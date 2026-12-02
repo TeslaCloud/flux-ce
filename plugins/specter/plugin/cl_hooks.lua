@@ -1,7 +1,8 @@
 --- Client-side hooks of Specter: the lazy tick that looks up the gates and runs the updates of the
--- effects, the frame that draws the passes, the change of the screen size, the view effects, the
--- hits the local player takes, the settings of the effects, the configs and settings the gates
--- follow, and the choices of the 'specter_look' config in the config editor.
+-- effects, the read-back an effect asked for in the frame before, at the start of the next frame,
+-- the frame that draws the passes, the change of the screen size, the view effects, the hits the
+-- local player takes, the settings of the effects, the configs and settings the gates follow, and
+-- the choices of the 'specter_look' config in the config editor.
 
 const FrameTime = FrameTime
 const GetViewEntity = GetViewEntity
@@ -28,6 +29,15 @@ function Specter:Think()
   if view_state.running then
     self:update_view(FrameTime())
   end
+end
+
+--- Runs the read-back an effect asked for in the frame before (`Specter:run_read_back`), at the
+-- start of the frame, before anything of it is drawn. Costs one check while none is asked for.
+-- Returns nothing on every path: a value would stop the frame from being drawn.
+function Specter:PreRender()
+  if !state.read_effect then return end
+
+  self:run_read_back()
 end
 
 --- Draws the active passes over the picture of the world. Returns at once while no pass is
