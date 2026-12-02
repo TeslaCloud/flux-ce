@@ -46,13 +46,17 @@ local function is_locked_equipped(item_obj)
 end
 
 --- Loads the items of the current map once both the map entities and the database are
--- there, which can happen in either order.
+-- there, which can happen in either order. Both come before the data of the server loads, and
+-- the load waits for the database, so a failed load keeps the data of the server from loading
+-- (see `Flux.abort_data_load`).
 function Items:load_map_items()
   if self.map_items_loaded or !self.entities_ready or !Item.is_storage_ready() then return end
 
   self.map_items_loaded = true
 
-  Item.load_map()
+  Item.load_map(nil, function(error_text)
+    Flux.abort_data_load('the items of the map could not be loaded: '..tostring(error_text))
+  end)
 end
 
 --- Checks whether a player has acted on items less than a tenth of a second ago, and starts

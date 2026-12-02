@@ -157,6 +157,7 @@ es:
     item_given: "Has recibido {item} x {amount}."
     items_unplaced: "{amount} de tus objetos no cabían en tus inventarios. Se conservan y volverán cuando haya sitio para ellos al cargar de nuevo el personaje."
     items_unplaced_log: "{player} ({steam_id}) tiene {amount} objetos que no cabían en los inventarios de su personaje."
+    items_not_loaded: "No se han podido cargar los objetos de {name}, así que el personaje no se ha cargado. Inténtalo de nuevo en un momento."
     icon_editor: El código se ha copiado en tu portapapeles.
   permission:
     spawn_items:

@@ -157,6 +157,7 @@ fr:
     item_given: "Vous avez reçu {item} x {amount}."
     items_unplaced: "{amount} de vos objets ne tenaient pas dans vos inventaires. Ils sont conservés et reviendront dès qu’il y aura de la place pour eux au prochain chargement du personnage."
     items_unplaced_log: "{player} ({steam_id}) a {amount} objets qui ne tenaient pas dans les inventaires de son personnage."
+    items_not_loaded: "Les objets de {name} n’ont pas pu être chargés, le personnage n’a donc pas été chargé. Réessayez dans un instant."
     icon_editor: "Le code a été copié dans votre presse-papiers."
   permission:
     spawn_items:

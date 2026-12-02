@@ -71,7 +71,8 @@ end
 -- `loading_items` is true on the player. Once they are, the inventories are
 -- synchronized, the entries of the hotbar that may not stay are dropped (see
 -- `Hotbar.drop_invalid`) and the 'CharacterItemsLoaded' hook is run. Items that turn up after
--- the player has switched to another character are dropped without being used.
+-- the player has switched to another character are dropped without being used. A load that
+-- fails leaves the character unloaded (see `Player:refuse_character`).
 function player_meta:load_inventories()
   local character = self:get_character()
   local character_id = istable(character) and tonumber(character.id) or nil
@@ -102,7 +103,35 @@ function player_meta:load_inventories()
     -- @param items [List<Item> the items of the character, along with the contents of
     --   its container items]
     hook.Run('CharacterItemsLoaded', self, character, items)
+  end, function(error_text)
+    if !IsValid(self) or self.inventories != inventories then return end
+
+    timer.Simple(0, function()
+      if IsValid(self) and self:get_character() == character then
+        self:refuse_character(character, error_text)
+      end
+    end)
   end)
+end
+
+--- @warning [Internal]
+-- Drops the active character of a player whose items could not be loaded, before anything
+-- is done with them that would save the items or the hotbar of the character over what the
+-- database holds: prints the reason, clears the active character, which still counts as
+-- loading its items until then, spawns the player without one and opens the main menu with
+-- the `notification.items_not_loaded` message. Called on the next tick after the load has
+-- failed.
+-- @param character [Character the active character]
+-- @param error_text [String why the items could not be loaded]
+function player_meta:refuse_character(character, error_text)
+  ErrorNoHalt('The items of character #'..tostring(character.id)..' could not be loaded, the character has been '
+    ..'dropped: '..tostring(error_text)..'\n')
+
+  self:clear_active_character()
+  self.loading_items = nil
+  self:Spawn()
+
+  Characters.open_menu(self, 'notification.items_not_loaded', { name = character.name })
 end
 
 --- @warning [Internal]

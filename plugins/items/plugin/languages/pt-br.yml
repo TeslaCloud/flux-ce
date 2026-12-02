@@ -157,6 +157,7 @@ pt-br:
     item_given: "Você recebeu {item} x {amount}."
     items_unplaced: "{amount} dos seus itens não couberam nos seus inventários. Eles ficam guardados e voltam quando houver espaço para eles ao carregar o personagem de novo."
     items_unplaced_log: "{player} ({steam_id}) tem {amount} itens que não couberam nos inventários do personagem."
+    items_not_loaded: "Não foi possível carregar os itens de {name}, então o personagem não foi carregado. Tente de novo em instantes."
     icon_editor: O código foi copiado para a sua área de transferência.
   permission:
     spawn_items:

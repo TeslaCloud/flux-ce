@@ -519,7 +519,7 @@ local function placeholders(count)
   return string.rep('?, ', count - 1)..'?'
 end
 
-local function select_rows(condition, values, callback)
+local function select_rows(condition, values, callback, on_error)
   local query = ActiveRecord.Database:select('items')
     query:where_raw(condition, values)
     query:callback(function(result, query_str, time, bindings)
@@ -528,9 +528,7 @@ local function select_rows(condition, values, callback)
       callback(istable(result) and result or {})
     end)
 
-    query:on_error(function()
-      callback({})
-    end)
+    query:on_error(on_error)
   query:execute()
 end
 
@@ -541,7 +539,19 @@ end
 -- @param take [Function receives the rows of each level and returns the List<Number> of
 --   the instance ids whose contents to load next]
 -- @param done [Function called once there is nothing more to load]
-local function walk_tree(condition, values, take, done)
+-- @param failed [Function called once with the error text when a query fails; neither `take`
+--   nor `done` is called after it]
+local function walk_tree(condition, values, take, done, failed)
+  local has_failed = false
+
+  local function fail(error_text)
+    if has_failed then return end
+
+    has_failed = true
+
+    failed(error_text)
+  end
+
   local function load_level(parent_ids)
     if #parent_ids == 0 then
       return done()
@@ -553,6 +563,8 @@ local function walk_tree(condition, values, take, done)
 
     for _, part in ipairs(parts) do
       select_rows('parent_id IN ('..placeholders(#part)..')', part, function(rows)
+        if has_failed then return end
+
         table.Add(next_ids, take(rows))
 
         pending -= 1
@@ -560,13 +572,13 @@ local function walk_tree(condition, values, take, done)
         if pending == 0 then
           load_level(next_ids)
         end
-      end)
+      end, fail)
     end
   end
 
   select_rows(condition, values, function(rows)
     load_level(take(rows))
-  end)
+  end, fail)
 end
 
 --- Loads the rows that match a condition and what is inside of the container items among
@@ -574,7 +586,9 @@ end
 -- @param condition [String WHERE condition of the outermost items]
 -- @param values [List values of the placeholders of the condition]
 -- @param callback [Function receives the List<Item> of the instances]
-local function load_tree(condition, values, callback)
+-- @param on_error [Function receives the error text when a query fails; `callback` is not
+--   called then]
+local function load_tree(condition, values, callback, on_error)
   local loaded = {}
 
   walk_tree(condition, values, function(rows)
@@ -592,7 +606,7 @@ local function load_tree(condition, values, callback)
     return ids
   end, function()
     callback(loaded)
-  end)
+  end, on_error)
 end
 
 --- Registers loaded instances as loaded, which makes them the ones in use. An instance
@@ -621,30 +635,41 @@ end
 --- Loads the items of a character from the database, along with the contents of its
 -- container items. The loaded instances are not in use until they are passed to
 -- `Item.register_loaded`, so that a load whose result is no longer wanted can simply be
--- dropped. Instances that are loaded already are passed as they are. Server-side only.
+-- dropped. Instances that are loaded already are passed as they are. A load that fails,
+-- or that cannot start because the database is not ready, calls `on_error` instead of
+-- `callback`, never `callback` with an empty list. Server-side only.
 -- @param character_id [Number]
--- @param callback [Function receives the List<Item> of the instances]
--- @return [Any what the callback returns if it runs right away, nil otherwise]
-function Item.load_character(character_id, callback)
+-- @param callback [Function receives the List<Item> of the instances; an invalid character id
+--   gets an empty list]
+-- @param on_error [Function receives the error text]
+-- @return [Any what the callback or `on_error` returns if it runs right away, nil otherwise]
+function Item.load_character(character_id, callback, on_error)
   character_id = tonumber(character_id)
 
-  if !character_id or !storage_ready() then
+  if !character_id then
     return callback({})
   end
 
-  load_tree('character_id = ?', { character_id }, callback)
+  if !storage_ready() then
+    return on_error('the database is not ready')
+  end
+
+  load_tree('character_id = ?', { character_id }, callback, on_error)
 end
 
 --- Loads the items of the current map from the database: those lying in the world, those
--- in the container props, and what is inside of their container items. Spawns the items
--- that lie in the world and runs the 'MapItemsLoaded' hook. Server-side only.
+-- in the container props, and what is inside of their container items, and waits until the
+-- database has answered. Spawns the items that lie in the world and runs the 'MapItemsLoaded'
+-- hook. A load that fails spawns nothing, runs no hook and calls `on_error` instead of
+-- `callback`. Server-side only.
 -- @param callback=nil [Function receives the List<Item> of the loaded instances]
-function Item.load_map(callback)
+-- @param on_error [Function receives the error text]
+function Item.load_map(callback, on_error)
   if !storage_ready() then return end
 
   local condition = 'map = ? AND character_id IS NULL AND parent_id IS NULL'
 
-  load_tree(condition, { game.GetMap() }, function(items)
+  with_sync(|| -> load_tree(condition, { game.GetMap() }, function(items)
     items = Item.register_loaded(items)
 
     for _, item_obj in ipairs(items) do
@@ -669,7 +694,7 @@ function Item.load_map(callback)
     if callback then
       callback(items)
     end
-  end)
+  end, on_error))
 end
 
 --- Unregisters an instance, so that the server forgets it, and tells the clients that
@@ -1034,7 +1059,8 @@ end
 
 --- Deletes the items of a character from the database, along with what is inside of its
 -- container items, and forgets the instances that are loaded. Items that the character has
--- dropped into the world no longer remember it. Server-side only.
+-- dropped into the world no longer remember it. When a query that looks up the rows fails,
+-- the error is printed and the rows found until then are deleted. Server-side only.
 -- @param character_id [Number]
 function Item.delete_character_items(character_id)
   character_id = tonumber(character_id)
@@ -1087,6 +1113,11 @@ function Item.delete_character_items(character_id)
 
     return level
   end, function()
+    delete_rows(table.GetKeys(ids))
+  end, function(error_text)
+    ErrorNoHalt('The items of character #'..character_id..' could not be looked up to be deleted, only those found '
+      ..'are: '..tostring(error_text)..'\n')
+
     delete_rows(table.GetKeys(ids))
   end)
 end
