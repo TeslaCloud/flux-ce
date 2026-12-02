@@ -539,8 +539,9 @@ end
 -- @param take [Function receives the rows of each level and returns the List<Number> of
 --   the instance ids whose contents to load next]
 -- @param done [Function called once there is nothing more to load]
--- @param failed [Function called once with the error text when a query fails; neither `take`
---   nor `done` is called after it]
+-- @param failed [Function called once with the error text when a query fails, or with the
+--   error and its traceback when `take` or `done` raises one; neither `take` nor `done` is
+--   called after it]
 local function walk_tree(condition, values, take, done, failed)
   local has_failed = false
 
@@ -552,9 +553,21 @@ local function walk_tree(condition, values, take, done, failed)
     failed(error_text)
   end
 
+  local function attempt(step, ...)
+    local success, result = xpcall(step, debug.traceback, ...)
+
+    if !success then
+      fail(tostring(result))
+    end
+
+    return success, result
+  end
+
   local function load_level(parent_ids)
     if #parent_ids == 0 then
-      return done()
+      attempt(done)
+
+      return
     end
 
     local parts = chunks(parent_ids)
@@ -565,7 +578,11 @@ local function walk_tree(condition, values, take, done, failed)
       select_rows('parent_id IN ('..placeholders(#part)..')', part, function(rows)
         if has_failed then return end
 
-        table.Add(next_ids, take(rows))
+        local success, ids = attempt(take, rows)
+
+        if !success then return end
+
+        table.Add(next_ids, ids)
 
         pending -= 1
 
@@ -577,7 +594,11 @@ local function walk_tree(condition, values, take, done, failed)
   end
 
   select_rows(condition, values, function(rows)
-    load_level(take(rows))
+    local success, ids = attempt(take, rows)
+
+    if success then
+      load_level(ids)
+    end
   end, fail)
 end
 
@@ -586,8 +607,8 @@ end
 -- @param condition [String WHERE condition of the outermost items]
 -- @param values [List values of the placeholders of the condition]
 -- @param callback [Function receives the List<Item> of the instances]
--- @param on_error [Function receives the error text when a query fails; `callback` is not
---   called then]
+-- @param on_error [Function receives the error text when a query fails or an error is raised
+--   while the instances are built or by `callback` (see `walk_tree`)]
 local function load_tree(condition, values, callback, on_error)
   local loaded = {}
 
@@ -660,16 +681,40 @@ end
 --- Loads the items of the current map from the database: those lying in the world, those
 -- in the container props, and what is inside of their container items, and waits until the
 -- database has answered. Spawns the items that lie in the world and runs the 'MapItemsLoaded'
--- hook. A load that fails spawns nothing, runs no hook and calls `on_error` instead of
--- `callback`. Server-side only.
+-- hook, then calls `callback`. Every call ends in exactly one of `callback` and `on_error`. A
+-- load whose query fails spawns nothing and runs no hook. An error raised while the items are
+-- set up or by a `MapItemsLoaded` handler that reaches the load (in development the hook
+-- runs the handlers of plugins in pcall and only prints their errors) calls `on_error` instead
+-- of `callback`; one raised by `callback` itself is printed. Server-side only.
 -- @param callback=nil [Function receives the List<Item> of the loaded instances]
--- @param on_error [Function receives the error text]
+-- @param on_error [Function receives the reason: that the database is not ready, the error of
+--   the failed query, a raised error with its traceback, or that the load has stopped without
+--   an answer after an error printed above]
 function Item.load_map(callback, on_error)
-  if !storage_ready() then return end
+  if !storage_ready() then
+    on_error('the database is not ready')
+
+    return
+  end
 
   local condition = 'map = ? AND character_id IS NULL AND parent_id IS NULL'
+  local answered = false
+
+  local function fail(error_text)
+    if answered then
+      ErrorNoHalt('An error has been raised after the load of the items of the map had answered: '..error_text..'\n')
+
+      return
+    end
+
+    answered = true
+
+    on_error(error_text)
+  end
 
   with_sync(|| -> load_tree(condition, { game.GetMap() }, function(items)
+    if answered then return end
+
     items = Item.register_loaded(items)
 
     for _, item_obj in ipairs(items) do
@@ -691,10 +736,16 @@ function Item.load_map(callback, on_error)
     --   among them]
     hook.Run('MapItemsLoaded', items)
 
+    answered = true
+
     if callback then
       callback(items)
     end
-  end, on_error))
+  end, fail))
+
+  if !answered then
+    fail('the load has stopped without an answer from the database, see the error above')
+  end
 end
 
 --- Unregisters an instance, so that the server forgets it, and tells the clients that

@@ -337,7 +337,7 @@ end
 -- `items_hotbar_slots` config is lowered.
 -- @param owner [Player]
 function Hotbar.trim(owner)
-  if !Hotbar.has_item_slots(owner) or owner.loading_items then return end
+  if !Hotbar.has_item_slots(owner) then return end
 
   local slot_count = Hotbar.get_slot_count()
 

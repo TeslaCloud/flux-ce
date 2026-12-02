@@ -300,6 +300,25 @@ function Characters.open_menu(target, message, arguments)
   cable_send(target, 'fl_character_menu', message, arguments)
 end
 
+--- Takes the active character away from a player and returns them to the main menu: the
+-- character is saved and dropped (see `Player:clear_active_character`), the player is
+-- spawned again without one and, when they need a character (see
+-- `Characters.needs_character`), the main menu opens for them with the message; a player who
+-- does not, such as a gamemaster, is notified of the message instead. Server only.
+-- @param target [Player]
+-- @param message=nil [String language phrase to show]
+-- @param arguments=nil [Map values to substitute into the phrase]
+function Characters.return_to_menu(target, message, arguments)
+  target:clear_active_character()
+  target:Spawn()
+
+  if Characters.needs_character(target) then
+    Characters.open_menu(target, message, arguments)
+  elseif message then
+    target:notify(message, arguments)
+  end
+end
+
 --- Writes the health, armor and reserve ammo of a player into a character. A player who
 -- is dead leaves the character without saved health, armor and ammo, so that it is loaded
 -- with full health next time. Server only.

@@ -115,23 +115,18 @@ function player_meta:load_inventories()
 end
 
 --- @warning [Internal]
--- Drops the active character of a player whose items could not be loaded, before anything
--- is done with them that would save the items or the hotbar of the character over what the
--- database holds: prints the reason, clears the active character, which still counts as
--- loading its items until then, spawns the player without one and opens the main menu with
--- the `notification.items_not_loaded` message. Called on the next tick after the load has
--- failed.
+-- Drops the active character of a player whose items could not be loaded: prints the reason
+-- and returns the player to the main menu with the `notification.items_not_loaded` message
+-- (see `Characters.return_to_menu`). The character still counts as loading its items until
+-- it has been dropped, so nothing the player does in the meantime is saved with it. Called on
+-- the next tick after the load has failed.
 -- @param character [Character the active character]
 -- @param error_text [String why the items could not be loaded]
 function player_meta:refuse_character(character, error_text)
   ErrorNoHalt('The items of character #'..tostring(character.id)..' could not be loaded, the character has been '
     ..'dropped: '..tostring(error_text)..'\n')
 
-  self:clear_active_character()
-  self.loading_items = nil
-  self:Spawn()
-
-  Characters.open_menu(self, 'notification.items_not_loaded', { name = character.name })
+  Characters.return_to_menu(self, 'notification.items_not_loaded', { name = character.name })
 end
 
 --- @warning [Internal]
@@ -232,11 +227,12 @@ function player_meta:delete_inventories()
   Inventories.remove(inventories)
 end
 
---- Checks whether the player may handle items right now: they are alive and not lying on
--- the ground as a ragdoll.
+--- Checks whether the player may handle items right now: they are alive, not lying on the
+-- ground as a ragdoll and not waiting for the items of their character to load, so that
+-- nothing they do before the load has answered is written for the character.
 -- @return [Boolean]
 function player_meta:can_handle_items()
-  return self:Alive() and (!isfunction(self.is_ragdolled) or !self:is_ragdolled())
+  return self:Alive() and !self.loading_items and (!isfunction(self.is_ragdolled) or !self:is_ragdolled())
 end
 
 --- Synchronize all the inventories that the player has.

@@ -424,13 +424,10 @@ function Gamemastery.drop_character(actor)
 
   Gamemastery.keep_transform(actor)
 
-  actor:clear_active_character()
-  actor:Spawn()
+  Characters.return_to_menu(actor)
 
   if !Gamemastery.is_in_mode(actor) then
     actor.gm_transform = nil
-
-    Characters.open_menu(actor)
   end
 
   return character

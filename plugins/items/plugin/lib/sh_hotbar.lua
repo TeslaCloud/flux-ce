@@ -94,11 +94,13 @@ function Hotbar.is_item_slot(slot)
 end
 
 --- Checks whether a player has slots for items on their hotbar: a player with a loaded
--- character and its inventories.
+-- character and its inventories, whose items are not loading on the server (see
+-- `Player:load_inventories`), so that the hotbar is not changed before the load has answered.
 -- @param owner [Player]
 -- @return [Boolean]
 function Hotbar.has_item_slots(owner)
-  return IsValid(owner) and owner:IsPlayer() and owner.inventories != nil and owner:is_character_loaded() == true
+  return IsValid(owner) and owner:IsPlayer() and owner.inventories != nil and !owner.loading_items
+    and owner:is_character_loaded() == true
 end
 
 --- Finds the slot of the hotbar of a player that holds an entry.
