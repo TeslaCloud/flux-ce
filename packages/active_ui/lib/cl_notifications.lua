@@ -15,7 +15,7 @@ local queue_locked = false
 local max_displayed = 6
 
 --- Takes the notifications that are leaving or have been removed off the stack.
-local function prune_display()
+function Flux.Notification:prune_display()
   for index = #display, 1, -1 do
     local panel = display[index]
 
@@ -48,7 +48,7 @@ function Flux.Notification:process_queue()
     display[#display + 1] = panel
 
     table.remove(queue, 1)
-    prune_display()
+    self:prune_display()
 
     if #display > max_displayed then
       display[1]:dismiss()
@@ -104,7 +104,7 @@ function Flux.Notification:reposition()
   local scrw = ScrW()
   local y = margin
 
-  prune_display()
+  self:prune_display()
 
   for index = #display, 1, -1 do
     local panel = display[index]

@@ -343,7 +343,7 @@ end
 -- @param name [String plugin path, ID or dependency name]
 -- @param count_environment=false [Boolean whether a plugin skipped for its environment counts]
 -- @return [Boolean]
-local function is_unavailable(name, count_environment)
+function Plugin.is_unavailable(name, count_environment)
   local id = Plugin.normalize_id(name)
   local reason = id and Flux.shared.unloaded_plugins and Flux.shared.unloaded_plugins[id]
 
@@ -422,8 +422,8 @@ end
 -- @return [Map plugin info, or nil if a dependency is missing or unavailable]
 local function load_plugin(id, path, data)
   for _, dependency in ipairs(data.depends) do
-    if !Plugin.require(dependency) or is_unavailable(dependency, true) then
-      if !is_unavailable(dependency, true) then
+    if !Plugin.require(dependency) or Plugin.is_unavailable(dependency, true) then
+      if !Plugin.is_unavailable(dependency, true) then
         ErrorNoHalt("Not loading the '"..tostring(path).."' plugin! Dependency missing: '"
           ..tostring(dependency).."'!\n")
       elseif SERVER then
@@ -712,7 +712,7 @@ end
 -- left out for a missing dependency of its own is skipped. A profile that is not defined and a
 -- dependency that cannot be found throw an error.
 -- @param schema_info [Map schema info, see Flux.get_schema_info]
-local function require_schema_depends(schema_info)
+function Plugin.require_schema_depends(schema_info)
   local schema_path = schema_info.folder
   local file_path = 'gamemodes/'..schema_path..'/'..schema_path..'.yml'
   local deps = {}
@@ -751,7 +751,7 @@ local function require_schema_depends(schema_info)
   end
 
   for _, dependency in ipairs(istable(deps) and deps or {}) do
-    if !Plugin.require(dependency) and !is_unavailable(dependency) then
+    if !Plugin.require(dependency) and !Plugin.is_unavailable(dependency) then
       local source = schema_yml and dependency_source(schema_yml, profiles, origins, dependency, file_path)
 
       error("Unable to load the schema! The '"..tostring(dependency).."' plugin"
@@ -780,7 +780,7 @@ function Plugin.include_schema()
   -- Runs on both the server and the client, on boot and again on every code refresh.
   hook.Run('PreLoadPlugins')
 
-  require_schema_depends(schema_info)
+  Plugin.require_schema_depends(schema_info)
 
   SCHEMA = PluginInstance.new(schema_info.name, schema_info)
   SCHEMA._is_schema = true
@@ -833,7 +833,7 @@ function Plugin.walk_schema(callback)
   walker = callback
 
   local success, exception = pcall(function()
-    require_schema_depends(schema_info)
+    Plugin.require_schema_depends(schema_info)
     callback(schema_info.folder..'/schema')
     Plugin.include_plugins(schema_info.folder..'/plugins')
   end)
@@ -875,7 +875,7 @@ do
       return false
     end
 
-    if CLIENT and is_unavailable(name) then return false end
+    if CLIENT and Plugin.is_unavailable(name) then return false end
 
     if CLIENT and Flux.shared.deps_info[name] then
       if Flux.shared.deps_info[name].server_only then
@@ -899,7 +899,7 @@ do
               Plugin.include(search_path..name..(ending == '.lua' ? '.lua' : ''))
             end
 
-            return !is_unavailable(name)
+            return !Plugin.is_unavailable(name)
           end
         end
 
@@ -915,7 +915,7 @@ do
               }
             end
 
-            return !is_unavailable(name)
+            return !Plugin.is_unavailable(name)
           end
         end
       end

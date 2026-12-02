@@ -35,11 +35,11 @@ if SERVER then
   Cable.check_networked_string('fl_prompt_request')
   Cable.check_networked_string('fl_prompt_close')
 
-  --- Closes a pending request and calls its callback with the answer.
+  --- Closes a pending request and calls its callback with the answer. Serverside only.
   -- @param id [Number request ID]
   -- @param answer [String/Boolean the answer, false if there is none]
   -- @return [Boolean false if there is no such request]
-  local function resolve(id, answer)
+  function Flux.Prompt:resolve(id, answer)
     local entry = pending[id]
 
     if !entry then return false end
@@ -59,7 +59,7 @@ if SERVER then
     return true
   end
 
-  --- Stores a request, sends it to the player and starts its timeout.
+  --- Stores a request, sends it to the player and starts its timeout. Serverside only.
   -- @param target [Player the player to ask]
   -- @param kind [String 'string' or 'confirmation']
   -- @param title [String title of the dialog, text or language phrase]
@@ -67,15 +67,15 @@ if SERVER then
   -- @param callback [Function called with the player and the answer]
   -- @param options=nil [Map settings of the request]
   -- @return [Number request ID, nil if the target is not a human player]
-  local function ask(target, kind, title, message, callback, options)
+  function Flux.Prompt:ask(target, kind, title, message, callback, options)
     if !IsValid(target) or !target:IsPlayer() or target:IsBot() then return end
 
     options = options or {}
 
-    local id = Flux.Prompt.last_id + 1
+    local id = self.last_id + 1
     local timeout = tonumber(options.timeout) or 300
 
-    Flux.Prompt.last_id = id
+    self.last_id = id
 
     pending[id] = {
       id          = id,
@@ -111,7 +111,7 @@ if SERVER then
   --   title and the message)]
   -- @return [Number request ID, nil if the player cannot be asked]
   function Flux.Prompt:request_string(target, title, message, callback, options)
-    return ask(target, 'string', title, message, callback, options)
+    return self:ask(target, 'string', title, message, callback, options)
   end
 
   --- Asks a player a yes or no question. The callback is called with the player and true
@@ -127,7 +127,7 @@ if SERVER then
   --   values to substitute into the title and the message)]
   -- @return [Number request ID, nil if the player cannot be asked]
   function Flux.Prompt:request_confirmation(target, title, message, callback, options)
-    return ask(target, 'confirmation', title, message, callback, options)
+    return self:ask(target, 'confirmation', title, message, callback, options)
   end
 
   --- Closes a pending request: removes its dialog from the screen of the player and calls
@@ -143,7 +143,7 @@ if SERVER then
       Cable.send(entry.target, 'fl_prompt_close', id)
     end
 
-    return resolve(id, false)
+    return self:resolve(id, false)
   end
 
   Cable.receive('fl_prompt_answer', function(actor, id, answer)
@@ -167,7 +167,7 @@ if SERVER then
       answer = (answer == true)
     end
 
-    resolve(id, answer)
+    Flux.Prompt:resolve(id, answer)
   end)
 
   --- Hook handlers of the prompts library, registered as `Prompt`.
@@ -185,7 +185,7 @@ if SERVER then
     end
 
     for i = 1, #ids do
-      resolve(ids[i], false)
+      Flux.Prompt:resolve(ids[i], false)
     end
   end
 

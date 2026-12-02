@@ -20,7 +20,7 @@ local pending = {}
 
 --- Starts or restarts the timer that writes the values to the data store a second after
 -- the last change, so that a slider being dragged does not write the file on every step.
-local function queue_save()
+function ClientSettings:queue_save()
   timer.Create('fl_settings_save', 1, 1, function()
     ClientSettings:save()
   end)
@@ -41,7 +41,13 @@ local function queue_sync(id)
   end)
 end
 
-local function value_changed(setting, value, old_value)
+--- Tells about a change of the value of a setting: queues a networked setting to be sent to
+-- the server, then runs the `on_change` function of the setting and the ClientSettingChanged
+-- hook.
+-- @param setting [Map setting definition]
+-- @param value [Any new value of the setting]
+-- @param old_value [Any previous value of the setting]
+function ClientSettings:value_changed(setting, value, old_value)
   if setting.networked then
     queue_sync(setting.id)
   end
@@ -138,11 +144,11 @@ function ClientSettings:set(id, value)
   if values[id] != value then
     values[id] = value
 
-    queue_save()
+    self:queue_save()
   end
 
   if value != old_value then
-    value_changed(setting, value, old_value)
+    self:value_changed(setting, value, old_value)
   end
 
   return true
@@ -166,11 +172,11 @@ function ClientSettings:reset(id)
   if values[id] != nil then
     values[id] = nil
 
-    queue_save()
+    self:queue_save()
   end
 
   if old_value != setting.default then
-    value_changed(setting, setting.default, old_value)
+    self:value_changed(setting, setting.default, old_value)
   end
 
   return true

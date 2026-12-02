@@ -470,10 +470,11 @@ do
   --- Finds a package on the server and appends a `packages` folder inside it to the search
   -- paths. Throws an error that names the package depending on it and the folders searched if
   -- there is no such package.
+  -- @realm [server]
   -- @param name [String package name, or path to the package's folder]
   -- @return [String path to the package's packagespec.lua, String path to its folder]
-  local function locate(name)
-    local spec_path, _, full_path = Package:find(name)
+  function Package:locate(name)
+    local spec_path, _, full_path = self:find(name)
 
     if !spec_path then
       local folders = {}
@@ -485,7 +486,7 @@ do
       folders[#folders + 1] = name:ensure_end('/')
 
       local project = engine.ActiveGamemode()
-      local dependent = Package.current ? ', a dependency of "'..Package.current.metadata.lib_path..'"' : ''
+      local dependent = self.current ? ', a dependency of "'..self.current.metadata.lib_path..'"' : ''
 
       error('could not load "'..name..'"'..dependent..': no packagespec.lua in '..table.concat(folders, ', ')
         ..'\nRun "fpkg install" in gamemodes/'..project
@@ -493,7 +494,7 @@ do
     end
 
     if file.IsDir(full_path..'packages', 'LUA') then
-      Package:add_path(full_path..'packages/')
+      self:add_path(full_path..'packages/')
     end
 
     return spec_path, full_path
@@ -513,7 +514,7 @@ do
     if name:EndsWith('.lua') then return true end
 
     if SERVER then
-      local spec_path, full_path = locate(name)
+      local spec_path, full_path = self:locate(name)
 
       return do_include(spec_path, name, full_path)
     else
@@ -534,7 +535,7 @@ do
   -- @param name [String package name, or path to the package's folder]
   -- @return [PackageInstance the package, with its metadata filled in]
   function Package:read(name)
-    local spec_path, full_path = locate(name)
+    local spec_path, full_path = self:locate(name)
     local parent_package = self.current
     local instance = PackageInstance.new(spec_path, name, full_path)
 

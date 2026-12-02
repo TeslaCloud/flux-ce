@@ -132,7 +132,11 @@ local function original_of(class_table, class_name, method)
   return store.originals[key]
 end
 
-local function apply_patch(class_name, patch)
+--- Puts a patch on the method of a registered panel class, keeping the original of the
+-- method. Does nothing while the class is not registered or has no such method.
+-- @param class_name [String name of the panel class]
+-- @param patch [Map method (String), kind ('after' or 'replace') and fn (Function)]
+function DermaScale.apply_patch(class_name, patch)
   local class_table = vgui.GetControlTable(class_name)
 
   if !class_table then return end
@@ -161,12 +165,18 @@ local function apply_patch(class_name, patch)
   class_table[patch.method] = wrapper
 end
 
-local function add_patch(class_name, method, kind, fn)
+--- Registers a patch of a method of a stock panel class and applies it, see
+-- `DermaScale.after` and `DermaScale.replace`.
+-- @param class_name [String name of the panel class]
+-- @param method [String name of the method]
+-- @param kind [String 'after' to run fn after the original, 'replace' to replace it]
+-- @param fn [Function the fixup or the new method]
+function DermaScale.add_patch(class_name, method, kind, fn)
   patches[class_name] = patches[class_name] or {}
 
   table.insert(patches[class_name], { method = method, kind = kind, fn = fn })
 
-  apply_patch(class_name, patches[class_name][#patches[class_name]])
+  DermaScale.apply_patch(class_name, patches[class_name][#patches[class_name]])
 end
 
 --- Wraps a method of a stock panel class so that `fixup` runs after the original. The fixup
@@ -182,7 +192,7 @@ end
 -- @param fixup [function(panel, result, ...) called after the original with the panel, the
 --   value the original returned and the arguments of the call]
 function DermaScale.after(class_name, method, fixup)
-  add_patch(class_name, method, 'after', fixup)
+  DermaScale.add_patch(class_name, method, 'after', fixup)
 end
 
 --- Replaces a method of a stock panel class with a scaled copy.
@@ -190,7 +200,7 @@ end
 -- @param method [String name of the method]
 -- @param fn [function the new method]
 function DermaScale.replace(class_name, method, fn)
-  add_patch(class_name, method, 'replace', fn)
+  DermaScale.add_patch(class_name, method, 'replace', fn)
 end
 
 --- Applies every patch registered for a class. Called when the class is registered.
@@ -199,7 +209,7 @@ function DermaScale.apply(class_name)
   if !patches[class_name] then return end
 
   for _, patch in ipairs(patches[class_name]) do
-    apply_patch(class_name, patch)
+    DermaScale.apply_patch(class_name, patch)
   end
 end
 

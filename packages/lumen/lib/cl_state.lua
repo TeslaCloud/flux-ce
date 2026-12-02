@@ -43,9 +43,11 @@ function Lumen.State.current()
 end
 
 --- Returns the slot of the next hook of the rendering component, creating it the first time.
+-- Raises an error, blaming the caller of the hook, outside of a render and when the hooks of a
+-- component are called in another order than on its last render.
 -- @param kind [String what the hook is, to catch hooks called in a different order]
 -- @return [Map the slot, Boolean whether it has just been created]
-local function next_slot(kind)
+function Lumen.State.next_slot(kind)
   if !current then
     error('Lumen: hooks can only be called while a component renders', 3)
   end
@@ -76,7 +78,7 @@ end
 -- @return [Any the current value, Function sets the value: give it the new value, or a
 --   function that receives the current value and returns the new one]
 function Lumen.use_state(initial)
-  local slot, created = next_slot('state')
+  local slot, created = Lumen.State.next_slot('state')
 
   if created then
     local instance = current
@@ -120,7 +122,7 @@ end
 -- @param effect [Function the effect, may return a cleanup function]
 -- @param deps=nil [List values the effect depends on; nil runs it after every render]
 function Lumen.use_effect(effect, deps)
-  local slot, created = next_slot('effect')
+  local slot, created = Lumen.State.next_slot('effect')
   local changed = created or deps == nil or !Lumen.shallow_equal(deps, slot.deps)
 
   slot.deps = deps
@@ -138,7 +140,7 @@ end
 -- @param initial=nil [Any the value of `current` on the first render]
 -- @return [Map the table, with the value in `current`]
 function Lumen.use_ref(initial)
-  local slot, created = next_slot('ref')
+  local slot, created = Lumen.State.next_slot('ref')
 
   if created then
     slot.ref = { current = initial }
@@ -152,7 +154,7 @@ end
 -- @param deps=nil [List values the result depends on; nil computes it on every render]
 -- @return [Any the value]
 function Lumen.use_memo(compute, deps)
-  local slot, created = next_slot('memo')
+  local slot, created = Lumen.State.next_slot('memo')
 
   if created or deps == nil or !Lumen.shallow_equal(deps, slot.deps) then
     slot.deps = deps

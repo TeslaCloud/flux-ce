@@ -56,11 +56,12 @@ local function simulation_changed(target, simulation, old_simulation)
   hook.Run('PlayerSimulationChanged', target, simulation, old_simulation)
 end
 
---- Makes a player simulate something, in place of a simulation that is running.
+--- Makes a player simulate something, in place of a simulation that is running, and runs the
+-- `PlayerSimulationChanged` hook.
 -- @param actor [Player]
 -- @param simulation [Map see `Bolt:get_simulation`]
-local function start_simulation(actor, simulation)
-  local old_simulation = Bolt:get_simulation(actor)
+function Bolt:start_simulation(actor, simulation)
+  local old_simulation = self:get_simulation(actor)
 
   actor:set_private_nv(variable, simulation)
 
@@ -70,8 +71,8 @@ end
 --- Clears the simulation of a player without running the hook.
 -- @param actor [Player]
 -- @return [Map what the player has simulated, nil for nothing]
-local function clear_simulation(actor)
-  local simulation = Bolt:get_simulation(actor)
+function Bolt:clear_simulation(actor)
+  local simulation = self:get_simulation(actor)
 
   if simulation != nil then
     actor:set_nv(variable, nil)
@@ -128,7 +129,7 @@ function Bolt:simulate_role(actor, role_id)
 
   if !role then return false end
 
-  start_simulation(actor, { role = role.id })
+  self:start_simulation(actor, { role = role.id })
 
   return true
 end
@@ -145,7 +146,7 @@ end
 function Bolt:simulate_player(actor, target)
   if !IsValid(target) or !target:IsPlayer() or target == actor then return false end
 
-  start_simulation(actor, {
+  self:start_simulation(actor, {
     role = target:get_role_table().id,
     root = target:get_nv('bolt_root') == true,
     permissions = copy_permissions(target:get_permissions()),
@@ -163,7 +164,7 @@ end
 -- @param actor [Player]
 -- @return [Boolean whether the player was simulating anything]
 function Bolt:stop_simulation(actor)
-  local simulation = clear_simulation(actor)
+  local simulation = self:clear_simulation(actor)
 
   if simulation == nil then return false end
 
@@ -180,7 +181,7 @@ end
 concommand.Add('fl_simulate_stop', function(actor)
   if !IsValid(actor) then return end
 
-  local simulation = clear_simulation(actor)
+  local simulation = Bolt:clear_simulation(actor)
   local stopped = simulation != nil
 
   actor:PrintMessage(HUD_PRINTCONSOLE, stopped ? 'You have your own permissions back.\n'

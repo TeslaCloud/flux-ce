@@ -68,18 +68,17 @@ local function requeue(webhook, text, requeued, index)
   table.insert(pending, position, text)
 end
 
---- Posts a message to a Discord webhook as JSON with every mention disabled. A failed request
+--- Posts a message to the Discord webhook as JSON with every mention disabled. A failed request
 -- and a reply other than 2xx are reported; with `requeued`, a reply of 429 or 5xx puts the
--- message back at the front of the queue instead (see `requeue`).
--- @param webhook [Webhook]
+-- message back at the front of the queue instead.
 -- @param message [String]
 -- @param data [Map optional username, avatar_url and tts fields of the message]
 -- @param requeued=nil [Map the batches of the flush that are back in the queue, nil to never
 --   queue the message again]
 -- @param index=nil [Number position of the message in its flush]
-local function post(webhook, message, data, requeued, index)
+function Webhook:post(message, data, requeued, index)
   HTTP({
-    url = webhook.url,
+    url = self.url,
     method = 'POST',
     type = 'application/json',
     body = util.TableToJSON({
@@ -93,12 +92,12 @@ local function post(webhook, message, data, requeued, index)
       if code >= 200 and code < 300 then return end
 
       if requeued and (code == 429 or code >= 500) then
-        requeue(webhook, message, requeued, index)
+        requeue(self, message, requeued, index)
       else
-        ErrorNoHalt('[Flux:Webhook] Discord webhook '..webhook.id..' replied with HTTP '..code..'\n')
+        ErrorNoHalt('[Flux:Webhook] Discord webhook '..self.id..' replied with HTTP '..code..'\n')
       end
     end,
-    failed = reason -> ErrorNoHalt('[Flux:Webhook] Discord webhook '..webhook.id..' failed: '..tostring(reason)..'\n')
+    failed = reason -> ErrorNoHalt('[Flux:Webhook] Discord webhook '..self.id..' failed: '..tostring(reason)..'\n')
   })
 end
 
@@ -109,7 +108,7 @@ end
 function Webhook:push(message, data)
   if !self.url or !isstring(message) then return end
 
-  post(self, message, data or empty_data)
+  self:post(message, data or empty_data)
 end
 
 --- Queues a message for the next `Webhook:flush`. Once 200 messages are waiting, the oldest
@@ -188,7 +187,7 @@ function Webhook:flush()
   for index = 1, max_posts_per_flush do
     if #pending == 0 then return end
 
-    post(self, take_message(pending), empty_data, requeued, index)
+    self:post(take_message(pending), empty_data, requeued, index)
   end
 end
 

@@ -46,15 +46,15 @@ Flux.Bars.stored          = stored
 Flux.Bars.sorted          = sorted
 
 --- Sets the default position, size and spacing of the bars for the current resolution.
-local function set_defaults()
-  Flux.Bars.default_x       = math.scale_x(8)
-  Flux.Bars.default_y       = math.scale(8)
-  Flux.Bars.default_w       = math.scale_width(312)
-  Flux.Bars.default_h       = math.scale(18)
-  Flux.Bars.default_spacing = math.scale(6)
+function Flux.Bars:set_defaults()
+  self.default_x       = math.scale_x(8)
+  self.default_y       = math.scale(8)
+  self.default_w       = math.scale_width(312)
+  self.default_h       = math.scale(18)
+  self.default_spacing = math.scale(6)
 end
 
-set_defaults()
+Flux.Bars:set_defaults()
 
 --- Scales a size given for a 1080p screen, leaving a missing one alone.
 -- @param size [Number size at 1080p, or nil]
@@ -70,10 +70,9 @@ end
 -- for what these leave out, from the defaults, which the top bar options of the theme
 -- override for a top bar.
 -- @param bar [Map bar data with its registered sizes in `layout`]
-local function apply_layout(bar)
+function Flux.Bars:apply_layout(bar)
   local layout = bar.layout
-  local bars = Flux.Bars
-  local x, width, height, spacing = bars.default_x, bars.default_w, bars.default_h, bars.default_spacing
+  local x, width, height, spacing = self.default_x, self.default_w, self.default_h, self.default_spacing
 
   if bar.type == BAR_TOP then
     x       = Theme.get_option('top_bar_x', x)
@@ -83,7 +82,7 @@ local function apply_layout(bar)
   end
 
   bar.x             = layout.x or x
-  bar.y             = layout.y or bars.default_y
+  bar.y             = layout.y or self.default_y
   bar.width         = scaled(layout.width, math.scale_x) or width
   bar.height        = scaled(layout.height) or height
   bar.corner_radius = scaled(layout.corner_radius) or 0
@@ -155,7 +154,7 @@ function Flux.Bars:register(id, data, force)
     }
   }
 
-  apply_layout(bar)
+  self:apply_layout(bar)
 
   stored[id] = bar
 
@@ -458,10 +457,10 @@ do
   --- Lays every bar out again for the theme that has been loaded, which also happens after
   -- the screen resolution has changed, and stacks the top bars again.
   function Bars:ThemeLoaded()
-    set_defaults()
+    Flux.Bars:set_defaults()
 
     for _, bar in pairs(stored) do
-      apply_layout(bar)
+      Flux.Bars:apply_layout(bar)
     end
 
     if IsValid(PLAYER) then
@@ -496,7 +495,7 @@ do
   --- Sets the defaults of the bars for the resolution the screen has changed to and places the
   -- respawn bar again.
   function Bars:ResolutionChanged()
-    set_defaults()
+    Flux.Bars:set_defaults()
     register_respawn_bar(true)
   end
 

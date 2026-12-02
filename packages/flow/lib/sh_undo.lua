@@ -13,9 +13,10 @@ local queue = Flux.Undo.queue or {}
 local buffer = {}
 Flux.Undo.queue = queue
 
---- Tells the client of a player how many entries their undo queue has.
+--- Tells the client of a player how many entries their undo queue has. Does nothing on the
+-- client.
 -- @param owner [Player]
-local function network_count(owner)
+function Flux.Undo:network_count(owner)
   if CLIENT or !IsValid(owner) then return end
 
   local owner_queue = queue[owner]
@@ -75,7 +76,7 @@ function Flux.Undo:finish()
     queue[owner] = owner_queue
     owner_queue[#owner_queue + 1] = buffer
 
-    network_count(owner)
+    self:network_count(owner)
   end
 
   buffer = {}
@@ -94,7 +95,7 @@ function Flux.Undo:remove(owner, id)
       end
     end
 
-    network_count(owner)
+    self:network_count(owner)
   end
 end
 
@@ -120,7 +121,7 @@ function Flux.Undo:do_player(owner)
   if owner_queue and #owner_queue > 0 then
     self:execute(table.remove(owner_queue))
 
-    network_count(owner)
+    self:network_count(owner)
   end
 end
 

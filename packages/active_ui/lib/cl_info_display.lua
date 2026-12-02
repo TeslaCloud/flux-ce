@@ -28,7 +28,7 @@ local back_color    = Color(40, 40, 40, 120)
 
 --- Rebuilds the list of icons in the order they are drawn in: by priority, icons of the
 -- same priority by ID.
-local function sort_icons()
+function InfoDisplay:sort_icons()
   table.Empty(sorted)
 
   for _, info in pairs(stored) do
@@ -83,7 +83,7 @@ function InfoDisplay:add(id, data)
 
   stored[id]          = data
 
-  sort_icons()
+  self:sort_icons()
 
   return self
 end
@@ -100,7 +100,7 @@ end
 function InfoDisplay:remove(id)
   stored[id:to_id()] = nil
 
-  sort_icons()
+  self:sort_icons()
 
   return self
 end

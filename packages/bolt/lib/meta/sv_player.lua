@@ -6,31 +6,31 @@ local player_meta = FindMetaTable('Player')
 
 player_meta.engine_set_user_group = player_meta.engine_set_user_group or player_meta.SetUserGroup
 
---- Gives a player a usergroup and, while Bolt is the admin mod, the role behind it. The
+--- Gives the player a usergroup and, while Bolt is the admin mod, the role behind it. The
 -- engine's usergroup becomes group. While Bolt is the admin mod, the role is networked,
 -- on_role_taken / on_role_set are called on the roles involved and the role is saved to the
 -- database unless one of them returns a value; while Bolt defers to another admin mod, the
 -- usergroup is all that changes. The PlayerUserGroupChanged hook runs in both modes. While
 -- Bolt is the admin mod that CAMI hears from, the change is signaled to CAMI as coming from
--- 'Bolt' unless it is silent.
--- @param target [Player]
+-- 'Bolt' unless it is silent. `Player:set_role_id` and `Player:SetUserGroup` change roles
+-- through it.
 -- @param group [String the usergroup of CAMI]
 -- @param role_id [String the ID of the role while Bolt is the admin mod, nil otherwise]
 -- @param silent [Boolean keep CAMI from hearing of the change]
-local function change_usergroup(target, group, role_id, silent)
+function player_meta:change_usergroup(group, role_id, silent)
   local external = Bolt:uses_external_admin()
-  local old_group = target:GetUserGroup()
-  local old_role = Bolt:get_group_role(target:get_role())
+  local old_group = self:GetUserGroup()
+  local old_role = Bolt:get_group_role(self:get_role())
   local role = Bolt:get_group_role(external and group or role_id)
 
-  target:engine_set_user_group(group)
+  self:engine_set_user_group(group)
 
   if !external then
-    target:set_nv('role', role_id)
+    self:set_nv('role', role_id)
 
-    if (!old_role or old_role:on_role_taken(target, role) == nil)
-      and (!role or role:on_role_set(target, old_role) == nil) then
-      target:save_usergroup()
+    if (!old_role or old_role:on_role_taken(self, role) == nil)
+      and (!role or role:on_role_set(self, old_role) == nil) then
+      self:save_usergroup()
     end
   end
 
@@ -40,10 +40,10 @@ local function change_usergroup(target, group, role_id, silent)
   -- @param target [Player The player whose role has changed]
   -- @param group [Role The player's new role]
   -- @param old_group [Role The role the player had before]
-  hook.Run('PlayerUserGroupChanged', target, role, old_role)
+  hook.Run('PlayerUserGroupChanged', self, role, old_role)
 
   if !silent and old_group != group and Bolt:is_cami_provider() then
-    CAMI.SignalUserGroupChanged(target, old_group, group, 'Bolt')
+    CAMI.SignalUserGroupChanged(self, old_group, group, 'Bolt')
   end
 end
 
@@ -60,7 +60,7 @@ end
 function player_meta:set_role_id(role_id, silent)
   role_id = role_id or 'user'
 
-  change_usergroup(self, Bolt:get_cami_name(role_id), role_id, silent)
+  self:change_usergroup(Bolt:get_cami_name(role_id), role_id, silent)
 end
 
 --- Overrides the engine method, which takes a usergroup of CAMI in both modes, never a role ID.
@@ -77,7 +77,7 @@ function player_meta:SetUserGroup(group, silent)
   group = group or 'user'
 
   if Bolt:uses_external_admin() then
-    change_usergroup(self, group, nil, silent)
+    self:change_usergroup(group, nil, silent)
   else
     self:set_role_id(Bolt:role_for_cami_group(group) or group, silent)
   end
@@ -103,15 +103,14 @@ end
 
 --- Returns the list of permission records of a relation of the player's user record, for
 -- setting one of them. Reports an error in the console while the record has not loaded.
--- @param target [Player]
 -- @param relation [String 'permissions' or 'temp_permissions']
 -- @return [List<Permission/TempPermission> the records, nil while the user record has not
 --   loaded]
-local function permission_rows(target, relation)
-  local record = target.record
+function player_meta:get_permission_rows(relation)
+  local record = self.record
 
   if !record then
-    ErrorNoHalt('The permissions of '..tostring(target)..' cannot be set before their user record has loaded!\n')
+    ErrorNoHalt('The permissions of '..tostring(self)..' cannot be set before their user record has loaded!\n')
 
     return
   end
@@ -141,7 +140,7 @@ end
 -- @param perm_id [String permission ID]
 -- @param value [Number PERM_ALLOW or PERM_NEVER, or PERM_NO to remove the permission]
 function player_meta:set_permission(perm_id, value)
-  local rows = permission_rows(self, 'permissions')
+  local rows = self:get_permission_rows('permissions')
 
   if !rows then return end
 
@@ -215,7 +214,7 @@ end
 -- @param value [Number PERM_ value, normally PERM_ALLOW or PERM_NEVER]
 -- @param duration [Number seconds until the permission expires]
 function player_meta:set_temp_permission(perm_id, value, duration)
-  local rows = permission_rows(self, 'temp_permissions')
+  local rows = self:get_permission_rows('temp_permissions')
 
   if !rows then return end
 

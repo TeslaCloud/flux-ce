@@ -32,14 +32,14 @@ if SERVER then
   Data.entries = Data.entries or {}
 
   --- The keys of the entries whose last write to the database has failed, by map, which
-  -- `Data.flush` writes again.
+  -- `Data.save_all` writes again.
   -- @return [Map map name to a Map of key to true]
   Data.failed_keys = Data.failed_keys or {}
 
-  --- Returns the entries of a map.
+  --- Returns the entries of a map held in memory. Serverside only.
   -- @param map [String map name, '' for the entries of every map]
   -- @return [Map key to table]
-  local function entries_of(map)
+  function Data.get_entries(map)
     local entries = Data.entries[map]
 
     if !entries then
@@ -52,10 +52,10 @@ if SERVER then
 
   --- Writes the row of an entry as the memory holds it, with an upsert on its map and key, or
   -- deletes the row when the memory has no table for it. A write that fails is done again by
-  -- `Data.flush`.
+  -- `Data.save_all`. Serverside only.
   -- @param map [String map name, '' for the entries of every map]
   -- @param key [String]
-  local function write_entry(map, key)
+  function Data.write_entry(map, key)
     local failed_keys = Data.failed_keys[map]
 
     if !failed_keys then
@@ -71,7 +71,7 @@ if SERVER then
       failed_keys[key] = true
     end
 
-    local value = entries_of(map)[key]
+    local value = Data.get_entries(map)[key]
 
     if value == nil then
       DataEntry:where({ map = map, data_key = key }):delete_all(written, failed)
@@ -83,18 +83,30 @@ if SERVER then
       { unique_by = { 'map', 'data_key' }, returning = false }, written, failed)
   end
 
-  local function save_entry(map, key, value)
+  --- Saves a table under a key of a map, in memory and in its row of the database, which is
+  -- written at once. Does nothing unless the key is a string and the value a table. Serverside
+  -- only.
+  -- @param map [String map name, '' for the entries of every map]
+  -- @param key [String]
+  -- @param value [Map data to save, copied]
+  function Data.save_entry(map, key, value)
     if !isstring(key) or !istable(value) then return end
 
-    entries_of(map)[key] = table.Copy(value)
+    Data.get_entries(map)[key] = table.Copy(value)
 
-    write_entry(map, key)
+    Data.write_entry(map, key)
   end
 
-  local function load_entry(map, key, default)
+  --- Loads a table saved under a key of a map. Prints an error in development mode if nothing is
+  -- saved under the key and no default is specified. Serverside only.
+  -- @param map [String map name, '' for the entries of every map]
+  -- @param key [String]
+  -- @param default=nil [Any returned if nothing is saved under the key]
+  -- @return [Map a copy of the saved data, or the default]
+  function Data.load_entry(map, key, default)
     if !isstring(key) then return end
 
-    local value = entries_of(map)[key]
+    local value = Data.get_entries(map)[key]
 
     if value != nil then
       return istable(value) ? table.Copy(value) : value
@@ -105,12 +117,16 @@ if SERVER then
     end
   end
 
-  local function delete_entry(map, key)
+  --- Deletes the table saved under a key of a map, in memory and in its row of the database.
+  -- Serverside only.
+  -- @param map [String map name, '' for the entries of every map]
+  -- @param key [String]
+  function Data.delete_entry(map, key)
     if !isstring(key) then return end
 
-    entries_of(map)[key] = nil
+    Data.get_entries(map)[key] = nil
 
-    write_entry(map, key)
+    Data.write_entry(map, key)
   end
 
   --- Loads the entries of every map and of the current map from the database. Flow calls it in
@@ -133,10 +149,10 @@ if SERVER then
 
   --- Writes again the entries whose last write has failed. Called by `Flux.save_data`.
   -- Serverside only.
-  function Data.flush()
+  function Data.save_all()
     for map, failed_keys in pairs(Data.failed_keys) do
       for _, key in ipairs(table.GetKeys(failed_keys)) do
-        write_entry(map, key)
+        Data.write_entry(map, key)
       end
     end
   end
@@ -146,7 +162,7 @@ if SERVER then
   -- @param key [String]
   -- @param value [Map data to save, copied]
   function Data.save(key, value)
-    save_entry('', key, value)
+    Data.save_entry('', key, value)
   end
 
   --- Loads a table saved with Data.save. Prints an error in development mode if nothing is saved
@@ -155,13 +171,13 @@ if SERVER then
   -- @param default=nil [Any returned if nothing is saved under the key]
   -- @return [Map a copy of the saved data, or the default]
   function Data.load(key, default)
-    return load_entry('', key, default)
+    return Data.load_entry('', key, default)
   end
 
   --- Deletes the table saved under a key with Data.save, if there is one.
   -- @param key [String]
   function Data.delete(key)
-    delete_entry('', key)
+    Data.delete_entry('', key)
   end
 
   --- Saves a table under a key of the current map.
@@ -169,7 +185,7 @@ if SERVER then
   -- @param value [Map data to save, copied]
   -- @see [Data.save]
   function Data.save_map(key, value)
-    save_entry(game.GetMap(), key, value)
+    Data.save_entry(game.GetMap(), key, value)
   end
 
   --- Loads a table saved under a key of the current map.
@@ -178,13 +194,13 @@ if SERVER then
   -- @return [Map a copy of the saved data, or the default]
   -- @see [Data.load]
   function Data.load_map(key, default)
-    return load_entry(game.GetMap(), key, default)
+    return Data.load_entry(game.GetMap(), key, default)
   end
 
   --- Deletes the table saved under a key of the current map, if there is one.
   -- @param key [String]
   function Data.delete_map(key)
-    delete_entry(game.GetMap(), key)
+    Data.delete_entry(game.GetMap(), key)
   end
 else
   local function with_extension(key)

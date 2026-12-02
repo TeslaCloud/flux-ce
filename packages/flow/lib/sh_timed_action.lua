@@ -104,11 +104,11 @@ if SERVER then
   Cable.check_networked_string('fl_timed_action_stop')
 
   --- Ends the timed action of a player: gives them back the action they had before, tells
-  -- their client, calls the callback of the action and runs the finish hook.
+  -- their client, calls the callback of the action and runs the finish hook. Serverside only.
   -- @param actor [Player]
   -- @param success [Boolean whether the action ran for its whole duration]
   -- @return [Boolean false if the player has no timed action]
-  local function finish(actor, success)
+  function Flux.TimedAction:finish(actor, success)
     local action = active[actor]
 
     if !action then return false end
@@ -214,7 +214,7 @@ if SERVER then
       return false
     end
 
-    finish(actor, false)
+    self:finish(actor, false)
 
     if active[actor] then return false end
 
@@ -264,7 +264,7 @@ if SERVER then
 
     if !action or (id != nil and action.id != id) then return false end
 
-    return finish(actor, false)
+    return self:finish(actor, false)
   end
 
   --- Returns the timed action a player is doing.
@@ -302,7 +302,7 @@ if SERVER then
       local v = ended[i]
 
       if active[v.actor] == v.action then
-        finish(v.actor, v.success)
+        Flux.TimedAction:finish(v.actor, v.success)
       end
     end
   end
@@ -310,7 +310,7 @@ if SERVER then
   --- Cancels the timed action of a player who is leaving.
   -- @param actor [Player]
   function hooks:PlayerDisconnected(actor)
-    finish(actor, false)
+    Flux.TimedAction:finish(actor, false)
   end
 
   Plugin.add_hooks('TimedAction', hooks)

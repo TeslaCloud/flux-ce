@@ -184,8 +184,8 @@ function Flux.save_data(reason)
   -- with `ShouldSaveData`.
   hook.Run('PreSaveData')
 
-  Config.flush()
-  Data.flush()
+  Config.save()
+  Data.save_all()
 
   --- Called on the server for plugins to save their persistent data, from `Flux.save_data`.
   -- The counterpart of `LoadData`. A handler that spreads its writes over the following ticks

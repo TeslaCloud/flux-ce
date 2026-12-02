@@ -481,9 +481,10 @@ if CLIENT then
 
   --- Returns the language code that the `gmod_language` setting of the game stands for: the
   -- setting in lower case if there are phrases for it, else the part before its first '-' if
-  -- there are phrases for that ('es-ES' is 'es'), else the setting in lower case.
+  -- there are phrases for that ('es-ES' is 'es'), else the setting in lower case. Clientside
+  -- only.
   -- @return [String language code]
-  local function get_game_language()
+  function Flux.Lang:get_game_language()
     local lang = string_lower(game_language:GetString())
 
     if stored[lang] then return lang end
@@ -521,13 +522,14 @@ if CLIENT then
       return lang
     end
 
-    return get_game_language()
+    return self:get_game_language()
   end
 
   --- Switches the current language of the client. Tells the server the new language of the
-  -- local player, once the local player exists, and runs the `LanguageChanged` hook.
+  -- local player, once the local player exists, and runs the `LanguageChanged` hook. Does
+  -- nothing if it is the current language already. Clientside only.
   -- @param new_lang [String language code]
-  local function apply_language(new_lang)
+  function Flux.Lang:apply_language(new_lang)
     local old_lang = current_language
 
     if old_lang == new_lang then return end
@@ -567,7 +569,7 @@ if CLIENT then
 
     override:SetString(lang)
 
-    apply_language(lang != '' and lang or get_game_language())
+    self:apply_language(lang != '' and lang or self:get_game_language())
 
     return true
   end
@@ -601,7 +603,7 @@ if CLIENT then
   -- game: when the preferred language changes, switches the current language of the client
   -- and tells the server the new language of the local player.
   hook.Add('LazyTick', 'LanguageChecker', function()
-    apply_language(Flux.Lang:get_preferred_language())
+    Flux.Lang:apply_language(Flux.Lang:get_preferred_language())
   end)
 else
   Pipeline.register('language', function(_id, file_name, _pipe)

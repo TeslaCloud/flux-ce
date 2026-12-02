@@ -141,7 +141,7 @@ end
 -- @param key [String config key]
 -- @return [String 'number', 'boolean', 'string', 'table' or another type named by the
 --   definition; nil if the type is not known]
-local function expected_type(key)
+function Config.expected_type(key)
   local definition = definitions[key]
   local data_type = definition and definition.type
 
@@ -287,7 +287,7 @@ end
 --   language phrase of the error if it is not]
 function Config.validate(key, value)
   local definition = definitions[key] or {}
-  local data_type = expected_type(key)
+  local data_type = Config.expected_type(key)
 
   if data_type == 'number' then
     if isstring(value) then
@@ -401,7 +401,7 @@ function Config.display_value(key, value)
     value = Config.get(key)
   end
 
-  if expected_type(key) == 'color' then
+  if Config.expected_type(key) == 'color' then
     local color = util.to_color(value)
 
     if color then
@@ -425,7 +425,10 @@ function Config.display_value(key, value)
 end
 
 if SERVER then
-  local function managers(target)
+  --- Lists the players who may edit configs, see `Config.can_manage`. Serverside only.
+  -- @param target=nil [Player only consider this player; every player if nil]
+  -- @return [List<Player>]
+  function Config.get_managers(target)
     local list = {}
 
     if IsValid(target) then
@@ -447,18 +450,18 @@ if SERVER then
 
   Cable.check_networked_string('fl_config_set_pending')
 
-  --- Tells the players who may edit configs whether a config has a pending value.
+  --- Tells the players who may edit configs whether a config has a pending value. Serverside only.
   -- The name of the message is registered when this file loads: Cable delays the first
   -- message under a new name, and a delayed message whose recipient has left in the meantime
   -- would be sent to every player.
-  -- @param target [Player only tell this player; every player who may edit configs if nil]
+  -- @param target=nil [Player only tell this player; every player who may edit configs if nil]
   -- @param key [String config key]
-  local function send_pending(target, key)
+  function Config.send_pending(target, key)
     local entry = stored[key]
 
     if !entry or entry.hidden then return end
 
-    local targets = managers(target)
+    local targets = Config.get_managers(target)
 
     if #targets > 0 then
       Cable.send(targets, 'fl_config_set_pending', key, entry.pending == true, entry.pending_value)
@@ -485,7 +488,7 @@ if SERVER then
   -- @return [Boolean]
   Config.loaded = Config.loaded == true
 
-  --- The keys of the configs whose last write to the database has failed, which `Config.flush`
+  --- The keys of the configs whose last write to the database has failed, which `Config.save`
   -- writes again. Serverside only.
   -- @return [Map config key to true]
   Config.failed_keys = Config.failed_keys or {}
@@ -495,9 +498,9 @@ if SERVER then
   -- value yet, as one whose change waits for a restart can be, is written with its pending value
   -- as its value, so that the row keeps it changed once the pending value has been applied. A
   -- config that has neither has its row deleted. A write that fails is done again by
-  -- `Config.flush`.
+  -- `Config.save`. Serverside only.
   -- @param key [String config key]
-  local function write_entry(key)
+  function Config.write_entry(key)
     local failed_keys = Config.failed_keys
     local entry = stored[key]
 
@@ -591,7 +594,7 @@ if SERVER then
         local key = record.config_key
 
         if apply_entry(key, record) and record.pending then
-          write_entry(key)
+          Config.write_entry(key)
         end
       end
     end):on_error(on_error):fetch()
@@ -599,9 +602,9 @@ if SERVER then
 
   --- Writes again the configs whose last write has failed. Called by `Flux.save_data`.
   -- Serverside only.
-  function Config.flush()
+  function Config.save()
     for _, key in ipairs(table.GetKeys(Config.failed_keys)) do
-      write_entry(key)
+      Config.write_entry(key)
     end
   end
 
@@ -641,7 +644,7 @@ if SERVER then
       return
     end
 
-    local targets = managers(target)
+    local targets = Config.get_managers(target)
 
     if #targets > 0 then
       Cable.send(targets, 'fl_config_set_var', key, entry.value)
@@ -759,8 +762,8 @@ if SERVER then
       entry.pending = true
       entry.pending_value = result
 
-      send_pending(nil, key)
-      write_entry(key)
+      Config.send_pending(nil, key)
+      Config.write_entry(key)
 
       return true, result, true
     end
@@ -771,10 +774,10 @@ if SERVER then
     entry.pending_value = nil
 
     Config.set(key, result)
-    write_entry(key)
+    Config.write_entry(key)
 
     if had_pending then
-      send_pending(nil, key)
+      Config.send_pending(nil, key)
     end
 
     return true, result, false
@@ -827,8 +830,8 @@ if SERVER then
       entry.pending = true
       entry.pending_value = value
 
-      send_pending(nil, key)
-      write_entry(key)
+      Config.send_pending(nil, key)
+      Config.write_entry(key)
 
       return true, value, true
     end
@@ -837,10 +840,10 @@ if SERVER then
     entry.pending_value = nil
 
     Config.set(key, value)
-    write_entry(key)
+    Config.write_entry(key)
 
     if had_pending then
-      send_pending(nil, key)
+      Config.send_pending(nil, key)
     end
 
     return true, value, false

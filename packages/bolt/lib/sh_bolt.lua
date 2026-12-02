@@ -476,7 +476,7 @@ end
 -- @param object [String object name]
 -- @return [Boolean whether the simulated permissions allow the action (a role permission
 --   callback's return value is passed through as is)]
-local function simulated_permission(self, actor, simulation, action, object)
+function Bolt:get_simulated_permission(actor, simulation, action, object)
   if simulation.root then
     return true
   end
@@ -575,7 +575,7 @@ function Bolt:get_permission_layer(actor, action, object)
     return self:get_real_permission_layer(actor, action, object)
   end
 
-  local allowed = simulated_permission(self, actor, simulation, action, object)
+  local allowed = self:get_simulated_permission(actor, simulation, action, object)
 
   if !allowed then
     return false, 'simulation'

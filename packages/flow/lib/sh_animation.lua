@@ -461,23 +461,6 @@ local function run_callback(callback, target, completed)
   end
 end
 
---- Removes the animation that was set for a player. On the server, also tells the clients
--- if they have been shown the animation.
--- @param target [Player]
--- @param completed [Boolean whether the animation was kept for its whole duration]
-local function stop_animation(target, completed)
-  target:SetCycle(0)
-  target.fl_animation = nil
-
-  if SERVER and forced[target] then
-    forced[target] = nil
-
-    Cable.send(nil, 'fl_animation_stop', target:EntIndex())
-  end
-
-  run_callback(detach_callback(target), target, completed)
-end
-
 --- Checks whether a model change gives a player another model, as opposed to setting the
 -- model they already have, which the gamemode does every time a player spawns.
 -- @param new_model [String path of the new model]
@@ -535,7 +518,7 @@ function player_meta:set_animation(animation, duration_override, callback)
   if duration > 0 then
     timer.Simple(duration, function()
       if IsValid(self) and self.fl_animation_serial == serial then
-        stop_animation(self, true)
+        self:stop_animation(true)
       end
     end)
   end
@@ -546,9 +529,20 @@ function player_meta:set_animation(animation, duration_override, callback)
 end
 
 --- Stops the animation that was set with Player#set_animation. Called on the server, it
--- stops on every client as well. The finish callback of the animation is called with false.
-function player_meta:stop_animation()
-  stop_animation(self, false)
+-- stops on every client that has been shown the animation as well. The finish callback of the
+-- animation is called with whether the animation was kept for its whole duration.
+-- @param completed=false [Boolean true when the animation has run for its whole duration]
+function player_meta:stop_animation(completed)
+  self:SetCycle(0)
+  self.fl_animation = nil
+
+  if SERVER and forced[self] then
+    forced[self] = nil
+
+    Cable.send(nil, 'fl_animation_stop', self:EntIndex())
+  end
+
+  run_callback(detach_callback(self), self, completed == true)
 end
 
 if SERVER then
@@ -576,7 +570,7 @@ if SERVER then
   -- @param actor [Player]
   function hooks:PlayerDisconnected(actor)
     if forced[actor] then
-      stop_animation(actor, false)
+      actor:stop_animation(false)
     end
   end
 
@@ -587,7 +581,7 @@ if SERVER then
     local announced = forced[target] != nil
 
     if announced or target.fl_animation then
-      stop_animation(target, false)
+      target:stop_animation(false)
     end
 
     if !announced then
@@ -616,7 +610,7 @@ if SERVER then
   -- @param old_model [String path of the previous model]
   function hooks:PlayerModelChanged(target, new_model, old_model)
     if forced[target] and is_other_model(new_model, old_model) then
-      stop_animation(target, false)
+      target:stop_animation(false)
     end
   end
 

@@ -2,8 +2,8 @@
 -- removal of temporary permissions, the rule that keeps players from changing their own
 -- permissions, the subcommands of the `permission` and `charpermission` commands, which share
 -- everything but the layer they change, with the reading of their permission and duration
--- arguments, and sending the config again to a player whose right to edit configs has
--- changed.
+-- arguments, sending the config again to a player whose right to edit configs has changed,
+-- and giving or stripping the tool gun and the physgun when the permissions of a player change.
 
 --- Writes a permission record of a player or of a character to the database. A record whose
 -- insert has not returned yet is saved again as soon as it has been inserted, with the values
@@ -464,4 +464,34 @@ function Bolt:update_config_access(target)
 
     target:send_config()
   end
+end
+
+--- Gives or strips the weapon of the tool gun or the physgun permission, going by what a
+-- player may do now. Does nothing while the player is dead; they get the tools they are
+-- allowed when they spawn.
+-- @param target [Player]
+-- @param perm_id [String 'toolgun' or 'physgun']
+function Bolt:sync_tool(target, perm_id)
+  if !target:Alive() then return end
+
+  local weapon_class = perm_id == 'toolgun' ? 'gmod_tool' : 'weapon_physgun'
+
+  if target:can(perm_id) then
+    target:Give(weapon_class)
+  else
+    target:StripWeapon(weapon_class)
+  end
+end
+
+--- Brings a player in line with the permissions they have after any number of them have
+-- changed at once: sends the config to the player again if their right to edit configs has
+-- changed, makes the voice check ask again, and gives or strips the tool gun and the physgun.
+-- @param target [Player]
+function Bolt:sync_permissions(target)
+  target.bolt_voice_until = nil
+
+  self:update_config_access(target)
+
+  self:sync_tool(target, 'toolgun')
+  self:sync_tool(target, 'physgun')
 end
