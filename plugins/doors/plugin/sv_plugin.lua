@@ -70,9 +70,10 @@ end
 -- @return [Map ownable (Boolean), owned (Boolean), level (Number access level of the
 --   player), price (Number) and currency (String, may be nil) of the door, group_size
 --   (Number of doors in its group); owner_name (String) for those who manage the door and
---   for staff; text (String) and access (List of Maps with id, name and level, sorted by
---   name) for those who manage the door; refund (Number) and refund_currency (String, may
---   be nil) for the owner]
+--   for staff; text (String) and access (List of Maps with id, level and the name under which
+--   the player sees the character, nil while no player plays it, sorted by id; see
+--   `Doors:get_access_name`) for those who manage the door; refund (Number) and
+--   refund_currency (String, may be nil) for the owner]
 function Doors:get_menu_info(actor, entity)
   local root = self:get_root(entity)
   local state = self:get_state(root)
@@ -96,16 +97,14 @@ function Doors:get_menu_info(actor, entity)
     local access = {}
 
     for character_id, entry in pairs(state.access or {}) do
-      table.insert(access, { id = character_id, name = entry.name, level = entry.level })
+      access[#access + 1] = {
+        id = character_id,
+        name = self:get_access_name(actor, character_id, root),
+        level = entry.level
+      }
     end
 
-    table.sort(access, function(a, b)
-      if a.name == b.name then
-        return a.id < b.id
-      end
-
-      return a.name < b.name
-    end)
+    table.sort(access, |a, b| -> a.id < b.id)
 
     info.text = state.text or ''
     info.access = access

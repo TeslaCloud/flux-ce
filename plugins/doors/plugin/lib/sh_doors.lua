@@ -144,6 +144,21 @@ function Doors:is_owner(actor, entity)
   return character_id != nil and character_id == self:get_owner_id(entity)
 end
 
+--- Checks whether a number can be the price of a door: a whole amount of at least 0 that
+-- `Currencies:parse` reads back from the amount written out for the default currency, which
+-- keeps it within the amounts that currencies hold exactly, when the Currencies plugin is
+-- loaded.
+-- @param price [Any]
+-- @return [Boolean]
+function Doors:is_valid_price(price)
+  if !math.is_finite(price) or price < 0 or price != math.floor(price) then return false end
+  if !Currencies then return true end
+
+  local currency = Currencies:get_default_currency()
+
+  return Currencies:parse(currency, Currencies:format_amount(currency, price)) == price
+end
+
 --- Returns what a door costs: its own price if staff have set one, the doors_price config
 -- otherwise, as a whole amount of the smallest unit of the default currency of the Currencies
 -- plugin. A group of linked doors has one price for all of its doors. Doors are free while the

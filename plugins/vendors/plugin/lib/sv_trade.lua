@@ -5,31 +5,44 @@
 -- A trade changes memory first and then writes, in one transaction, the balance of the
 -- customer, the money pool of the vendor and the stock of the item (`Vendors:save_trade`). If
 -- the transaction rolls back, the balance, the money pool, the stock and the item are put back
--- and the customer is told. The item instance that a trade creates or removes is written by the
--- items storage on its own schedule.
+-- and the customer is told. A trade that changes none of them writes nothing. The server waits
+-- while a transaction runs, so a player trades at most once a second. The item instance that a
+-- trade creates or removes is written by the items storage on its own schedule.
 
 if !Vendors then
   PLUGIN:set_global('Vendors')
 end
 
-local trade_interval = 0.2
+--- How many seconds a player waits after a trade before the next one.
+const trade_interval = 1
 
 --- Writes a trade in one transaction: the balance of the customer, if money has changed hands,
--- and the side of the vendor (see `Vendors:save_trade`). If the transaction rolls back or
+-- and the side of the vendor (see `Vendors:save_trade`). Nothing is written when no money has
+-- changed hands and the stock of the item is unlimited. If the transaction rolls back or
 -- cannot start, the failure is printed, revert puts memory back and the customer is told.
--- Joins the transaction that is open, if any; revert then runs if that one rolls back.
+-- Joins the transaction that is open, if any; revert then runs if that one rolls back, after
+-- this has returned.
 -- @param actor [Player the customer]
 -- @param vendor [Entity]
 -- @param currency [String currency ID]
 -- @param amount [Number the money that has changed hands]
 -- @param item_id=nil [String ID of the item whose stock has changed]
 -- @param revert [Function puts memory back]
--- @return [Boolean whether the transaction has been committed, true if it has joined one that
---   is open]
+-- @return [Boolean false if the trade has been rolled back or could not start by the time this
+--   returns, true if it has been committed, has joined a transaction that is open or had
+--   nothing to write]
 local function save_trade(actor, vendor, currency, amount, item_id, revert)
+  local entry = item_id and vendor.vendor_data.sells[item_id]
+
+  if amount <= 0 and !entry?.stock then return true end
+
+  local failed = false
+
   --- Prints the failure, puts memory back and tells the customer.
   -- @param error_text [String]
   local function rolled_back(error_text)
+    failed = true
+
     ErrorNoHalt('Vendors - A trade with vendor '..tostring(vendor.vendor_record?.id)..' could not be written: '
       ..tostring(error_text)..'\n')
 
@@ -39,7 +52,7 @@ local function save_trade(actor, vendor, currency, amount, item_id, revert)
   end
 
   local ran = false
-  local committed, error_text = Vendor:transaction(function(transaction)
+  local _committed, error_text = Vendor:transaction(function(transaction)
     ran = true
 
     if amount > 0 then
@@ -55,7 +68,7 @@ local function save_trade(actor, vendor, currency, amount, item_id, revert)
     rolled_back(error_text)
   end
 
-  return committed
+  return !failed
 end
 
 --- Checks the things that every trade starts with: the session of the player, the time since
@@ -187,7 +200,7 @@ function Vendors:buy(actor, vendor, item_id)
     entry.stock -= 1
   end
 
-  local committed = save_trade(actor, vendor, currency, price, item_id, function()
+  local saved = save_trade(actor, vendor, currency, price, item_id, function()
     if price > 0 then
       actor:set_money(currency, actor:get_money(currency) + price)
     end
@@ -207,7 +220,7 @@ function Vendors:buy(actor, vendor, item_id)
     end
   end)
 
-  if !committed then
+  if !saved then
     self:send_trade_change(vendor, actor, item_id)
 
     return false
@@ -334,7 +347,7 @@ function Vendors:sell(actor, vendor, instance_id)
     data.money = math.max(money - paid, 0)
   end
 
-  local committed = save_trade(actor, vendor, currency, paid, nil, function()
+  local saved = save_trade(actor, vendor, currency, paid, nil, function()
     if paid > 0 then
       actor:set_money(currency, actor:get_money(currency) - paid)
     end
@@ -346,7 +359,7 @@ function Vendors:sell(actor, vendor, instance_id)
 
   inventory:sync()
 
-  if !committed then
+  if !saved then
     self:send_trade_change(vendor, actor)
 
     return false

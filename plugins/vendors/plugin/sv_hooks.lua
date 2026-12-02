@@ -20,6 +20,15 @@ function Vendors:PreCleanupMap()
   self.cleaning_up = true
 end
 
+--- Writes where a vendor stands once staff have dropped it with the physics gun.
+-- @param _actor [Player]
+-- @param entity [Entity the entity that has been dropped]
+function Vendors:PhysgunDrop(_actor, entity)
+  if self:is_vendor(entity) then
+    self:save_position(entity)
+  end
+end
+
 --- Spawns the vendors again once a map cleanup has removed them.
 function Vendors:PostCleanupMap()
   self.cleaning_up = nil

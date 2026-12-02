@@ -210,7 +210,9 @@ function PANEL:get_level_name(level)
 end
 
 --- Fills the list with the characters that have access to the door, followed by the
--- characters of the other players on the server, which can be given access.
+-- characters of the other players on the server, which can be given access. A character on
+-- the access list is shown under the name that the server has worked out for the local
+-- player, else under the name of its player, else as away.
 function PANEL:rebuild()
   local info = self.info
   local owner_id = IsValid(self.door) and Doors:get_owner_id(self.door) or nil
@@ -229,12 +231,12 @@ function PANEL:rebuild()
 
   for _, entry in ipairs(info.access or {}) do
     local target = online[entry.id]
-    local name = entry.name or ''
+    local name = entry.name
 
-    if IsValid(target) then
+    if !name and IsValid(target) then
       name = target:name()
-    else
-      name = t('ui.door.management.away', { name = name })
+    elseif !name then
+      name = t('ui.door.management.away', { id = entry.id })
     end
 
     listed[entry.id] = true

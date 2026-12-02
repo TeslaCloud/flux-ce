@@ -6,6 +6,9 @@ if !Doors then
   PLUGIN:set_global('Doors')
 end
 
+--- The most characters the name of a door may have.
+const name_length = 64
+
 local title_white = Color(255, 255, 255)
 local title_outline = Color(0, 0, 0)
 local title_background = Color(0, 0, 0)
@@ -22,11 +25,15 @@ Doors:register_property('name', {
   on_load = function(entity, data)
     entity:set_nv('fl_name', data)
   end,
-  --- Accepts a name that is text.
+  --- Accepts a name that is valid UTF-8 text of at most 64 characters.
   -- @param _entity [Entity the door]
   -- @param data [Any the name sent by the door menu]
   -- @return [Boolean]
-  validate = |_entity, data| -> isstring(data),
+  validate = function(_entity, data)
+    local length = isstring(data) and utf8.len(data)
+
+    return isnumber(length) and length <= name_length
+  end,
   --- Creates the text row for the name of the door in the door menu.
   -- @param _entity [Entity the door]
   -- @param panel [Panel the fl_door_menu panel]
@@ -125,16 +132,19 @@ Doors:register_property('bodygroups', {
 
 Doors:register_property('locked', {
   column = 'locked',
-  --- Returns whether the door is locked. Reads the networked value on the client
-  -- and the internal state of the door on the server.
+  --- Returns whether the door is locked: the networked value, which changes as soon as the
+  -- door is locked or unlocked, or, on the server, the state of the door while the value has
+  -- never been set, as the map has left it.
   -- @param entity [Entity the door]
   -- @return [Boolean]
   get_save_data = function(entity)
-    if CLIENT then
-      return entity:get_nv('fl_locked')
-    else
-      return entity:GetInternalVariable('m_bLocked')
+    local locked = entity:get_nv('fl_locked')
+
+    if locked == nil and SERVER then
+      locked = entity:GetInternalVariable('m_bLocked')
     end
+
+    return locked
   end,
   --- Locks or unlocks the door and networks its new state. Serverside only.
   -- @param entity [Entity the door]
@@ -214,12 +224,12 @@ Doors:register_property('price', {
   on_load = function(entity, data)
     Doors:set_price(entity, tonumber(data))
   end,
-  --- Accepts a price that is a whole number of at least 0, or an empty string for the default
-  -- price.
+  --- Accepts an empty string for the default price, or a price that `Doors:is_valid_price`
+  -- accepts.
   -- @param _entity [Entity the door]
   -- @param data [Any the price sent by the door menu]
   -- @return [Boolean]
-  validate = |_entity, data| -> data == '' or math.is_finite(data) and data >= 0 and data == math.floor(data),
+  validate = |_entity, data| -> data == '' or Doors:is_valid_price(data),
   --- Reads the price that has been typed into the door menu with `Currencies:parse`, in the
   -- default currency, and tells the local player when it is not an amount of that currency.
   -- Clientside only.

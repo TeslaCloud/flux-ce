@@ -5,16 +5,38 @@
 -- sale, the doors_sell_share percent of what was paid.
 --
 -- A purchase or a sale changes the owner and the balance of the player in memory first and
--- then writes, in one transaction, the balance of the player if money has changed hands, the
--- row of the main door and, for a sale, the deletion of its access rows. If the transaction
--- rolls back, the owner and the balance are set back and the purchase or sale is refused. A
--- door that is taken for free is written alone.
+-- then writes, in one transaction, the balance of the player, the row of the main door and,
+-- for a sale, the deletion of its access rows. If the transaction rolls back, the owner, the
+-- locks and the balance are set back and the purchase or sale is refused. A door that changes
+-- hands without money is written without a transaction. The server waits while a transaction
+-- runs, so a player buys or sells a door at most once a second (`Doors:is_throttled`).
 
 if !Doors then
   PLUGIN:set_global('Doors')
 end
 
 local Color = Color
+local CurTime = CurTime
+
+--- How many seconds a player waits after asking to buy or sell a door before they can ask
+-- again.
+const trade_interval = 1
+
+--- Checks whether a player has asked to buy or sell a door less than a second ago, and starts
+-- their wait for the next time when they have not.
+-- @param actor [Player]
+-- @return [Boolean true if the player has to wait]
+function Doors:is_throttled(actor)
+  local cur_time = CurTime()
+
+  if actor.next_door_trade and actor.next_door_trade > cur_time then
+    return true
+  end
+
+  actor.next_door_trade = cur_time + trade_interval
+
+  return false
+end
 
 --- Returns what the owner of a door gets back for selling it: the doors_sell_share percent
 -- of what the door was bought for, rounded down to a whole amount.
@@ -37,18 +59,27 @@ function Doors:get_refund(entity)
 end
 
 --- Sets the owner, the access list and the text of a group of doors back to what they were
--- before a purchase or a sale that has been rolled back.
+-- before a purchase or a sale that has been rolled back, and locks the doors again that were
+-- locked.
 -- @param root [Entity the main door of the group]
 -- @param owner=nil [Map the owner to put back]
 -- @param access=nil [Map the access list to put back]
 -- @param text=nil [String the text to put back]
-local function restore_owner(root, owner, access, text)
+-- @param locked=nil [List<Entity> the doors of the group to lock again]
+local function restore_owner(root, owner, access, text, locked)
   local state = Doors:get_state(root)
   local current = state.owner
 
   state.owner = owner
   state.access = access
   state.text = text
+
+  for _, door in ipairs(locked or {}) do
+    if IsValid(door) then
+      Doors.properties['locked'].on_load(door, true)
+      Doors:mark_dirty(door)
+    end
+  end
 
   Doors:sync(root)
 
@@ -59,22 +90,25 @@ end
 -- row of the main door and, for a sale, the deletion of its access rows. If the transaction
 -- rolls back or cannot start, the failure is printed, revert puts memory back and the door is
 -- written again by the next flush. Joins the transaction that is open, if any; revert then
--- runs if that one rolls back.
+-- runs if that one rolls back, after this has returned.
 -- @param actor [Player]
 -- @param root [Entity the main door of the group]
--- @param currency=nil [String ID of the currency of the balance to write, nil if no money has
---   changed hands]
+-- @param currency [String ID of the currency of the balance to write]
 -- @param sold [Boolean whether the door has been sold]
 -- @param revert [Function puts memory back]
--- @return [Boolean whether the transaction has been committed, true if it has joined one that
---   is open]
+-- @return [Boolean false if the trade has been rolled back or could not start by the time this
+--   returns, true if it has been committed or has joined a transaction that is open]
 local function save_trade(actor, root, currency, sold, revert)
   local record = Doors:find_record(root)
   local inserting = record and !record.fetched
 
+  local failed = false
+
   --- Prints the failure, puts memory back and leaves the door to the next flush.
   -- @param error_text [String]
   local function rolled_back(error_text)
+    failed = true
+
     ErrorNoHalt('Doors - The '..(sold ? 'sale' : 'purchase')..' of a door could not be written: '
       ..tostring(error_text)..'\n')
 
@@ -91,13 +125,10 @@ local function save_trade(actor, root, currency, sold, revert)
   end
 
   local ran = false
-  local committed, error_text = Door:transaction(function(transaction)
+  local _committed, error_text = Door:transaction(function(transaction)
     ran = true
 
-    if currency then
-      Currencies:save_balance(actor, currency)
-    end
-
+    Currencies:save_balance(actor, currency)
     Doors:save_door(root)
 
     if sold then
@@ -111,13 +142,14 @@ local function save_trade(actor, root, currency, sold, revert)
     rolled_back(error_text)
   end
 
-  return committed
+  return !failed
 end
 
 --- Makes the active character of a player buy a door and the doors linked with it: checks
--- that the door is for sale, the door limit of the character and their money, asks the
--- PlayerCanBuyDoor hook, takes the price, makes the character the owner and writes the
--- purchase. The player is told about a purchase; a refusal is returned for the caller to tell.
+-- that the player has not asked to buy or sell a door less than a second ago, that the door
+-- is for sale, the door limit of the character and their money, asks the PlayerCanBuyDoor
+-- hook, takes the price, makes the character the owner and writes the purchase. The player is
+-- told about a purchase; a refusal is returned for the caller to tell.
 -- ```
 -- local success, reason, arguments = Doors:buy(actor, entity)
 --
@@ -130,6 +162,8 @@ end
 -- @return [Boolean whether the door was bought, String error phrase if it was not, Map
 --   arguments of the phrase]
 function Doors:buy(actor, entity)
+  if self:is_throttled(actor) then return false, 'error.wait' end
+
   local root = self:get_root(entity)
   local state = self:get_state(root)
 
@@ -184,13 +218,13 @@ function Doors:buy(actor, entity)
 
   self:set_owner(root, character_id, actor:name(true), price, currency)
 
-  local committed = save_trade(actor, root, currency, false, function()
+  local saved = save_trade(actor, root, currency, false, function()
     restore_owner(root)
 
     actor:set_money(currency, actor:get_money(currency) + price)
   end)
 
-  if !committed then
+  if !saved then
     return false, 'error.door.not_saved'
   end
 
@@ -204,14 +238,17 @@ end
 
 --- Makes a player sell a door that their active character owns, together with the doors
 -- linked with it: asks the PlayerCanSellDoor hook, pays the refund, releases the door and
--- writes the sale. Nothing changes if the CanEntityReceiveMoney hook refuses the refund. The
--- player is told about a sale, with the refund they have actually received; a refusal is
--- returned for the caller to tell.
+-- writes the sale. Nothing changes if the CanEntityReceiveMoney hook refuses the refund, or
+-- if the player has asked to buy or sell a door less than a second ago. The player is told
+-- about a sale, with the refund they have actually received; a refusal is returned for the
+-- caller to tell.
 -- @param actor [Player]
 -- @param entity [Entity the door]
 -- @return [Boolean whether the door was sold, String error phrase if it was not, Map
 --   arguments of the phrase]
 function Doors:sell(actor, entity)
+  if self:is_throttled(actor) then return false, 'error.wait' end
+
   local root = self:get_root(entity)
 
   if self:get_access_level(actor, root) < DOOR_ACCESS_OWNER then
@@ -246,29 +283,39 @@ function Doors:sell(actor, entity)
 
   local state = self:get_state(root)
   local owner, access, text = state.owner, state.access, state.text
+  local locked = {}
+
+  for _, door in ipairs(self:get_group(root)) do
+    if door:get_nv('fl_locked') then
+      locked[#locked + 1] = door
+    end
+  end
 
   self:clear_owner(root)
 
-  local committed = save_trade(actor, root, received > 0 and currency or nil, true, function()
-    restore_owner(root, owner, access, text)
+  if received <= 0 then
+    self:save_door(root)
+    self:save_accesses(root)
 
-    if received > 0 then
-      actor:set_money(currency, actor:get_money(currency) - received)
-    end
+    actor:notify('notification.door.abandoned')
+
+    return true
+  end
+
+  local saved = save_trade(actor, root, currency, true, function()
+    restore_owner(root, owner, access, text, locked)
+
+    actor:set_money(currency, actor:get_money(currency) - received)
   end)
 
-  if !committed then
+  if !saved then
     return false, 'error.door.not_saved'
   end
 
-  if received > 0 then
-    actor:notify('notification.door.sold', {
-      value = Currencies:format_amount(currency, received),
-      currency = Currencies:find_currency(currency).name
-    }, Color('lightgreen'))
-  else
-    actor:notify('notification.door.abandoned')
-  end
+  actor:notify('notification.door.sold', {
+    value = Currencies:format_amount(currency, received),
+    currency = Currencies:find_currency(currency).name
+  }, Color('lightgreen'))
 
   return true
 end

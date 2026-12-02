@@ -121,7 +121,7 @@ es:
         save: Poner texto
         character: Personaje
         access: Acceso
-        away: "{name} (ausente)"
+        away: "Personaje {id} (ausente)"
         hint: Haz clic derecho o doble clic en un personaje para cambiar su acceso.
         sell: "Vender ({price})"
         abandon: Renunciar a la puerta

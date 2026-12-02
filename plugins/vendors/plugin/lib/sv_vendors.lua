@@ -6,14 +6,16 @@
 -- it. The records of the map are kept in `Vendors.records` as the working copy of the rows, each
 -- with the settings of the vendor in its `vendor_data` field and its entity in `entity`; the
 -- entity has its record in its `vendor_record` field. The vendors of the map are loaded and
--- spawned once, when the data loads.
+-- spawned once, when the data loads. A vendor keeps the currency of its row even when that
+-- currency is not registered, and refuses to trade until it is.
 --
 -- `Vendors:create` inserts the vendor with its items and factions, and `Vendors:apply` writes
 -- the vendor and the item and faction rows that have changed, each in one transaction;
--- `Vendors:move` writes the row of the vendor, a trade writes its money and stock
--- (`Vendors:save_trade`), and a vendor that is removed, but not by a map cleanup or the
--- shutdown of the server, has its row deleted. A write that fails is printed and the vendor
--- is written in full by the next flush (`Vendors:flush`).
+-- `Vendors:move` and a drop from the physics gun write where the vendor stands
+-- (`Vendors:save_position`), a trade writes its money and stock (`Vendors:save_trade`), and a
+-- vendor that is removed, but not by a map cleanup or the shutdown of the server, has its row
+-- deleted. A write that fails is printed and the vendor is written in full by the next flush
+-- (`Vendors:flush`), which also writes where a vendor stands if it has been moved otherwise.
 
 if !Vendors then
   PLUGIN:set_global('Vendors')
@@ -159,9 +161,10 @@ end
 
 --- Writes a vendor in one transaction: inserts or updates its row and writes its item and
 -- faction rows, those that differ from the settings it had or, without them, all of them. A
--- vendor whose last write has failed or that has no row yet is written in full. If the
--- transaction rolls back, the failure is printed and the vendor is written in full by the next
--- flush. Does nothing for a vendor that has no record.
+-- vendor whose last write has failed or that has no row yet is written in full. The
+-- transaction rolls back if the row has no ID once it is saved. If the transaction rolls back,
+-- the failure is printed and the vendor is written in full by the next flush. Does nothing for
+-- a vendor that has no record.
 -- @param vendor [Entity]
 -- @param old_data=nil [Map the settings that the vendor had before the change to write]
 function Vendors:save_vendor(vendor, old_data)
@@ -199,12 +202,14 @@ function Vendors:save_vendor(vendor, old_data)
 
     local id = record.id
 
-    if id then
-      local data = record.vendor_data
-
-      write_rows(VendorItem, 'template_id', id, item_rows(id, data), old_data and item_rows(id, old_data))
-      write_rows(VendorFaction, 'faction_id', id, faction_rows(id, data), old_data and faction_rows(id, old_data))
+    if !id then
+      error('the row has no ID to write the items and factions with')
     end
+
+    local data = record.vendor_data
+
+    write_rows(VendorItem, 'template_id', id, item_rows(id, data), old_data and item_rows(id, old_data))
+    write_rows(VendorFaction, 'faction_id', id, faction_rows(id, data), old_data and faction_rows(id, old_data))
 
     transaction:after_commit(function()
       record.dirty = nil
@@ -348,25 +353,51 @@ function Vendors:move(vendor, position, angles)
 
   vendor:setup_physics()
 
-  local record = vendor.vendor_record
-
-  if record then
-    copy_columns(record, vendor)
-
-    if record.id then
-      record:save(function(success, error_text)
-        if !success then
-          record.dirty = true
-
-          report_failure('The position of vendor '..record.id, error_text)
-        end
-      end)
-    else
-      record.dirty = true
-    end
-  end
+  self:save_position(vendor)
 
   return true
+end
+
+--- Writes the row of a vendor with the place where it stands, unless it has none yet, in which
+-- case the next flush writes the vendor in full. A failed write is printed and the vendor is
+-- written in full by the next flush.
+-- @param vendor [Entity]
+function Vendors:save_position(vendor)
+  local record = vendor.vendor_record
+
+  if !record then return end
+
+  copy_columns(record, vendor)
+
+  if !record.id then
+    record.dirty = true
+
+    return
+  end
+
+  record:save(function(success, error_text)
+    if !success then
+      record.dirty = true
+
+      report_failure('The position of vendor '..record.id, error_text)
+    end
+  end)
+end
+
+--- Checks whether a vendor stands more than a unit away from where its record says, or is
+-- turned by more than a degree, beyond what storing the numbers rounds away.
+-- @param record [Vendor]
+-- @param vendor [Entity]
+-- @return [Boolean]
+local function position_changed(record, vendor)
+  local position = vendor:GetPos()
+  local angles = vendor:GetAngles()
+  local dx, dy, dz = position.x - record.pos_x, position.y - record.pos_y, position.z - record.pos_z
+
+  return dx * dx + dy * dy + dz * dz > 1
+    or math.abs(math.angle_difference(angles.p, record.pitch)) > 1
+    or math.abs(math.angle_difference(angles.y, record.yaw)) > 1
+    or math.abs(math.angle_difference(angles.r, record.roll)) > 1
 end
 
 --- Removes a vendor from the map and closes the trade panel of its customers. Its row is deleted
@@ -463,7 +494,14 @@ end
 function Vendors:load()
   Vendor:where('map', game.GetMap()):preload('vendor_items', 'vendor_factions'):get(function(loaded)
     for _, record in ipairs(loaded) do
-      record.vendor_data = self:sanitize(build_data(record))
+      local data = self:sanitize(build_data(record))
+      local currency = record.currency_id
+
+      if isstring(currency) and currency != '' then
+        data.currency = currency
+      end
+
+      record.vendor_data = data
       record.vendor_items = nil
       record.vendor_factions = nil
       records[record] = true
@@ -488,16 +526,21 @@ function Vendors:respawn()
   end
 end
 
---- Writes the vendors whose last write has failed, in full, and deletes again the rows whose
--- deletion has failed.
+--- Writes the vendors whose last write has failed, in full, deletes again the rows whose
+-- deletion has failed, and writes where the vendors stand that have been moved without
+-- `Vendors:move`.
 function Vendors:flush()
   for record in pairs(records) do
+    local vendor = record.entity
+
     if record.dirty then
       if record.removed then
         delete_record(record)
-      elseif IsValid(record.entity) then
-        self:save_vendor(record.entity)
+      elseif IsValid(vendor) then
+        self:save_vendor(vendor)
       end
+    elseif IsValid(vendor) and record.id and position_changed(record, vendor) then
+      self:save_position(vendor)
     end
   end
 end

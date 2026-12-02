@@ -113,17 +113,18 @@ end
 -- @param entity [Entity the door]
 -- @param price=nil [Number the price, 0 makes the door free; nil, or a number that is not
 --   finite, makes it cost what the doors_price config says]
--- @return [Boolean false if the price is not a whole number, which leaves the price as it is]
+-- @return [Boolean false if `Doors:is_valid_price` refuses the price, which leaves the price
+--   as it is]
 function Doors:set_price(entity, price)
   price = tonumber(price)
 
   if !math.is_finite(price) then
     price = nil
-  elseif price != math.floor(price) then
+  elseif !self:is_valid_price(price) then
     return false
   end
 
-  self:get_state(entity).price = price and math.max(price, 0) or nil
+  self:get_state(entity).price = price
 
   self:sync(entity)
 

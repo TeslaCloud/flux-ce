@@ -121,7 +121,7 @@ fr:
         save: "Définir le texte"
         character: "Personnage"
         access: "Accès"
-        away: "{name} (absent)"
+        away: "Personnage {id} (absent)"
         hint: "Faites un clic droit ou un double-clic sur un personnage pour modifier son accès."
         sell: "Vendre ({price})"
         abandon: "Abandonner la porte"

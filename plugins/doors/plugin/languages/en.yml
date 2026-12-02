@@ -121,7 +121,7 @@ en:
         save: Set Text
         character: Character
         access: Access
-        away: "{name} (away)"
+        away: "Character {id} (away)"
         hint: Right-click or double-click a character to change their access.
         sell: "Sell ({price})"
         abandon: Give Up the Door

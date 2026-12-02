@@ -4,7 +4,9 @@
 -- `Doors:change_text` are what the door menu of a player asks for, with every rule checked,
 -- and write what they change; `Doors:set_access` and `Doors:set_text` change the state without
 -- asking, for staff tools and other plugins, and leave the writing to the caller
--- (`Doors:save_access`, `Doors:save_door`).
+-- (`Doors:save_access`, `Doors:save_door`). The access list holds no names: the name a
+-- character is listed under is worked out for each player who looks at the list
+-- (`Doors:get_access_name`).
 
 if !Doors then
   PLUGIN:set_global('Doors')
@@ -58,11 +60,9 @@ end
 -- @param character_id [Number ID of the character, which may not be the owner]
 -- @param level [Number DOOR_ACCESS_USE or DOOR_ACCESS_MANAGE; DOOR_ACCESS_NONE takes the
 --   access away]
--- @param name=nil [String name to list the character under; the name it is already listed
---   under is kept if omitted]
 -- @return [Boolean false if the door has no owner, the character is its owner or an
 --   argument is not valid]
-function Doors:set_access(entity, character_id, level, name)
+function Doors:set_access(entity, character_id, level)
   character_id = tonumber(character_id)
   level = tonumber(level)
 
@@ -83,10 +83,7 @@ function Doors:set_access(entity, character_id, level, name)
   if level == DOOR_ACCESS_NONE then
     state.access[character_id] = nil
   else
-    state.access[character_id] = {
-      level = level,
-      name = isstring(name) and name or entry and entry.name or ''
-    }
+    state.access[character_id] = { level = level }
   end
 
   --- Called on the server after the access of a character to an owned door has changed.
@@ -111,6 +108,31 @@ function Doors:set_text(entity, text)
   self:get_state(root).text = isstring(text) and text != '' and text or nil
 
   self:sync(root)
+end
+
+--- Returns the name under which a player sees a character on the access list of a door. It is
+-- worked out each time it is asked for, so that it follows what the player knows of the
+-- character, and only while the character is the active character of a player on the server.
+-- @param viewer [Player the player who looks at the list]
+-- @param character_id [Number ID of the character]
+-- @param entity [Entity the door, or the main door of its group]
+-- @return [String the name, nil if no player on the server plays the character]
+function Doors:get_access_name(viewer, character_id, entity)
+  local target = self:find_character_player(character_id)
+
+  if !IsValid(target) then return end
+
+  --- Lets plugins change the name under which a player sees a character on the access list
+  -- of a door, for example when the player does not know the real name of the character.
+  -- Called on the server each time the name is needed: when the door menu of a player who
+  -- manages the door is built and when a player changes the access of a character, and only
+  -- while the character is the active character of a player on the server.
+  -- @param viewer [Player the player who looks at the access list]
+  -- @param target [Player the player whose active character is on the list]
+  -- @param entity [Entity the door, or the main door of its group]
+  -- @return [String the name to show the viewer; the name of the character is used when
+  --   nothing is returned]
+  return hook.Run('GetDoorAccessName', viewer, target, entity) or target:name(true)
 end
 
 --- Makes a player give a character access to a door, change the access it has or take it
@@ -155,31 +177,15 @@ function Doors:change_access(actor, entity, character_id, level)
 
   if level == old_level then return true end
 
-  local state = self:get_state(root)
-  local access = state.access or {}
-  local entry = access[character_id]
+  local access = self:get_state(root).access or {}
   local target = self:find_character_player(character_id)
-  local name
 
-  if entry then
-    name = entry.name
-  elseif IsValid(target) then
+  if !access[character_id] then
+    if !IsValid(target) then return false, 'error.door.invalid_character' end
+
     if table.Count(access) >= (tonumber(Config.get('doors_access_entries')) or 32) then
       return false, 'error.door.access_full'
     end
-
-    --- Lets plugins change the name under which a character is put on the access list of
-    -- a door, for example when the player who gives the access does not know the real
-    -- name of the character. Called on the server when a character is given access to a
-    -- door for the first time.
-    -- @param actor [Player the player who gives the access]
-    -- @param target [Player the player whose active character receives it]
-    -- @param entity [Entity the door, or the main door of its group]
-    -- @return [String the name to list the character under; the name of the character is
-    --   used when nothing is returned]
-    name = hook.Run('GetDoorAccessName', actor, target, root) or target:name(true)
-  else
-    return false, 'error.door.invalid_character'
   end
 
   --- Asks whether a player may change the access of a character to a door. Called on the
@@ -200,12 +206,14 @@ function Doors:change_access(actor, entity, character_id, level)
     return false, reason or 'error.door.cannot_change_access', arguments
   end
 
-  self:set_access(root, character_id, level, name)
+  self:set_access(root, character_id, level)
   self:save_access(root, character_id)
 
   local suffix = level == DOOR_ACCESS_MANAGE and 'manage' or level == DOOR_ACCESS_USE and 'use' or 'none'
 
-  actor:notify('notification.door.access.'..suffix, { name = name })
+  actor:notify('notification.door.access.'..suffix, {
+    name = self:get_access_name(actor, character_id, root) or '#'..character_id
+  })
 
   if IsValid(target) then
     target:notify('notification.door.access_received.'..suffix)
