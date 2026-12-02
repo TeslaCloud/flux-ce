@@ -22,10 +22,11 @@
 -- `ActiveRecord.ready` is set once the stored schema has been read back, and the
 -- `ActiveRecordReady` hook is run when startup is complete, after which
 -- `ActiveRecord.migration_context:needs_migration()` tells whether migrations are left to install
--- or run. `ActiveRecord::Base#transaction` writes the statements of several models together or
--- not at all, and `ActiveRecord.drain` waits for the asynchronous statements that are pending.
--- `ActiveRecord.null` stands for NULL among the values of a map. The library only exists on the
--- server; the client gets a stub of `ActiveRecord::Base`.
+-- or run. `ActiveRecord.transaction`, which is `ActiveRecord::Base#transaction` on any model,
+-- writes the statements of several models together or not at all, and `ActiveRecord.drain`
+-- waits for the asynchronous statements that are pending. `ActiveRecord.null` stands for NULL
+-- among the values of a map. The library only exists on the server; the client gets a stub of
+-- `ActiveRecord::Base`.
 -- @module [ActiveRecord]
 
 local PACKAGE = PACKAGE

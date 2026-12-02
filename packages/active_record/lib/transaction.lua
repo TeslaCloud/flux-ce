@@ -193,6 +193,31 @@ function ActiveRecord.Base:transaction(body)
   return false, error_text
 end
 
+--- Runs a function whose statements are committed together, or rolled back together, as
+-- ActiveRecord::Base#transaction does, of which it is the form that names no model. The function
+-- is given the transaction, a call inside an open transaction joins it, and the return values
+-- are the same.
+-- ```
+-- ActiveRecord.transaction(function(transaction)
+--   Currencies:save_balance(actor, 'tokens')
+--   door_record:save()
+--
+--   transaction:after_commit(function()
+--     actor:notify('notification.door_bought')
+--   end)
+--
+--   transaction:after_rollback(function(error_text)
+--     revert_purchase(actor, door)
+--   end)
+-- end)
+-- ```
+-- @param body [Function called with the ActiveRecord::Transaction; issues its statements]
+-- @return [Boolean whether the transaction was committed, String the error text of a rollback;
+--   what the function returns for a transaction that joins an open one]
+function ActiveRecord.transaction(body)
+  return ActiveRecord.Base:transaction(body)
+end
+
 --- Waits until no asynchronous statement that the adapter has started is pending, delivering
 -- the callbacks of the statements in the meantime. A synchronous PostgreSQL statement does not
 -- wait for the asynchronous ones queued before it, so code that writes synchronously after
