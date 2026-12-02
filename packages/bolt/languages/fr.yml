@@ -251,8 +251,6 @@ fr:
       revoked: "La permission {permission} vous a été refusée."
       reset: "Votre permission {permission} a été réinitialisée selon ce que permet votre rôle."
     player_connected: "{name} s'est connecté au serveur."
-    plugin_disabled: "{player} a désactivé le plugin {plugin}. Il reste chargé jusqu'au redémarrage du serveur."
-    plugin_enabled: "{player} a activé le plugin {plugin}. Il sera chargé après le redémarrage du serveur."
     return: "Vous avez été ramené à votre position précédente."
     setgroup: "Votre groupe d'utilisateurs est désormais {group}."
     simulate:
@@ -285,9 +283,6 @@ fr:
       configuration: "Configuration"
       compatibility: "Compatibilité"
       cami: "Autres addons"
-    manage_plugins:
-      name: "Gestionnaire de plugins"
-      description: "Permet d'activer et de désactiver des plugins."
     no_description: "Aucune description."
     physgun:
       name: "Physgun"
@@ -350,7 +345,7 @@ fr:
     user: "Le rang de base, attribué automatiquement au joueur."
     assistant: "Un rang de l'équipe disposant des outils de modération de base, comme l'expulsion, le bannissement, l'invisibilité et le noclip."
     gamemaster: "Un rang de confiance de l'équipe qui anime le monde du jeu, avec les outils d'apparition, d'objets, d'argent et de level design."
-    admin: "Le rang le plus élevé de l'équipe, avec accès à tout, y compris la configuration, les permissions et les plugins."
+    admin: "Le rang le plus élevé de l'équipe, avec accès à tout, y compris la configuration et les permissions."
   ui:
     admin:
       player_management: "Gestion des joueurs"
@@ -417,27 +412,6 @@ fr:
         offline: "Hors ligne"
         demote: "Rétrograder"
         demote_message: "Voulez-vous vraiment rétrograder {name} de {role} au rang d'utilisateur ?"
-      plugins:
-        title: "Plugins"
-        notice: "L'activation ou la désactivation d'un plugin ne prend effet qu'après le redémarrage du serveur ou un changement de carte. D'ici là, un plugin désactivé reste chargé et un plugin activé reste inactif."
-        enabled: "Activé. Cliquez pour le désactiver."
-        disabled: "Désactivé. Cliquez pour l'activer."
-        author: "Auteur : {author}"
-        depends: "Dépend de : {plugins}"
-        required_by: "Requis par : {plugins}"
-        state:
-          loaded: "Chargé"
-          disabled: "Non chargé : désactivé"
-          dependency: "Non chargé : un plugin dont il dépend n'est pas disponible"
-          environment: "Non chargé : non prévu pour cet environnement"
-          unknown: "Non chargé"
-        restart:
-          disabled: "désactivé après le redémarrage"
-          enabled: "activé après le redémarrage"
-        force:
-          title: "Désactiver un plugin requis"
-          message: "{plugin} est requis par : {plugins}. Tout ce qui en dépend ne sera pas chargé non plus, et le schéma risque de ne plus fonctionner sans lui. Le désactiver quand même ?"
-          confirm: "Désactiver quand même"
     cmd_desc:
       usage: "Syntaxe :"
       aliases: "Alias :"

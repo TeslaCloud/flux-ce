@@ -251,8 +251,6 @@ es:
       revoked: "Te han denegado el permiso {permission}."
       reset: "Tu permiso {permission} se ha restablecido a lo que permite tu rol."
     player_connected: "{name} se ha conectado al servidor."
-    plugin_disabled: "{player} ha desactivado el plugin {plugin}. Seguirá cargado hasta que se reinicie el servidor."
-    plugin_enabled: "{player} ha activado el plugin {plugin}. Se cargará cuando se reinicie el servidor."
     return: Has vuelto a tu posición anterior.
     setgroup: Tu grupo de usuario se ha cambiado a {group}.
     simulate:
@@ -285,9 +283,6 @@ es:
       configuration: Configuración
       compatibility: Compatibilidad
       cami: Otros addons
-    manage_plugins:
-      name: Gestor de plugins
-      description: Da acceso para desactivar y activar plugins.
     no_description: Sin descripción.
     physgun:
       name: Physgun
@@ -350,7 +345,7 @@ es:
     user: El rango base que se da automáticamente al jugador.
     assistant: Un rango de staff con las herramientas básicas de moderación, como expulsar, banear, volverse invisible y noclip.
     gamemaster: Un rango de staff de confianza que dirige el mundo del juego, con las herramientas de spawn, objetos, dinero y diseño de niveles.
-    admin: El rango de staff más alto, con acceso a todo, incluidos los ajustes, los permisos y los plugins.
+    admin: El rango de staff más alto, con acceso a todo, incluidos los ajustes y los permisos.
   ui:
     admin:
       player_management: Gestión de jugadores
@@ -417,27 +412,6 @@ es:
         offline: Desconectado
         demote: Degradar
         demote_message: "¿Seguro que quieres degradar a {name} de {role} a usuario?"
-      plugins:
-        title: Plugins
-        notice: Desactivar o activar un plugin solo surte efecto cuando el servidor se reinicia o cambia de mapa. Hasta entonces, un plugin desactivado sigue cargado y uno activado sigue sin cargarse.
-        enabled: Activado. Haz clic para desactivarlo.
-        disabled: Desactivado. Haz clic para activarlo.
-        author: "Autor: {author}"
-        depends: "Depende de: {plugins}"
-        required_by: "Necesario para: {plugins}"
-        state:
-          loaded: Cargado
-          disabled: "No cargado: desactivado"
-          dependency: "No cargado: un plugin del que depende no está disponible"
-          environment: "No cargado: no está pensado para este entorno"
-          unknown: No cargado
-        restart:
-          disabled: "desactivado tras el reinicio"
-          enabled: "activado tras el reinicio"
-        force:
-          title: Desactivar un plugin necesario
-          message: "{plugin} es necesario para: {plugins}. Todo lo que dependa de él tampoco se cargará, y el schema puede romperse sin él. ¿Desactivarlo de todos modos?"
-          confirm: Desactivar de todos modos
     cmd_desc:
       usage: "Sintaxis:"
       aliases: "Alias:"

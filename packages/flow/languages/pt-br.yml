@@ -55,9 +55,6 @@ pt-br:
       not_a_table: O valor desta configuração precisa ser uma lista!
       not_a_color: O valor desta configuração precisa ser uma cor!
       no_default: Esta configuração não tem valor padrão!
-    plugin:
-      unknown: Esse plugin não existe!
-      required: "Este plugin não pode ser desativado, ele é exigido por: {plugins}"
     invalid_time: "'{time}' não pôde ser interpretado como tempo!"
     invalid_value: "Você informou um valor de argumento inválido!"
     invalid_amount: Você informou uma quantidade inválida!

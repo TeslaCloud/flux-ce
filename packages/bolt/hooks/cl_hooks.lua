@@ -1,7 +1,6 @@
 --- Client-side hooks of Bolt, registered as `Bolt`: the Admin entry of the tab menu and its
--- pages, keeping the config editor, the plugin manager, the permission editor and the player
--- management page up to date with the server, fullbright rendering and the voice permission
--- check.
+-- pages, keeping the config editor, the permission editor and the player management page up
+-- to date with the server, fullbright rendering and the voice permission check.
 
 local IsValid = IsValid
 
@@ -12,8 +11,7 @@ local admin_pages = {
   { 'admin_player_management', 'ui.admin.player_management', 'manage_permissions' },
   { 'admin_staff_list', 'ui.admin.staff.title', 'manage_permissions' },
   { 'admin_ban_list', 'ui.admin.bans.title', 'ban' },
-  { 'admin_config_editor', 'ui.admin.config_editor' },
-  { 'admin_plugin_manager', 'ui.admin.plugins.title', 'manage_plugins' }
+  { 'admin_config_editor', 'ui.admin.config_editor' }
 }
 
 local hooks = {}
@@ -53,12 +51,12 @@ function hooks:AddTabMenuItems(menu)
   })
 end
 
---- Adds Bolt's pages to the admin panel: player management, the staff list, the ban list,
--- the config editor and the plugin manager. Each one asks for the permission that opens it:
--- `manage_permissions` for the player management and the staff pages, whose changes the
--- server checks against the permissions of the commands that make the same changes (`role`,
--- `permission` and `charpermission`), `ban` for the ban list, the permission named by
--- `Config.permission` for the config editor and `manage_plugins` for the plugin manager.
+--- Adds Bolt's pages to the admin panel: player management, the staff list, the ban list and
+-- the config editor. Each one asks for the permission that opens it: `manage_permissions` for
+-- the player management and the staff pages, whose changes the server checks against the
+-- permissions of the commands that make the same changes (`role`, `permission` and
+-- `charpermission`), `ban` for the ban list and the permission named by `Config.permission`
+-- for the config editor.
 -- @param panel [Panel the admin panel]
 -- @param _sidebar [Panel the admin panel's sidebar]
 function hooks:AddAdminMenuItems(panel, _sidebar)
@@ -84,10 +82,6 @@ function hooks:ThemeLoaded(current_theme)
 
   current_theme:add_panel('admin_config_editor', function(_id, parent, ...)
     return vgui.Create('fl_config_editor', parent)
-  end)
-
-  current_theme:add_panel('admin_plugin_manager', function(_id, parent, ...)
-    return vgui.Create('fl_plugin_manager', parent)
   end)
 end
 
@@ -115,16 +109,6 @@ end
 function hooks:ConfigPendingReceived(key, _is_pending, _value)
   if IsValid(Bolt.config_editor) then
     Bolt.config_editor:update_config(key)
-  end
-end
-
---- Rebuilds the list of the plugin manager, if it is open, when the server reports that a
--- plugin has been disabled or enabled.
--- @param _id [String normalized ID of the plugin]
--- @param _disabled [Boolean true if the plugin will be disabled after the restart]
-function hooks:PluginStateChanged(_id, _disabled)
-  if IsValid(Bolt.plugin_manager) then
-    Bolt.plugin_manager:rebuild()
   end
 end
 

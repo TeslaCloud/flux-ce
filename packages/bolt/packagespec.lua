@@ -7,7 +7,7 @@ Package:describe(function(s)
                   'answers the permission checks of Flux with them, the permissions set on the player '..
                   'and on their active character included, keeps bans in the database, and adds the '..
                   'commands and the Admin entry of the tab menu with which staff manage players, roles, '..
-                  'permissions, bans, configs and plugins.'
+                  'permissions, bans and configs.'
   s.authors     = { 'TeslaCloud Studios', 'Luna Fox' }
   s.email       = 'support@teslacloud.net'
   s.file        = 'shared.lua'

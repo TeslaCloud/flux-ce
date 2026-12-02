@@ -55,9 +55,6 @@ fr:
       not_a_table: "La valeur de ce paramètre doit être une liste !"
       not_a_color: "La valeur de ce paramètre doit être une couleur !"
       no_default: "Ce paramètre n'a pas de valeur par défaut !"
-    plugin:
-      unknown: "Ce plugin n'existe pas !"
-      required: "Ce plugin ne peut pas être désactivé, il est requis par : {plugins}"
     invalid_time: "« {time} » n'a pas pu être interprété comme une durée !"
     invalid_value: "Vous avez indiqué une valeur d'argument invalide !"
     invalid_amount: "Vous avez indiqué une quantité invalide !"

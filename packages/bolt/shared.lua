@@ -25,8 +25,8 @@
 -- guns and spawning props, and `IsAdmin` is true for them. Gamemasters also get the tools that
 -- run the game world, such as spawning NPCs, vehicles and weapons, handing out items and money,
 -- and managing areas, map scenes and spawn points, and `IsSuperAdmin` is true for them.
--- Administrators may do anything, including editing the configuration, permissions and
--- plugins, managing roles and restarting the server.
+-- Administrators may do anything, including editing the configuration and permissions,
+-- managing roles and restarting the server.
 --
 -- Bans are stored in the database and checked whenever a player connects. Staff manage
 -- players with Bolt's commands, such as `/ban add|remove`, `/role set|remove`,
@@ -39,7 +39,7 @@
 -- `lib/sv_simulation.lua`). Staff also have the Admin entry of the tab menu, which holds the
 -- player management page (role and permission editor, for players and their active
 -- characters), the staff page (everybody with a role above `user`, connected or not), the ban
--- list, the config editor and the plugin manager.
+-- list and the config editor.
 --
 -- Plugins and the schema extend Bolt by registering permissions, by shipping role files in a
 -- `roles` folder, and by adding pages to the admin panel from the `AddAdminMenuItems` hook. A

@@ -138,8 +138,8 @@ function hooks:RegisterConditions()
 end
 
 --- Registers the built-in permissions: tools, spawning, voice, context menu, noclip,
--- management of permissions, configs and plugins, and the staff / admin / super admin
--- compatibility levels.
+-- management of permissions and configs, and the staff / admin / super admin compatibility
+-- levels.
 function hooks:RegisterPermissions()
   Bolt:register_permission('physgun', nil, nil, 'permission.categories.tools')
   Bolt:register_permission('toolgun', nil, nil, 'permission.categories.tools')
@@ -160,8 +160,6 @@ function hooks:RegisterPermissions()
 
   Bolt:register_permission('manage_permissions', nil, nil, 'permission.categories.player_management')
   Bolt:register_permission('manage_configuration', nil, nil, 'permission.categories.configuration')
-
-  Bolt:register_permission('manage_plugins', nil, nil, 'permission.categories.server_management')
 
   Bolt:register_permission('staff', nil, nil, 'permission.categories.compatibility')
   Bolt:register_permission('moderate', nil, nil, 'permission.categories.compatibility')

@@ -1,8 +1,8 @@
 --- The Administrator role (`admin`): based on `gamemaster`, with an immunity of 300. This
 -- file defines the role's default permissions. `allow_anything` already lets administrators
 -- do anything; the permissions listed after it are the defaults that stop at this role: the
--- configuration, the permission editor and the plugin manager, and the commands that manage
--- roles, permissions (of players and of characters), levels and the server.
+-- configuration and the permission editor, and the commands that manage roles, permissions
+-- (of players and of characters), levels and the server.
 
 ROLE.name = 'Administrator'
 ROLE.description = 'role.admin'
@@ -18,7 +18,6 @@ function ROLE:define_permissions()
 
   can 'manage_configuration'
   can 'manage_permissions'
-  can 'manage_plugins'
 
   can 'role'
   can 'permission'

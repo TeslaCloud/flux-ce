@@ -251,8 +251,6 @@ en:
       revoked: "You have been denied the {permission} permission."
       reset: "Your {permission} permission has been reset to what your role allows."
     player_connected: "{name} has connected to the server."
-    plugin_disabled: "{player} has disabled the {plugin} plugin. It stays loaded until the server restarts."
-    plugin_enabled: "{player} has enabled the {plugin} plugin. It will be loaded after the server restarts."
     return: You have been returned to your previous position.
     setgroup: Your usergroup was set to {group}.
     simulate:
@@ -285,9 +283,6 @@ en:
       configuration: Configuration
       compatibility: Compatibility
       cami: Other addons
-    manage_plugins:
-      name: Plugin manager
-      description: Grants access to disable and enable plugins.
     no_description: No description provided.
     physgun:
       name: Physgun
@@ -350,7 +345,7 @@ en:
     user: The base rank that is automatically given to the player.
     assistant: A staff rank with the basic moderation tools, such as kicking, banning, vanishing and noclip.
     gamemaster: A trusted staff rank that runs the game world, with the spawning, item, money and level design tools.
-    admin: The highest staff rank, with access to everything, including the configuration, permissions and plugins.
+    admin: The highest staff rank, with access to everything, including the configuration and permissions.
   ui:
     admin:
       player_management: Player management
@@ -417,27 +412,6 @@ en:
         offline: Offline
         demote: Demote
         demote_message: "Are you sure that you want to demote {name} from {role} to user?"
-      plugins:
-        title: Plugins
-        notice: Disabling or enabling a plugin only takes effect after the server restarts or changes the map. Until then a disabled plugin stays loaded, and an enabled one stays out.
-        enabled: Enabled. Click to disable.
-        disabled: Disabled. Click to enable.
-        author: "Author: {author}"
-        depends: "Depends on: {plugins}"
-        required_by: "Required by: {plugins}"
-        state:
-          loaded: Loaded
-          disabled: "Not loaded: disabled"
-          dependency: "Not loaded: a plugin it depends on is not available"
-          environment: "Not loaded: not meant for this environment"
-          unknown: Not loaded
-        restart:
-          disabled: "disabled after the restart"
-          enabled: "enabled after the restart"
-        force:
-          title: Disable a required plugin
-          message: "{plugin} is required by: {plugins}. Whatever depends on it will not be loaded either, and the schema may break without it. Disable it anyway?"
-          confirm: Disable anyway
     cmd_desc:
       usage: "Syntax:"
       aliases: "Aliases:"
