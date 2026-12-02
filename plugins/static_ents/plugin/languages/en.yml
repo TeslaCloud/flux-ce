@@ -27,8 +27,8 @@ en:
     static:
       added: You have added a static entity!
       removed: You have removed this static entity!
-      overlay_on: The removed static entities are now shown.
-      overlay_off: The removed static entities are no longer shown.
+      overlay_on: The removed static entities are shown.
+      overlay_off: The removed static entities are hidden.
       restored: You have brought back this static entity.
       deleted: You have deleted this static entity for good.
       purged:
@@ -36,8 +36,8 @@ en:
         "2": "You have deleted {count} removed static entities for good."
   ui:
     static:
-      removed: "{class}, removed on {time}"
-      removed_by: "{class}, removed by {name} on {time}"
+      removed: "{class}, removed {time}"
+      removed_by: "{class}, removed by {name} {time}"
       purge:
         title: Delete removed entities
         message:

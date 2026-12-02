@@ -3,8 +3,11 @@
 -- A copy is the duplicator copy of the entity (`duplicator.CopyEntTable`), which holds the whole
 -- Lua table of the entity, without its class, model, position and angles, which have columns of
 -- their own, and without what cannot be stored as JSON: functions, entities, other userdata and
--- tables that contain themselves. A fingerprint is a hash of an encoding with sorted keys and
--- numbers rounded to a thousandth, so that two equal copies always have the same one.
+-- tables that contain themselves. A fingerprint is a hash of an encoding with sorted keys,
+-- numbers rounded to a thousandth without the sign of a zero and angles brought into the range
+-- from -180 to 180, so that two equal copies always have the same one. The sleep state of the
+-- physics objects is kept in the copy, so that a prop that was at rest is spawned at rest, but
+-- left out of the fingerprint, since it changes on its own.
 
 if !StaticEnts then
   PLUGIN:set_global('StaticEnts')
@@ -16,6 +19,7 @@ local format = string.format
 local concat = table.concat
 local sort = table.sort
 local huge = math.huge
+local round = math.Round
 
 local whitelisted_ents = StaticEnts.whitelisted_ents or {
   gmod_light                = true,
@@ -100,6 +104,25 @@ local function compare_keys(a, b)
   return a < b
 end
 
+--- Returns a number rounded to a thousandth, with no sign on a zero.
+-- @param value [Number]
+-- @return [Number]
+local function canonical_number(value)
+  value = round(value, 3)
+
+  return value == 0 ? 0 : value
+end
+
+--- Returns an angle component rounded to a thousandth and brought into the range above -180
+-- up to 180, so that -180 and 180 are the same.
+-- @param value [Number degrees]
+-- @return [Number]
+local function canonical_degrees(value)
+  value = canonical_number(value) % 360
+
+  return value > 180 ? canonical_number(value - 360) : value
+end
+
 --- Appends the encoding of a storable value to a buffer.
 -- @param value [Any a value returned by `storable`]
 -- @param buffer [List<String>]
@@ -107,15 +130,17 @@ local function encode(value, buffer)
   local kind = type(value)
 
   if kind == 'number' then
-    buffer[#buffer + 1] = format('%.3f', value)
+    buffer[#buffer + 1] = format('%.3f', canonical_number(value))
   elseif kind == 'string' then
     buffer[#buffer + 1] = format('%q', value)
   elseif kind == 'boolean' then
     buffer[#buffer + 1] = value ? 'true' : 'false'
   elseif kind == 'Vector' then
-    buffer[#buffer + 1] = format('V(%.3f,%.3f,%.3f)', value.x, value.y, value.z)
+    buffer[#buffer + 1] = format('V(%.3f,%.3f,%.3f)', canonical_number(value.x), canonical_number(value.y),
+      canonical_number(value.z))
   elseif kind == 'Angle' then
-    buffer[#buffer + 1] = format('A(%.3f,%.3f,%.3f)', value.p, value.y, value.r)
+    buffer[#buffer + 1] = format('A(%.3f,%.3f,%.3f)', canonical_degrees(value.p), canonical_degrees(value.y),
+      canonical_degrees(value.r))
   elseif kind == 'table' then
     local keys = {}
 
@@ -138,9 +163,9 @@ local function encode(value, buffer)
   end
 end
 
---- Returns the fingerprint of a storable value: the SHA-256 hash of its encoding with sorted keys
--- and numbers rounded to a thousandth. Equal values have equal fingerprints whatever order
--- `pairs` gives their keys in.
+--- Returns the fingerprint of a storable value: the SHA-256 hash of its canonical encoding, see
+-- the file's description. Equal values have equal fingerprints whatever order `pairs` gives
+-- their keys in.
 -- @param value [Any a value returned by `StaticEnts:storable`]
 -- @return [String 64 hexadecimal digits]
 function StaticEnts:fingerprint(value)
@@ -154,7 +179,7 @@ end
 --- Copies a static entity the way its row stores it: the class, the model, the position, the
 -- angles and the storable rest of its duplicator copy, after the `AdjustStaticEntityCopy`
 -- handlers have taken out what they store elsewhere. The sleep state of the physics objects is
--- left out, since it changes on its own.
+-- left out of the fingerprint.
 -- @param entity [Entity]
 -- @return [Map the column values of the row (entity_class, model, pos_x, pos_y, pos_z, pitch,
 --   yaw, roll and data), String the fingerprint of the copy]
@@ -171,15 +196,17 @@ function StaticEnts:copy(entity)
   -- written to it, before its fingerprint is taken. Handlers remove from the copy, in place, the
   -- fields that they store elsewhere; only fields of the copy itself may be changed, since its
   -- tables are those of the entity. The class, the model, the position, the angles and the
-  -- `static_id` field are not in the copy.
+  -- row id of the entity are not in the copy.
   -- @param entity [Entity The static entity]
   -- @param data [Map The duplicator copy of the entity]
   hook.Run('AdjustStaticEntityCopy', entity, copy)
 
   local data = self:storable(copy)
+  local sleeping = {}
 
-  for _, physics in pairs(istable(data.PhysicsObjects) and data.PhysicsObjects or {}) do
-    if istable(physics) then
+  for key, physics in pairs(istable(data.PhysicsObjects) and data.PhysicsObjects or {}) do
+    if istable(physics) and physics.Sleep != nil then
+      sleeping[key] = physics.Sleep
       physics.Sleep = nil
     end
   end
@@ -195,6 +222,28 @@ function StaticEnts:copy(entity)
     roll = ang.r,
     data = data
   }
+  local fingerprint = self:fingerprint({ columns.entity_class, columns.model or false, pos, ang, data })
 
-  return columns, self:fingerprint(columns)
+  for key, asleep in pairs(sleeping) do
+    data.PhysicsObjects[key].Sleep = asleep
+  end
+
+  return columns, fingerprint
+end
+
+--- Puts the physics objects of a spawned static entity to sleep that were at rest when it was
+-- copied, so that a prop which lay still is not woken by being spawned and does not settle
+-- again.
+-- @param entity [Entity]
+-- @param data [Map the data of its row]
+function StaticEnts:restore_sleep(entity, data)
+  if !istable(data.PhysicsObjects) then return end
+
+  for key, physics in pairs(data.PhysicsObjects) do
+    local object = istable(physics) and physics.Sleep and entity:GetPhysicsObjectNum(tonumber(key) or -1)
+
+    if IsValid(object) then
+      object:Sleep()
+    end
+  end
 end

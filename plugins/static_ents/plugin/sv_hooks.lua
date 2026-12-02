@@ -1,7 +1,8 @@
 --- Server side of the Static Entities plugin: turns Sandbox's own persistence off, loads the
 -- static entities when the framework loads its data, writes them when it saves its data and
 -- before a map cleanup, spawns them again after it, marks the row of a static entity that is
--- removed and handles the requests to make an entity static.
+-- removed, handles the requests to make an entity static and turns the overlay of the removed
+-- static entities off for a player who leaves.
 
 hook.Remove('ShutDown', 'SavePersistenceOnShutdown')
 hook.Remove('PersistenceSave', 'PersistenceSave')
@@ -39,8 +40,8 @@ function StaticEnts:PostCleanupMap()
   hook.Run('PersistenceLoad')
 end
 
---- Writes what has changed of the static entities, see `StaticEnts:flush`. Runs the
--- PreSavePersistence hook first and the PostSavePersistence hook once the writes have been
+--- Writes what has changed of the static entities all at once, see `StaticEnts:flush`. Runs
+-- the PreSavePersistence hook first and the PostSavePersistence hook once the writes have been
 -- started. Does nothing until the data of the server has loaded.
 function StaticEnts:PersistenceSave()
   if !Flux.data_loaded then return end
@@ -70,7 +71,7 @@ end
 function StaticEnts:EntityRemoved(entity)
   if Flux.shutting_down or self.cleaning_up or !Flux.data_loaded then return end
 
-  if entity.static_id or self.inserting[entity] then
+  if self:get_static_id(entity) or self.inserting[entity] then
     self:remove(entity)
   end
 end
@@ -118,12 +119,27 @@ function StaticEnts:PlayerSetEntityStatic(actor, is_static)
   actor:notify(is_static ? 'notification.static.added' : 'notification.static.removed')
 end
 
---- Runs the PersistenceSave hook whenever the framework saves its data, which it also does
--- when the server shuts down or changes the map.
+--- Writes what has changed of the static entities whenever the framework saves its data. The
+-- periodic save checks them a few at a time over the following ticks, see
+-- `StaticEnts:flush_gradually`; the save while the server shuts down or changes the map and
+-- the one when the last player leaves, after which the empty server stops thinking, run the
+-- PersistenceSave hook, which writes them all at once.
 function StaticEnts:SaveData()
-  --- Sandbox's `PersistenceSave` hook, run by the plugin in place of Sandbox whenever the
-  -- framework saves its data, the shutdown included, and right before a map cleanup.
-  -- Handlers save their persistent entities; the plugin's own handler writes the static
-  -- entities.
+  if !Flux.shutting_down and player.GetCount() > 1 then
+    self:flush_gradually()
+
+    return
+  end
+
+  --- Sandbox's `PersistenceSave` hook, run by the plugin in place of Sandbox when the framework
+  -- saves its data while the server shuts down or changes the map or when the last player
+  -- leaves, and right before a map cleanup. Handlers save their persistent entities; the
+  -- plugin's own handler writes the static entities.
   hook.Run('PersistenceSave')
+end
+
+--- Forgets that a player who leaves has the overlay of the removed static entities turned on.
+-- @param actor [Player]
+function StaticEnts:PlayerDisconnected(actor)
+  self.removed_viewers[actor] = nil
 end

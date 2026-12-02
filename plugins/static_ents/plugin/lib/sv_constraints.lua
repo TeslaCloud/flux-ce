@@ -1,14 +1,17 @@
 --- The constraints between static entities, such as welds and ropes. A constraint has no
 -- identity of its own, so it is known by its fingerprint: a hash of its type and of its table
 -- from `constraint.GetTable`, in which every entity is the id of its row and every reference to
--- an entity is left out. The constraints of the map are loaded once, with their members, into
--- `StaticEnts.constraints` (row id to `StaticConstraint`, whose `members` field lists the row ids
--- of the entities it holds), and created again whenever all of their entities are spawned.
+-- an entity and every field that is false is left out, since the duplicator creates a constraint
+-- with false for each argument that its table lacks. Equal constraints between the same
+-- entities, such as two ropes, have the same fingerprint and a row each. The constraints of the
+-- map are loaded once, with their members, into `StaticEnts.constraints` (row id to
+-- `StaticConstraint`, whose `members` field lists the row ids of the entities it holds), and
+-- created again whenever all of their entities are spawned.
 --
--- A flush inserts the live constraints between static entities that have no row and deletes the
--- rows that no live constraint matches, and the second row of a constraint that has two, as long
--- as all of their entities are in the world and none of them is removed: the rows of a
--- constraint that holds a removed entity wait for it to be restored.
+-- A flush inserts a row for every live constraint between static entities beyond the rows of
+-- its fingerprint and deletes the rows beyond the live constraints of theirs, as long as all of
+-- their entities are in the world and none of them is removed: the rows of a constraint that
+-- holds a removed entity wait for it to be restored.
 
 if !StaticEnts then
   PLUGIN:set_global('StaticEnts')
@@ -113,7 +116,7 @@ local function copy_constraint(con)
   local members, seen = {}, {}
 
   for key, value in pairs(con) do
-    if key != 'Constraint' and key != 'Entity' then
+    if key != 'Constraint' and key != 'Entity' and value != false then
       data[key] = value
     end
   end
@@ -124,12 +127,12 @@ local function copy_constraint(con)
       LPos = entry.LPos,
       WPos = entry.WPos,
       Length = entry.Length,
-      World = entry.World
+      World = entry.World or nil
     }
 
     if !entry.World then
       local member = entry.Entity
-      local id = IsValid(member) and member:GetPersistent() and member.static_id
+      local id = IsValid(member) and member:GetPersistent() and StaticEnts:get_static_id(member)
 
       if !id then return end
 
@@ -149,8 +152,9 @@ local function copy_constraint(con)
   return StaticEnts:storable(data), members
 end
 
---- Returns the live constraints whose entities are all static, by fingerprint.
--- @return [Map<String, Map> constraint_type, data and members of each constraint]
+--- Returns the live constraints whose entities are all static, by fingerprint, with the amount
+-- of equal ones.
+-- @return [Map<String, Map> constraint_type, data, members and count of each constraint]
 local function collect_live()
   local live = {}
   local seen = {}
@@ -166,11 +170,14 @@ local function collect_live()
           local data, members = copy_constraint(con)
 
           if data then
-            live[StaticEnts:fingerprint({ con.Type, data })] = {
-              constraint_type = con.Type,
-              data = data,
-              members = members
-            }
+            local fingerprint = StaticEnts:fingerprint({ con.Type, data })
+            local entry = live[fingerprint]
+
+            if entry then
+              entry.count += 1
+            else
+              live[fingerprint] = { constraint_type = con.Type, data = data, members = members, count = 1 }
+            end
           end
         end
       end
@@ -217,8 +224,9 @@ local function destroy(record)
   end)
 end
 
---- Inserts the row of a live constraint and then the rows of its members. A constraint whose
--- members cannot be written is deleted again; the next flush inserts it once more.
+--- Inserts the row of a live constraint and then the rows of its members, counting it in
+-- `StaticEnts.constraints_inserting` until it is done. A constraint whose members cannot be
+-- written is deleted again; the next flush inserts it once more.
 -- @param fingerprint [String]
 -- @param entry [Map constraint_type, data and members of the constraint]
 local function insert(fingerprint, entry)
@@ -229,10 +237,16 @@ local function insert(fingerprint, entry)
   record.data = entry.data
   record.fingerprint = fingerprint
 
-  constraints_inserting[fingerprint] = true
+  constraints_inserting[fingerprint] = (constraints_inserting[fingerprint] or 0) + 1
+
+  local function done()
+    local count = constraints_inserting[fingerprint] - 1
+
+    constraints_inserting[fingerprint] = count > 0 ? count : nil
+  end
 
   local function fail(error_text)
-    constraints_inserting[fingerprint] = nil
+    done()
 
     ErrorNoHalt('Static Entities - A static constraint could not be inserted: '..tostring(error_text)..'\n')
   end
@@ -254,7 +268,7 @@ local function insert(fingerprint, entry)
       unique_by = { 'static_constraint_id', 'static_entity_id' },
       returning = false
     }, function()
-      constraints_inserting[fingerprint] = nil
+      done()
 
       record.static_constraint_entities = nil
       record.members = entry.members
@@ -276,16 +290,19 @@ function StaticEnts:flush_constraints()
 
   for _, record in pairs(constraints) do
     local fingerprint = record.fingerprint
+    local count = stored[fingerprint] or 0
 
-    if (live[fingerprint] and !stored[fingerprint]) or !is_gone(record) then
-      stored[fingerprint] = true
+    if count < (live[fingerprint]?.count or 0) or !is_gone(record) then
+      stored[fingerprint] = count + 1
     else
       destroy(record)
     end
   end
 
   for fingerprint, entry in pairs(live) do
-    if !stored[fingerprint] and !constraints_inserting[fingerprint] then
+    local missing = entry.count - (stored[fingerprint] or 0) - (constraints_inserting[fingerprint] or 0)
+
+    for _ = 1, missing do
       insert(fingerprint, entry)
     end
   end

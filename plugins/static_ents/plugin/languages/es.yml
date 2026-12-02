@@ -36,8 +36,8 @@ es:
         "2": "Has borrado para siempre {count} entidades estáticas eliminadas."
   ui:
     static:
-      removed: "{class}, eliminada el {time}"
-      removed_by: "{class}, eliminada por {name} el {time}"
+      removed: "{class}, eliminada {time}"
+      removed_by: "{class}, eliminada por {name} {time}"
       purge:
         title: Borrar entidades eliminadas
         message:

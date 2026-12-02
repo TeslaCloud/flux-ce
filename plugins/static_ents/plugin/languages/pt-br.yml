@@ -36,8 +36,8 @@ pt-br:
         "2": "Você apagou para sempre {count} entidades estáticas removidas."
   ui:
     static:
-      removed: "{class}, removida em {time}"
-      removed_by: "{class}, removida por {name} em {time}"
+      removed: "{class}, removida {time}"
+      removed_by: "{class}, removida por {name} {time}"
       purge:
         title: Apagar entidades removidas
         message:

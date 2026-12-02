@@ -9,6 +9,21 @@ local copied_fields = {
   'currencies', 'inventory'
 }
 
+--- Closes the inventory of an entity for everyone who views it and deletes the inventory from
+-- the server cache.
+-- @param inventory=nil [Inventory]
+local function close_inventory(inventory)
+  if !inventory then return end
+
+  for _, receiver in ipairs(inventory.receivers) do
+    if IsValid(receiver) then
+      Cable.send(receiver, 'fl_inventory_close')
+    end
+  end
+
+  Inventories.stored[inventory.id] = nil
+end
+
 --- Closes the inventory of a removed entity for everyone who views it and deletes the
 -- inventory from the server cache. If the entity is a container, its items are destroyed
 -- or dropped on the ground as well, unless the container keeps them: while the map is
@@ -19,15 +34,7 @@ local copied_fields = {
 function Containers:EntityRemoved(entity)
   local inventory = entity.inventory
 
-  if inventory then
-    for _, receiver in ipairs(inventory.receivers) do
-      if IsValid(receiver) then
-        Cable.send(receiver, 'fl_inventory_close')
-      end
-    end
-
-    Inventories.stored[inventory.id] = nil
-  end
+  close_inventory(inventory)
 
   if !self:is_container(entity) then return end
 
@@ -116,14 +123,8 @@ end
 function Containers:StaticEntitiesLoaded(entities)
   if !self:load_records() then return end
 
-  local by_static_id = {}
-
-  for _, record in pairs(self.records) do
-    by_static_id[record.static_entity_id] = record
-  end
-
   for static_id, entity in pairs(entities) do
-    local record = by_static_id[static_id]
+    local record = self:find_record(static_id)
 
     if record and self:is_container(entity) then
       self:apply_record(entity, record)
@@ -143,25 +144,40 @@ function Containers:StaticEntityAdded(entity, _id)
 end
 
 --- Deals with a container whose static entity has been deleted for good, as with a container
--- that is removed: its items are spilled where it stood or destroyed and the ContainerRemoved
--- hook runs. Its row and its balances have been deleted with the static entity. A container
--- prop that is still in the world as an ordinary prop keeps its items until it is removed.
+-- that is removed: its items are spilled or destroyed and the ContainerRemoved hook runs, with
+-- its money. Its row and its balances have been deleted with the static entity. A container
+-- prop that is still in the world as an ordinary prop spills its items where it stands and
+-- becomes an empty container without a number, name, message, password or money.
 -- @param id [Number the row id of the static entity]
 -- @param static_record [StaticEntity the deleted row of the static entity]
-function Containers:StaticEntityDeleted(id, static_record)
+-- @param entity=nil [Entity the prop that was made unstatic, if it is still in the world]
+function Containers:StaticEntityDeleted(id, static_record, entity)
   local record = self:find_record(id)
 
   if !record then return end
 
   local container_id = record.id
+  local origin = Vector(static_record.pos_x, static_record.pos_y, static_record.pos_z)
+  local inventory, balances = nil, record.balances
+  local item_ids = {}
 
   self:forget_record(record)
 
-  for _, entity in ents.Iterator() do
-    if entity.container_id == container_id and self:is_container(entity) then return end
-  end
+  if IsValid(entity) and entity.container_id == container_id and self:is_container(entity) then
+    inventory = entity.inventory
+    balances = entity.currencies
+    origin = entity:WorldSpaceCenter()
+    item_ids = inventory and inventory:get_items_ids() or {}
 
-  local item_ids = {}
+    close_inventory(inventory)
+
+    for _, field in ipairs(copied_fields) do
+      entity[field] = nil
+    end
+
+    entity:set_nv('fl_currencies', nil)
+    self:update_netvars(entity)
+  end
 
   for _, item_obj in ipairs(self:get_pending_items(container_id)) do
     item_ids[#item_ids + 1] = item_obj.instance_id
@@ -169,9 +185,7 @@ function Containers:StaticEntityDeleted(id, static_record)
 
   self.pending[container_id] = nil
 
-  local origin = Vector(static_record.pos_x, static_record.pos_y, static_record.pos_z)
-
-  self:handle_removal(container_id, origin, nil, item_ids, record.balances)
+  self:handle_removal(container_id, origin, inventory, item_ids, balances)
 end
 
 --- Keeps what the rows of a container hold, its inventory and its money out of the copy of its
@@ -227,20 +241,24 @@ function Containers:CanEntityContainMoney(object)
 end
 
 --- Writes the balance of a container in a currency now, inside the transaction that writes
--- money moved between the container and another holder, see `Containers:save_balance`.
+-- money moved between the container and another holder, see `Containers:save_balance`. A
+-- container without a number writes nothing here: it gets one when its money changes, and its
+-- balances are written with its row.
 -- @param entity [Entity the holder that is not a player]
 -- @param currency [String currency ID in lower case]
 function Containers:SaveEntityMoney(entity, currency)
-  if self:is_container(entity) then
-    self:save_balance(self:get_container_id(entity), currency)
+  local container_id = entity.container_id
+
+  if container_id and self:is_container(entity) then
+    self:save_balance(container_id, currency)
   end
 end
 
---- Remembers the new balance of a container and writes it a second later, see
+--- Remembers the changed balance of a container and writes it a second later, see
 -- `Containers:queue_balance`. A container without a number gets one, and with it a row.
 -- @param entity [Entity the entity whose balance has changed]
 -- @param currency [String currency ID]
--- @param value [Number the new amount]
+-- @param value [Number the amount it has changed to]
 function Containers:EntityMoneyChanged(entity, currency, value)
   if self:is_container(entity) then
     self:queue_balance(self:get_container_id(entity), currency, value)

@@ -12,10 +12,12 @@ local ghost_color = Color(255, 90, 90)
 local aimed_color = Color(255, 220, 90)
 local outline_color = Color(0, 0, 0)
 const ghost_alpha = 0.35
+const ghost_distance_sqr = 4096 * 4096
 const label_distance_sqr = 1536 * 1536
+const label_interval = 10
 
---- Draws the removed static entities as see-through models, or as boxes if they have no model,
--- and a box around the one the local player aims at.
+--- Draws the removed static entities within 4096 units of the view as see-through models, or as
+-- boxes if they have no model, and a box around the one the local player aims at.
 -- @param draw_depth [Boolean whether the depth pass is being drawn]
 -- @param draw_skybox [Boolean whether the skybox is being drawn]
 function StaticEnts:PostDrawTranslucentRenderables(draw_depth, draw_skybox)
@@ -27,6 +29,7 @@ function StaticEnts:PostDrawTranslucentRenderables(draw_depth, draw_skybox)
   if count == 0 then return end
 
   local aimed_id = self.aimed_id
+  local eye_pos = EyePos()
 
   set_blend(ghost_alpha)
 
@@ -34,6 +37,8 @@ function StaticEnts:PostDrawTranslucentRenderables(draw_depth, draw_skybox)
     local entry = removed[i]
     local ghost = entry.ghost
     local aimed = entry.id == aimed_id
+
+    if !aimed and entry.pos:DistToSqr(eye_pos) > ghost_distance_sqr then continue end
 
     if IsValid(ghost) then
       if aimed then
@@ -56,7 +61,8 @@ function StaticEnts:PostDrawTranslucentRenderables(draw_depth, draw_skybox)
   set_blend(1)
 end
 
---- Draws the labels of the removed static entities near the local player.
+--- Draws the labels of the removed static entities near the local player, writing a label
+-- again once it is ten seconds old, so that the time it gives stays right.
 function StaticEnts:HUDPaint()
   local removed = self.removed
   local count = #removed
@@ -66,6 +72,7 @@ function StaticEnts:HUDPaint()
   local eye_pos = EyePos()
   local font = Theme.get_font('text_small')
   local aimed_id = self.aimed_id
+  local now = CurTime()
 
   for i = 1, count do
     local entry = removed[i]
@@ -73,6 +80,11 @@ function StaticEnts:HUDPaint()
 
     if pos:DistToSqr(eye_pos) < label_distance_sqr then
       local screen_pos = pos:ToScreen()
+
+      if entry.label_until <= now then
+        entry.label = self:make_removed_label(entry)
+        entry.label_until = now + label_interval
+      end
 
       if screen_pos.visible then
         local x, y = screen_pos.x, screen_pos.y

@@ -1,8 +1,9 @@
 --- The overlay of the removed static entities on the client. The server sends the removed static
 -- entities of the map to a player who has turned the overlay on; each one is shown where it stood
 -- as a see-through model, kept in `StaticEnts.ghosts`, or as a box if its row has no model, with
--- a label. Ten times a second the client finds the one the local player aims at and tells the
--- server when that changes, so that the commands and the Static tool act on it.
+-- a label that says how long ago it was removed and is written again every ten seconds. Ten
+-- times a second the client finds the one the local player aims at and tells the server when
+-- that changes, so that the commands and the Static tool act on it.
 
 if !StaticEnts then
   PLUGIN:set_global('StaticEnts')
@@ -16,11 +17,12 @@ const aim_interval = 0.1
 const box_mins = Vector(-8, -8, -8)
 const box_maxs = Vector(8, 8, 8)
 
---- Returns the label of a removed static entity: what it is, who removed it and when.
+--- Returns the label of a removed static entity: what it is, who removed it and how long ago.
 -- @param entry [Map the removed entity as the server sends it]
 -- @return [String]
-local function make_label(entry)
-  local arguments = { class = entry.entity_class, name = entry.deleted_by, time = entry.deleted_at }
+function StaticEnts:make_removed_label(entry)
+  local time = Time:format_nice(Time:nice_from_now(entry.removed_at))
+  local arguments = { class = entry.entity_class, name = entry.deleted_by, time = time }
 
   if entry.deleted_by then
     return t('ui.static.removed_by', arguments)
@@ -59,7 +61,7 @@ end
 
 --- Shows the removed static entities that the server has sent, replacing those shown before;
 -- an empty list turns the overlay off.
--- @param list [List<Map> id, entity_class, model, pos, ang, deleted_at and deleted_by of every
+-- @param list [List<Map> id, entity_class, model, pos, ang, removed_for and deleted_by of every
 --   removed entity]
 function StaticEnts:set_removed(list)
   local ghosts = self.ghosts
@@ -85,7 +87,8 @@ function StaticEnts:set_removed(list)
       entry.mins, entry.maxs = box_mins, box_maxs
     end
 
-    entry.label = make_label(entry)
+    entry.removed_at = os.time() - (tonumber(entry.removed_for) or 0)
+    entry.label_until = 0
   end
 
   for id, ghost in pairs(ghosts) do

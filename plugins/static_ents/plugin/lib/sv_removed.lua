@@ -37,10 +37,12 @@ local function name_of(steam_id)
 end
 
 --- Returns what the overlay shows of the removed static entities of the map.
--- @return [List<Map> id, entity_class, model, pos, ang, deleted_at and deleted_by (the name of
---   the player who removed the entity, nil if that is not known) of every removed entity]
+-- @return [List<Map> id, entity_class, model, pos, ang, removed_for (the seconds since the entity
+--   was removed) and deleted_by (the name of the player who removed the entity, nil if that is
+--   not known) of every removed entity]
 function StaticEnts:get_removed_list()
   local list = {}
+  local now = os.time()
 
   for id, record in pairs(self.records) do
     if record.deleted_at != nil then
@@ -50,7 +52,7 @@ function StaticEnts:get_removed_list()
         model = record.model,
         pos = Vector(record.pos_x, record.pos_y, record.pos_z),
         ang = Angle(record.pitch, record.yaw, record.roll),
-        deleted_at = tostring(record.deleted_at),
+        removed_for = now - (time_from_timestamp(record.deleted_at) or now),
         deleted_by = record.deleted_by and name_of(record.deleted_by) or nil
       }
     end
@@ -72,7 +74,32 @@ function StaticEnts:set_removed_visible(actor, visible)
 
   Cable.send(actor, 'fl_static_removed', visible and self:get_removed_list() or {})
 
+  if table.IsEmpty(viewers) then
+    timer.Remove('fl_static_removed_check')
+  elseif !timer.Exists('fl_static_removed_check') then
+    timer.Create('fl_static_removed_check', 1, 0, function()
+      self:check_removed_viewers()
+    end)
+  end
+
   return true
+end
+
+--- Turns the overlay of the removed static entities off for every player who has it on and has
+-- lost the permission to see it, and forgets those who have left. Runs every second while
+-- anyone has the overlay on.
+function StaticEnts:check_removed_viewers()
+  for actor in pairs(viewers) do
+    if !IsValid(actor) then
+      viewers[actor] = nil
+    elseif !self:can_see_removed(actor) then
+      self:set_removed_visible(actor, false)
+    end
+  end
+
+  if table.IsEmpty(viewers) then
+    timer.Remove('fl_static_removed_check')
+  end
 end
 
 --- Turns the overlay of the removed static entities on or off for a player, if they may see

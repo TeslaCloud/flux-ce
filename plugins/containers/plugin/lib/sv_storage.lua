@@ -6,7 +6,7 @@
 -- props whenever they are spawned. The name, the message and the password of a container are
 -- written when they change; a balance is written a second after it has changed, or right away
 -- with `Containers:save_balance`. A write that fails is printed and done again with the next data
--- save.
+-- save. Nothing is written until the data of the server has loaded (`Flux.data_loaded`).
 
 if !Containers then
   PLUGIN:set_global('Containers')
@@ -16,9 +16,11 @@ local pairs = pairs
 local ipairs = ipairs
 
 local records = Containers.records or {}
+local by_static_id = Containers.by_static_id or {}
 local dirty = Containers.dirty or {}
 local unsaved_balances = Containers.unsaved_balances or {}
 Containers.records = records
+Containers.by_static_id = by_static_id
 Containers.dirty = dirty
 Containers.unsaved_balances = unsaved_balances
 
@@ -71,10 +73,12 @@ local function insert(entity)
   assign(record, entity)
 
   records[id] = record
+  by_static_id[record.static_entity_id] = record
 
   record:save(function(success, error_text)
     if !success then
       records[id] = nil
+      by_static_id[record.static_entity_id] = nil
 
       ErrorNoHalt('Containers - Container #'..id..' could not be inserted: '..tostring(error_text)..'\n')
 
@@ -109,6 +113,7 @@ function Containers:load_records()
       record.balances = balances
 
       records[record.id] = record
+      by_static_id[record.static_entity_id] = record
     end
   end
 
@@ -125,6 +130,7 @@ function Containers:load_records()
 
     if failed then
       table.Empty(records)
+      table.Empty(by_static_id)
 
       return false
     end
@@ -139,11 +145,7 @@ end
 -- @param static_id [Number row id of the static entity]
 -- @return [Container the row, nil if the static entity is no container]
 function Containers:find_record(static_id)
-  for _, record in pairs(records) do
-    if record.static_entity_id == static_id then
-      return record
-    end
-  end
+  return by_static_id[static_id]
 end
 
 --- Checks whether the static entity of a container is removed. Its row, its balances and its
@@ -178,9 +180,11 @@ end
 --- Writes the row of a container now: its name, its message and its password. A container prop
 -- without a number gets one, and one that is no static entity yet is made static with
 -- `StaticEnts:save`, whose StaticEntityAdded hook inserts the row of the container once the row
--- of the static entity is there.
+-- of the static entity is there. Does nothing until the data of the server has loaded.
 -- @param entity [Entity the container prop]
 function Containers:save_container(entity)
+  if !Flux.data_loaded then return end
+
   local id = entity.container_id
 
   if !id then
@@ -196,19 +200,19 @@ function Containers:save_container(entity)
   if record then
     assign(record, entity)
     write(record)
-  elseif entity.static_id then
+  elseif StaticEnts:get_static_id(entity) then
     insert(entity)
   else
     StaticEnts:save(entity)
   end
 end
 
---- Remembers the new balance of a container in a currency and writes it a second from now, so
+--- Remembers the changed balance of a container in a currency and writes it a second from now, so
 -- that the changes of that second are written once. A container without a row writes its
--- balances when its row is inserted.
+-- balances when its row is inserted. Nothing is written until the data of the server has loaded.
 -- @param container_id [Number]
 -- @param currency_id [String]
--- @param amount [Number the new balance]
+-- @param amount [Number the balance it has changed to]
 function Containers:queue_balance(container_id, currency_id, amount)
   local record = records[container_id]
 
@@ -229,10 +233,13 @@ end
 -- `container_currencies`, and cancels the write that `Containers:queue_balance` has queued for
 -- it. This is the only place that writes a balance of a container; the SaveEntityMoney handler
 -- calls it inside the transaction that writes money moved between a container and another
--- holder. A balance whose write fails is written again with the next data save.
+-- holder. A balance whose write fails is written again with the next data save. Does nothing
+-- until the data of the server has loaded.
 -- @param container_id [Number]
 -- @param currency_id [String]
 function Containers:save_balance(container_id, currency_id)
+  if !Flux.data_loaded then return end
+
   timer.Remove('fl_container_balance_'..container_id..'_'..currency_id)
 
   local record = records[container_id]
@@ -275,18 +282,20 @@ function Containers:flush()
     end
   end
 
-  for container_id, currencies in pairs(unsaved_balances) do
+  for _, container_id in ipairs(table.GetKeys(unsaved_balances)) do
+    local currencies = unsaved_balances[container_id]
+
+    unsaved_balances[container_id] = nil
+
     for currency_id in pairs(currencies) do
       self:save_balance(container_id, currency_id)
     end
-
-    unsaved_balances[container_id] = nil
   end
 
   for _, entity in ents.Iterator() do
     local id = entity.container_id
 
-    if id and entity.static_id and !records[id] and self:is_container(entity) then
+    if id and !records[id] and self:is_container(entity) and StaticEnts:get_static_id(entity) then
       insert(entity)
     end
   end
@@ -303,6 +312,7 @@ function Containers:forget_record(record)
   end
 
   records[id] = nil
+  by_static_id[record.static_entity_id] = nil
   dirty[id] = nil
   unsaved_balances[id] = nil
 end

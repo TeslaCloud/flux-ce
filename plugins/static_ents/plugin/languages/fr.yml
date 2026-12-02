@@ -36,8 +36,8 @@ fr:
         "2": "Vous avez supprimé définitivement {count} entités statiques retirées."
   ui:
     static:
-      removed: "{class}, retirée le {time}"
-      removed_by: "{class}, retirée par {name} le {time}"
+      removed: "{class}, retirée {time}"
+      removed_by: "{class}, retirée par {name} {time}"
       purge:
         title: "Supprimer les entités retirées"
         message:
