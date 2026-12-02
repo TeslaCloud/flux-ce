@@ -40,7 +40,7 @@ function Currencies:PostCreateCharacter(owner, char, char_data)
     local result = hook.Run('GetStartingMoney', owner, char, currency_id, amount, char_data)
 
     if math.is_finite(result) then
-      amount = math.max(0, self:round(currency_id, result))
+      amount = math.max(0, self:round(result))
     end
 
     local currency = Currency.new()

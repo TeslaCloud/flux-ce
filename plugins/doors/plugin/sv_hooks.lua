@@ -1,16 +1,28 @@
---- Server-side hooks of the Doors plugin: loads and saves the doors with the data of the
--- framework, opens the door menu, toggles the lock of a door that is used while sprinting,
--- checks the conditions and the access lists of doors and releases the doors of deleted
--- characters.
+--- Server-side hooks of the Doors plugin: loads the doors when the framework loads its data,
+-- writes the doors that have changed when it saves and applies the doors again after a map
+-- cleanup, opens the door menu, toggles the lock of a door that is used while sprinting, checks
+-- the conditions and the access lists of doors and releases the doors of deleted characters.
 
---- Loads the saved doors when the framework loads its data.
+--- Loads the doors of the map when the framework loads its data.
 function Doors:LoadData()
   self:load()
 end
 
---- Saves the doors when the framework saves its data.
+--- Writes the doors that are marked dirty, and the writes that have failed, when the framework
+-- saves its data.
 function Doors:SaveData()
-  self:save()
+  self:flush()
+end
+
+--- Writes the doors that are marked dirty before a map cleanup creates the doors of the map
+-- again.
+function Doors:PreCleanupMap()
+  self:flush()
+end
+
+--- Applies the doors in memory to the doors that a map cleanup has created again.
+function Doors:PostCleanupMap()
+  self:apply_records()
 end
 
 --- Opens the door menu for the player if they are looking at a door within

@@ -1,12 +1,62 @@
 --- Purchases and sales: carries out the trades that the trade panel asks for, checking the
 -- session of the customer, the stock and the money of both sides and the room in the
 -- inventory of the customer.
+--
+-- A trade changes memory first and then writes, in one transaction, the balance of the
+-- customer, the money pool of the vendor and the stock of the item (`Vendors:save_trade`). If
+-- the transaction rolls back, the balance, the money pool, the stock and the item are put back
+-- and the customer is told. The item instance that a trade creates or removes is written by the
+-- items storage on its own schedule.
 
 if !Vendors then
   PLUGIN:set_global('Vendors')
 end
 
 local trade_interval = 0.2
+
+--- Writes a trade in one transaction: the balance of the customer, if money has changed hands,
+-- and the side of the vendor (see `Vendors:save_trade`). If the transaction rolls back or
+-- cannot start, the failure is printed, revert puts memory back and the customer is told.
+-- Joins the transaction that is open, if any; revert then runs if that one rolls back.
+-- @param actor [Player the customer]
+-- @param vendor [Entity]
+-- @param currency [String currency ID]
+-- @param amount [Number the money that has changed hands]
+-- @param item_id=nil [String ID of the item whose stock has changed]
+-- @param revert [Function puts memory back]
+-- @return [Boolean whether the transaction has been committed, true if it has joined one that
+--   is open]
+local function save_trade(actor, vendor, currency, amount, item_id, revert)
+  --- Prints the failure, puts memory back and tells the customer.
+  -- @param error_text [String]
+  local function rolled_back(error_text)
+    ErrorNoHalt('Vendors - A trade with vendor '..tostring(vendor.vendor_record?.id)..' could not be written: '
+      ..tostring(error_text)..'\n')
+
+    revert()
+
+    actor:notify('error.money_not_saved')
+  end
+
+  local ran = false
+  local committed, error_text = Vendor:transaction(function(transaction)
+    ran = true
+
+    if amount > 0 then
+      Currencies:save_balance(actor, currency)
+    end
+
+    Vendors:save_trade(vendor, item_id)
+
+    transaction:after_rollback(rolled_back)
+  end)
+
+  if !ran then
+    rolled_back(error_text)
+  end
+
+  return committed
+end
 
 --- Checks the things that every trade starts with: the session of the player, the time since
 -- their last trade and the currency of the vendor.
@@ -41,7 +91,7 @@ end
 -- inventory (as it does while that inventory is disabled) or if they have no room for it,
 -- where the hook is given the template of the item. Otherwise a new item instance goes to
 -- the default inventory of the player, the price is taken from them and added to the money
--- pool of the vendor, and the stock goes down by one.
+-- pool of the vendor, the stock goes down by one, and the trade is written.
 -- @param actor [Player the customer]
 -- @param vendor [Entity]
 -- @param item_id [String]
@@ -127,19 +177,47 @@ function Vendors:buy(actor, vendor, item_id)
     actor:take_money(currency, price)
   end
 
-  if data.money then
-    data.money = Currencies:round(currency, math.min(data.money + price, self.max_price))
+  local money = data.money
+
+  if money then
+    data.money = math.min(money + price, self.max_price)
   end
 
   if entry.stock then
     entry.stock -= 1
   end
 
+  local committed = save_trade(actor, vendor, currency, price, item_id, function()
+    if price > 0 then
+      actor:set_money(currency, actor:get_money(currency) + price)
+    end
+
+    data.money = money
+
+    if entry.stock then
+      entry.stock += 1
+    end
+
+    local item_inventory = Inventories.find_by_item(item_obj)
+
+    if item_inventory then
+      item_inventory:destroy_item(item_obj)
+    else
+      Item.remove(item_obj)
+    end
+  end)
+
+  if !committed then
+    self:send_trade_change(vendor, actor, item_id)
+
+    return false
+  end
+
   session.traded = true
 
   actor:notify('notification.vendor.bought', {
     item = item_obj:get_name(),
-    price = price,
+    price = Currencies:format_amount(currency, price),
     currency = Currencies:find_currency(currency).name
   })
 
@@ -159,10 +237,10 @@ end
 --- Buys an item from a player who is trading with a vendor. Refused if the player does not
 -- have the item, if the vendor does not take it, if the PlayerCanDropItem or the
 -- PlayerCanSellToVendor hook vetoes it, if the money pool of the vendor does not cover the
--- price or if the CanEntityReceiveMoney hook refuses the money. The player is paid first, and
--- only then is the item taken out of their inventory and removed; the money pool of the
--- vendor goes down by what the player has received, which the GetReceivedMoney hook may
--- have lowered.
+-- price or if the CanEntityReceiveMoney hook refuses the money. The player is paid first, then
+-- the item is taken out of their inventory and the money pool of the vendor goes down by what
+-- the player has received, which the GetReceivedMoney hook may have lowered. Once the trade
+-- has been written the item is removed; if the write fails, it goes back where it was.
 -- @param actor [Player the customer]
 -- @param vendor [Entity]
 -- @param instance_id [Number instance ID of the item]
@@ -238,23 +316,49 @@ function Vendors:sell(actor, vendor, instance_id)
     end
   end
 
-  if !inventory:destroy_item(item_obj) then
+  local x, y = item_obj.x, item_obj.y
+
+  if !inventory:release_item(item_obj) then
     if paid > 0 then
       actor:take_money(currency, paid)
     end
 
+    inventory:sync()
+
     return false
   end
 
-  if data.money then
-    data.money = Currencies:round(currency, math.max(data.money - paid, 0))
+  local money = data.money
+
+  if money then
+    data.money = math.max(money - paid, 0)
   end
+
+  local committed = save_trade(actor, vendor, currency, paid, nil, function()
+    if paid > 0 then
+      actor:set_money(currency, actor:get_money(currency) - paid)
+    end
+
+    data.money = money
+
+    inventory:add_item(item_obj, x, y)
+  end)
+
+  inventory:sync()
+
+  if !committed then
+    self:send_trade_change(vendor, actor)
+
+    return false
+  end
+
+  Item.remove(item_obj)
 
   session.traded = true
 
   actor:notify('notification.vendor.sold', {
     item = item_name,
-    price = paid,
+    price = Currencies:format_amount(currency, paid),
     currency = Currencies:find_currency(currency).name
   })
 

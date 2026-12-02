@@ -6,8 +6,6 @@ Cable.receive('fl_vendor_save', function(actor, vendor, data)
 
   local applied = Vendors:apply(vendor, data)
 
-  Vendors:save()
-
   if isstring(data.model) and data.model:Trim():lower() != applied.model:lower() then
     actor:notify('error.vendor.invalid_model')
   end
@@ -19,7 +17,6 @@ Cable.receive('fl_vendor_remove', function(actor, vendor)
   if !actor:can('manage_vendors') or !Vendors:is_vendor(vendor) then return end
 
   Vendors:remove(vendor)
-  Vendors:save()
 
   actor:notify('notification.vendor.removed')
 end)

@@ -41,8 +41,8 @@ ru:
       stock: "В наличии: {count}"
       sold_out: Нет в наличии
       owned: "У вас: {count}"
-      your_money: Ваши деньги
-      vendor_money: Деньги торговца
+      your_money: "Ваши деньги: {amount}"
+      vendor_money: "Деньги торговца: {amount}"
       editor:
         title: Редактор торговца
         save: Сохранить
@@ -68,7 +68,7 @@ ru:
         stock: В наличии
         buy_price: Покупает за
         unlimited: Не ограничено
-        by_default: "(по умолчанию)"
+        default_price: "{price} (по умолчанию)"
         start_selling: Продавать этот предмет
         stop_selling: Перестать продавать
         set_sell_price: Задать цену продажи...

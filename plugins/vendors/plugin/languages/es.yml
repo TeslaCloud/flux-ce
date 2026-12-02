@@ -41,8 +41,8 @@ es:
       stock: "En stock: {count}"
       sold_out: Agotado
       owned: "Tienes: {count}"
-      your_money: Tu dinero
-      vendor_money: "Dinero del vendedor"
+      your_money: "Tu dinero: {amount}"
+      vendor_money: "Dinero del vendedor: {amount}"
       editor:
         title: Editor de vendedor
         save: Guardar
@@ -68,7 +68,7 @@ es:
         stock: Stock
         buy_price: Lo compra por
         unlimited: Ilimitado
-        by_default: "(predeterminado)"
+        default_price: "{price} (predeterminado)"
         start_selling: Vender este objeto
         stop_selling: Dejar de vender
         set_sell_price: Establecer el precio de venta...

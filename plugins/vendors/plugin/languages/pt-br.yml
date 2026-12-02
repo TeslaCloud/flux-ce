@@ -41,8 +41,8 @@ pt-br:
       stock: "Em estoque: {count}"
       sold_out: Esgotado
       owned: "Você tem: {count}"
-      your_money: Seu dinheiro
-      vendor_money: "Dinheiro do vendedor"
+      your_money: "Seu dinheiro: {amount}"
+      vendor_money: "Dinheiro do vendedor: {amount}"
       editor:
         title: Editor de vendedor
         save: Salvar
@@ -68,7 +68,7 @@ pt-br:
         stock: Estoque
         buy_price: Compra por
         unlimited: Ilimitado
-        by_default: "(padrão)"
+        default_price: "{price} (padrão)"
         start_selling: Vender este item
         stop_selling: Parar de vender
         set_sell_price: Definir o preço de venda...

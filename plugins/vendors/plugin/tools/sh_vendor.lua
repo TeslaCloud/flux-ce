@@ -44,7 +44,6 @@ function TOOL:LeftClick(trace)
 
   if !IsValid(vendor) then return false end
 
-  Vendors:save()
   Vendors:edit(owner, vendor)
 
   owner:notify('notification.vendor.created')
@@ -68,8 +67,6 @@ function TOOL:RightClick(trace)
 
     return false
   end
-
-  Vendors:save()
 
   owner:notify('notification.vendor.removed')
 
@@ -102,8 +99,6 @@ function TOOL:Reload(trace)
   end
 
   owner.vendor_to_move = nil
-
-  Vendors:save()
 
   owner:notify('notification.vendor.moved')
 

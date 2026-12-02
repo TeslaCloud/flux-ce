@@ -295,13 +295,13 @@ function PANEL:refresh_money()
     return
   end
 
-  local own_money = Vendors:format_money(client:get_money(data.currency), data.currency)
+  local currency = data.currency
 
-  self.money_text = t'ui.vendor.your_money'..': '..own_money
+  self.money_text = t('ui.vendor.your_money', { amount = Currencies:format(currency, client:get_money(currency)) })
   self.vendor_money_text = nil
 
   if data.money then
-    self.vendor_money_text = t'ui.vendor.vendor_money'..': '..Vendors:format_money(data.money, data.currency)
+    self.vendor_money_text = t('ui.vendor.vendor_money', { amount = Currencies:format(currency, data.money) })
   end
 end
 
@@ -450,7 +450,7 @@ function PANEL:rebuild()
     local row = self.sell_list:add_row({
       name = listing.name,
       info = self:get_stock_text(entry),
-      price = Vendors:format_money(entry.price, currency),
+      price = Currencies:format(currency, entry.price),
       tooltip = t(item_table:get_description()),
       model = item_table:get_model(),
       skin = item_table:get_skin(),
@@ -469,7 +469,7 @@ function PANEL:rebuild()
     self.buy_list:add_row({
       name = group.name,
       info = t('ui.vendor.owned', { count = #group.instance_ids }),
-      price = Vendors:format_money(group.price, currency),
+      price = Currencies:format(currency, group.price),
       tooltip = t(item_obj:get_description()),
       model = item_obj:get_model(),
       skin = item_obj:get_skin(),

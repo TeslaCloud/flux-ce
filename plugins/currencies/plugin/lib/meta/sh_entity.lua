@@ -78,7 +78,7 @@ do
         return false, 'error.invalid_currency'
       end
 
-      if Currencies:round(currency, value) != value then
+      if Currencies:round(value) != value then
         return false, 'error.invalid_amount'
       end
 
@@ -127,7 +127,7 @@ do
     -- @return [Number the amount to add, which is never below 0 once a hook has changed it;
     --   false if a hook has refused the money]
     local function adjust_received(entity, currency, value, source)
-      value = Currencies:round(currency, value)
+      value = Currencies:round(value)
 
       if value > 0 then
         --- Decides whether an entity may receive money it is about to be given. Called on the
@@ -160,7 +160,7 @@ do
         local result = hook.Run('GetReceivedMoney', entity, currency, value, source)
 
         if is_finite(result) then
-          return math.max(0, Currencies:round(currency, result))
+          return math.max(0, Currencies:round(result))
         end
       end
 
@@ -181,7 +181,7 @@ do
 
       local old_value = self:get_money(currency)
 
-      value = math.max(0, Currencies:round(currency, value))
+      value = math.max(0, Currencies:round(value))
 
       local currency_table = self:get_nv('fl_currencies', {})
       currency_table[currency] = value
@@ -254,7 +254,7 @@ do
     -- @param currency [String currency ID, letter case is ignored]
     -- @param value [Number amount to remove]
     function entity_meta:take_money(currency, value)
-      self:set_money(currency, self:get_money(currency) - Currencies:round(currency, value))
+      self:set_money(currency, self:get_money(currency) - Currencies:round(value))
     end
 
     --- Adds money to the entity. The amount is rounded to a whole number before it is added,

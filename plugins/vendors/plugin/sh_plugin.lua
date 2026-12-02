@@ -3,7 +3,10 @@
 -- animation. It has a list of items it sells and a list of items it buys, each with a price
 -- that defaults to the `cost` field of the item, an optional finite stock for every item it
 -- sells, an optional finite pool of money, a buy-back rate and the currency it trades in.
--- Vendors are saved with the plugin data of the map.
+-- Prices and money are whole amounts of the smallest unit of the currency, shown and typed as
+-- the currency writes them (`Currencies:format`, `Currencies:parse`). Every vendor is a row of
+-- the `vendors` table of its map, with rows for its items and factions, written when it
+-- changes (see lib/sv_vendors).
 --
 -- Staff with the 'manage_vendors' permission place, edit, move and remove vendors with the
 -- Vendor Tool: left click creates a vendor or opens the editor of the one that is aimed at,
@@ -48,21 +51,6 @@ end
 -- @return [Boolean]
 function Vendors:is_vendor(entity)
   return isentity(entity) and IsValid(entity) and entity:GetClass() == self.entity_class
-end
-
---- Turns an amount of money into text: the amount followed by the symbol of the currency, or
--- by its translated name if it has no symbol.
--- @param amount [Number]
--- @param currency [String currency ID]
--- @return [String]
-function Vendors:format_money(amount, currency)
-  local currency_data = isstring(currency) and Currencies:find_currency(currency)
-
-  if !currency_data then
-    return tostring(amount)
-  end
-
-  return amount..' '..(currency_data.symbol or (t(currency_data.name)))
 end
 
 --- Keeps players without the 'manage_vendors' permission from moving vendors with the

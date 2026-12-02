@@ -88,12 +88,12 @@ end
 
 --- Writes the balance of the active character of a player in a currency now, and cancels the
 -- save that a change of the balance has queued. It issues one statement, an update of the
--- record, and belongs in the body of `ActiveRecord.transaction`, where it writes the side of a
--- player of money that changes hands. Does nothing when the character or its record of the
--- currency has no row yet: the record is then written by the queued save or with the first
--- save of the character.
+-- record, and belongs in the function of a transaction (`ActiveRecord::Base#transaction`),
+-- where it writes the side of a player of money that changes hands. Does nothing when the
+-- character or its record of the currency has no row yet: the record is then written by the
+-- queued save or with the first save of the character.
 -- ```
--- ActiveRecord.transaction(function()
+-- local committed = Door:transaction(function()
 --   Currencies:save_balance(actor, 'tokens')
 --   door_record:save()
 -- end)
@@ -171,8 +171,9 @@ local function notify_failure(target)
 end
 
 --- Writes both sides of money that has been moved in memory from one holder to another in
--- one transaction (see `Entity:give_money_to`). If the transaction rolls back, the giver gets
--- the money back, the receiver loses what it got, and the players among them are told.
+-- one transaction (see `Entity:give_money_to`). If the transaction rolls back or cannot start,
+-- the giver gets the money back, the receiver loses what it got, and the players among them
+-- are told. Joins the transaction that is open, if any, and then follows its outcome.
 -- @param giver [Entity the player or other entity that has paid]
 -- @param receiver [Entity the player or other entity that has received the money]
 -- @param currency_id [String currency ID in lower case]
@@ -183,16 +184,33 @@ function Currencies:save_transfer(giver, receiver, currency_id, paid, received, 
   local refund_giver = balance_reverter(giver, currency_id, paid)
   local charge_receiver = balance_reverter(receiver, currency_id, -received)
 
-  ActiveRecord.transaction(function()
-    save_holder(giver, currency_id)
-    save_holder(receiver, currency_id)
-  end, on_commit, function(error_text)
+  --- Prints the failure, sets both balances back and tells the players among the holders.
+  -- @param error_text [String]
+  local function rolled_back(error_text)
     report_failure('Money given in '..currency_id, error_text)
     refund_giver()
     charge_receiver()
     notify_failure(giver)
     notify_failure(receiver)
+  end
+
+  local ran = false
+  local _committed, error_text = Currency:transaction(function(transaction)
+    ran = true
+
+    save_holder(giver, currency_id)
+    save_holder(receiver, currency_id)
+
+    if on_commit then
+      transaction:after_commit(on_commit)
+    end
+
+    transaction:after_rollback(rolled_back)
   end)
+
+  if !ran then
+    rolled_back(error_text)
+  end
 end
 
 --- Creates an fl_money entity with the model that the currency has for the amount.
@@ -439,10 +457,10 @@ function Currencies:drop_money(actor, currency, amount, position, normal)
   local refund = balance_reverter(actor, currency, amount)
   local rewrite = balance_reverter(actor, currency, 0)
 
-  ActiveRecord.transaction(function()
-    self:save_balance(actor, currency)
-    record:save()
-  end, notify_drop, function(error_text)
+  --- Prints the failure, takes the money away again and gives it back to the player, or
+  -- writes the lower balance again if it has been picked up or removed, and tells the player.
+  -- @param error_text [String]
+  local function rolled_back(error_text)
     report_failure('Dropped money of '..amount..' '..currency, error_text)
 
     if IsValid(record.entity) then
@@ -454,7 +472,22 @@ function Currencies:drop_money(actor, currency, amount, position, normal)
     end
 
     notify_failure(actor)
+  end
+
+  local ran = false
+  local _committed, error_text = DroppedMoney:transaction(function(transaction)
+    ran = true
+
+    self:save_balance(actor, currency)
+    record:save()
+
+    transaction:after_commit(notify_drop)
+    transaction:after_rollback(rolled_back)
   end)
+
+  if !ran then
+    rolled_back(error_text)
+  end
 end
 
 --- Writes the pickup of money that has a record: the balance of the player and the deletion
@@ -480,14 +513,10 @@ local function save_pickup(actor, record, received, on_commit)
 
   record.removed = true
 
-  ActiveRecord.transaction(function()
-    Currencies:save_balance(actor, currency)
-    DroppedMoney:where('id', record.id):delete_all()
-  end, function()
-    records[record] = nil
-
-    on_commit()
-  end, function(error_text)
+  --- Prints the failure, puts the money back where it was and takes from the player what they
+  -- got.
+  -- @param error_text [String]
+  local function rolled_back(error_text)
     report_failure('The pickup of dropped money '..record.id, error_text)
 
     record.removed = nil
@@ -495,7 +524,27 @@ local function save_pickup(actor, record, received, on_commit)
     spawn_record(record)
     charge()
     notify_failure(actor)
+  end
+
+  local ran = false
+  local _committed, error_text = DroppedMoney:transaction(function(transaction)
+    ran = true
+
+    Currencies:save_balance(actor, currency)
+    DroppedMoney:where('id', record.id):delete_all()
+
+    transaction:after_commit(function()
+      records[record] = nil
+
+      on_commit()
+    end)
+
+    transaction:after_rollback(rolled_back)
   end)
+
+  if !ran then
+    rolled_back(error_text)
+  end
 end
 
 --- Gives the contents of a money entity to a player, notifies them once it has been written

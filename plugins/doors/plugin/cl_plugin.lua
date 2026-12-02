@@ -24,17 +24,15 @@ function Doors:invalidate_status_text(entity)
   end
 end
 
---- Formats a price for display.
--- @param price [Number the price]
+--- Formats a price for display with `Currencies:format`.
+-- @param price [Number the price, a whole amount of the smallest unit of the currency]
 -- @param currency [String ID of the currency of the price]
--- @return [String the amount followed by the name of the currency; nil if the price is not
+-- @return [String the price as the currency writes it, such as `$1.50`; nil if the price is not
 --   above 0 or the currency is not known, which is when a door is free]
 function Doors:format_price(price, currency)
-  local currency_data = isstring(currency) and Currencies and Currencies:find_currency(currency)
+  if !isnumber(price) or price <= 0 or !Currencies or !Currencies:find_currency(currency) then return end
 
-  if !currency_data or !isnumber(price) or price <= 0 then return end
-
-  return t('ui.door.price', { value = price, currency = t(currency_data.name) })
+  return Currencies:format(currency, price)
 end
 
 --- Returns the status line of a door, which title types draw below its name: the text of

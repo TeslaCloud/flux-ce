@@ -1,82 +1,17 @@
---- Server side of the Doors plugin: saves and loads the properties, conditions and ownership
--- of doors, locks doors and tells players what they may know about the ownership of a door.
+--- Server side of the Doors plugin: locks doors and tells players what they may know about the
+-- ownership of a door. How the doors are stored is in lib/sv_persistence.
 
 local IsValid = IsValid
 local pairs = pairs
 
 Cable.check_networked_string('fl_door_info')
 
---- Writes the registered properties, the conditions and the ownership of every door on the
--- map to the plugin data storage.
-function Doors:save()
-  local doors = {}
-
-  for _, entity in ents.Iterator() do
-    if entity:is_door() then
-      local save_table = {
-        id = entity:MapCreationID()
-      }
-
-      for property_id, property in pairs(self.properties) do
-        if property.get_save_data then
-          save_table[property_id] = property.get_save_data(entity)
-        end
-      end
-
-      if entity.conditions then
-        save_table.conditions = entity.conditions
-      end
-
-      save_table.ownership = self:get_ownership_data(entity)
-
-      table.insert(doors, save_table)
-    end
-  end
-
-  Data.save_plugin('doors', doors)
-end
-
---- Applies the saved properties, conditions and ownership to the doors of the map, skipping
--- the saved doors that the map no longer has, and releases the doors of characters that do
--- not exist anymore. Runs the InitialDoorsLoad hook instead if nothing has been saved yet.
-function Doors:load()
-  local doors = Data.load_plugin('doors', {})
-
-  if doors and #doors > 0 then
-    local loaded = {}
-
-    for _, door_data in pairs(doors) do
-      local door = ents.GetMapCreatedEntity(door_data.id)
-
-      if IsValid(door) then
-        for property_id, property in pairs(self.properties) do
-          if property.on_load then
-            property.on_load(door, door_data[property_id])
-          end
-        end
-
-        door.conditions = door_data.conditions
-
-        self:set_ownership_data(door, door_data.ownership)
-
-        table.insert(loaded, door)
-      end
-    end
-
-    self:restore_links(loaded)
-    self:release_missing_owners(loaded)
-  else
-    --- Called on the server when the doors are loaded and no door data has been saved for the
-    -- map yet. Lets a schema set the doors of the map up for the first time.
-    hook.Run('InitialDoorsLoad')
-  end
-end
-
---- Locks or unlocks the door and plays the latch sound.
+--- Locks or unlocks the door and plays the latch sound. The door is written by the next flush.
 -- @param entity [Entity the door]
 -- @param lock [Boolean true to lock, false to unlock]
 function Doors:lock_door(entity, lock)
-  Doors.properties['locked'].on_load(entity, lock)
+  self.properties['locked'].on_load(entity, lock)
+  self:mark_dirty(entity)
 
   entity:EmitSound('doors/door_latch1.wav', 60)
 end

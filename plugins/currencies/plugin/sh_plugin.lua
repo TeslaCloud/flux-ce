@@ -97,17 +97,17 @@ do
     return isstring(id) and stored[id:lower()] or nil
   end
 
-  --- Rounds an amount of money to a whole number of the smallest unit of its currency.
+  --- Rounds an amount of money to a whole number of the smallest unit of its currency, which is
+  -- what every currency counts.
   -- ```
-  -- Currencies:round('tokens', 12.5)       -- 13
-  -- Currencies:round('tokens', 12.5, true) -- 12
+  -- Currencies:round(12.5)       -- 13
+  -- Currencies:round(12.5, true) -- 12
   -- ```
-  -- @param _id [String currency ID; every currency counts whole units]
   -- @param amount [Number]
   -- @param down=false [Boolean round down instead of to the nearest value, for amounts that
   --   are paid out]
   -- @return [Number the rounded amount]
-  function Currencies:round(_id, amount, down)
+  function Currencies:round(amount, down)
     if down then
       return math.floor(amount + 0.000001)
     end
@@ -295,7 +295,7 @@ do
       amount = override
     end
 
-    return math.max(0, self:round(lower_id, amount))
+    return math.max(0, self:round(amount))
   end
 
   --- Returns the model that an amount of a currency has while it lies in the world: the

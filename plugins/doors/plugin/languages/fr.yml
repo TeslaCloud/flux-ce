@@ -61,6 +61,7 @@ fr:
       not_linked: "Cette porte n'est liée à aucune autre !"
       link_owned: "Une porte qui a un propriétaire ne peut pas être liée. Déliez-la ou expulsez d'abord le propriétaire !"
       invalid_conditions: "Ces conditions ne peuvent pas être mises sur une porte !"
+      not_saved: "La porte n'a pas pu être enregistrée, rien n'a donc changé."
   notification:
     door:
       bought: "Vous avez acheté la porte pour {value} {currency}."
@@ -93,7 +94,6 @@ fr:
       unlock: "Déverrouiller"
       lock: "Verrouiller"
       settings: "Paramètres"
-      price: "{value} {currency}"
       buy: "Acheter ({price})"
       buy_message: "Voulez-vous acheter cette porte pour {price} ?"
       take: "Prendre possession"

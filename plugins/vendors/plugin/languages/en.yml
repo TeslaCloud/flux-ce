@@ -41,8 +41,8 @@ en:
       stock: "In stock: {count}"
       sold_out: Sold out
       owned: "You have: {count}"
-      your_money: Your money
-      vendor_money: "Vendor's money"
+      your_money: "Your money: {amount}"
+      vendor_money: "Vendor's money: {amount}"
       editor:
         title: Vendor editor
         save: Save
@@ -68,7 +68,7 @@ en:
         stock: Stock
         buy_price: Buys for
         unlimited: Unlimited
-        by_default: "(default)"
+        default_price: "{price} (default)"
         start_selling: Sell this item
         stop_selling: Stop selling
         set_sell_price: Set the selling price...

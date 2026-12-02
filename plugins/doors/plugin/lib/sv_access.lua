@@ -2,8 +2,9 @@
 -- The owner of a door gives other characters access to it at two levels, `DOOR_ACCESS_USE`
 -- and `DOOR_ACCESS_MANAGE`, and puts a text on it. `Doors:change_access` and
 -- `Doors:change_text` are what the door menu of a player asks for, with every rule checked,
--- and save the doors; `Doors:set_access` and `Doors:set_text` change the state without
--- asking, for staff tools and other plugins, and leave the saving to the caller.
+-- and write what they change; `Doors:set_access` and `Doors:set_text` change the state without
+-- asking, for staff tools and other plugins, and leave the writing to the caller
+-- (`Doors:save_access`, `Doors:save_door`).
 
 if !Doors then
   PLUGIN:set_global('Doors')
@@ -116,8 +117,8 @@ end
 -- away. The player has to manage the door (DOOR_ACCESS_MANAGE); only the owner gives and
 -- takes the DOOR_ACCESS_MANAGE level. A character that is not on the access list yet has
 -- to be the active character of a player on the server. The PlayerCanChangeDoorAccess
--- hook can refuse the change. Both players are told about a change; a refusal is returned
--- for the caller to tell.
+-- hook can refuse the change. The access row is written. Both players are told about a change;
+-- a refusal is returned for the caller to tell.
 -- @param actor [Player]
 -- @param entity [Entity the door]
 -- @param character_id [Number ID of the character]
@@ -200,7 +201,7 @@ function Doors:change_access(actor, entity, character_id, level)
   end
 
   self:set_access(root, character_id, level, name)
-  self:save()
+  self:save_access(root, character_id)
 
   local suffix = level == DOOR_ACCESS_MANAGE and 'manage' or level == DOOR_ACCESS_USE and 'use' or 'none'
 
@@ -216,7 +217,8 @@ end
 --- Makes a player put a text on a door that they manage (DOOR_ACCESS_MANAGE). The text has
 -- to be valid UTF-8; line breaks and other control characters become spaces and the text is
 -- cut to the length that the doors_text_length config allows, see `string.clean_line`; an
--- empty text removes the text. A refusal is returned for the caller to tell.
+-- empty text removes the text. The main door of the group is written. A refusal is returned
+-- for the caller to tell.
 -- @param actor [Player]
 -- @param entity [Entity the door]
 -- @param text [String]
@@ -233,7 +235,7 @@ function Doors:change_text(actor, entity, text)
   text = text:clean_line(tonumber(Config.get('doors_text_length')) or 32)
 
   self:set_text(entity, text)
-  self:save()
+  self:save_door(self:get_root(entity))
 
   return true
 end

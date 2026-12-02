@@ -61,6 +61,7 @@ pt-br:
       not_linked: Esta porta não está vinculada a nenhuma outra!
       link_owned: Uma porta que tem dono não pode ser vinculada. Desvincule-a ou despeje o dono primeiro!
       invalid_conditions: Estas condições não podem ser definidas em uma porta!
+      not_saved: "Não foi possível salvar a porta, então nada mudou."
   notification:
     door:
       bought: "Você comprou a porta por {value} {currency}."
@@ -93,7 +94,6 @@ pt-br:
       unlock: Destrancar
       lock: Trancar
       settings: Configurações
-      price: "{value} {currency}"
       buy: "Comprar ({price})"
       buy_message: "Você quer comprar esta porta por {price}?"
       take: Tomar posse

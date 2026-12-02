@@ -32,15 +32,26 @@ function PANEL:OnKeyCodePressed(key)
   end
 end
 
---- Sends the changed properties and the conditions of the door to the server.
+--- Sends the changed properties and the conditions of the door to the server. A property with
+-- a read function sends what it makes of the value of its row, and nothing when it gives nil.
 function PANEL:OnRemove()
   CloseDermaMenus()
 
+  local door = self:get_door()
+
   for property_id, value in pairs(self:get_door_data()) do
-    Cable.send('fl_send_door_data', self:get_door(), property_id, value)
+    local read = Doors.properties[property_id]?.read
+
+    if read then
+      value = read(door, value)
+    end
+
+    if value != nil then
+      Cable.send('fl_send_door_data', door, property_id, value)
+    end
   end
 
-  Cable.send('fl_send_door_conditions', self:get_door(), self.conditions:get_conditions())
+  Cable.send('fl_send_door_conditions', door, self.conditions:get_conditions())
 end
 
 --- Sets the door to edit, creates the rows for its properties

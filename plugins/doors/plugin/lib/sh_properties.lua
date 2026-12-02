@@ -1,5 +1,6 @@
 --- Registers the door properties that come with the Doors plugin ('name', 'title_type',
--- 'skin', 'bodygroups', 'locked', 'ownable' and 'price') and the 'center' title type.
+-- 'skin', 'bodygroups', 'locked', 'ownable' and 'price'), each stored in the column of the
+-- `doors` table named after it, and the 'center' title type.
 
 if !Doors then
   PLUGIN:set_global('Doors')
@@ -10,6 +11,7 @@ local title_outline = Color(0, 0, 0)
 local title_background = Color(0, 0, 0)
 
 Doors:register_property('name', {
+  column = 'name',
   --- Returns the name of the door.
   -- @param entity [Entity the door]
   -- @return [String the name, or an empty string if the door has no name]
@@ -38,6 +40,7 @@ Doors:register_property('name', {
 })
 
 Doors:register_property('title_type', {
+  column = 'title_type',
   --- Returns the id of the title type of the door.
   -- @param entity [Entity the door]
   -- @return [String the title type id, or nil if it has never been set]
@@ -72,6 +75,7 @@ Doors:register_property('title_type', {
 })
 
 Doors:register_property('skin', {
+  column = 'skin',
   --- Returns the skin of the door.
   -- @param entity [Entity the door]
   -- @return [Number the skin index]
@@ -90,6 +94,7 @@ Doors:register_property('skin', {
 })
 
 Doors:register_property('bodygroups', {
+  column = 'bodygroups',
   --- Returns the bodygroups of the door.
   -- @param entity [Entity the door]
   -- @return [List the value of every bodygroup of the door, the first entry being that of
@@ -119,6 +124,7 @@ Doors:register_property('bodygroups', {
 })
 
 Doors:register_property('locked', {
+  column = 'locked',
   --- Returns whether the door is locked. Reads the networked value on the client
   -- and the internal state of the door on the server.
   -- @param entity [Entity the door]
@@ -153,6 +159,7 @@ Doors:register_property('locked', {
 })
 
 Doors:register_property('ownable', {
+  column = 'ownable',
   --- Returns whether the door can be owned.
   -- @param entity [Entity the door]
   -- @return [Boolean]
@@ -178,16 +185,27 @@ Doors:register_property('ownable', {
 })
 
 Doors:register_property('price', {
-  --- Returns the price that staff have set for the door.
+  column = 'price',
+  --- Returns the price that staff have set for the door, a whole amount of the smallest unit of
+  -- the default currency.
   -- @param entity [Entity the door]
-  -- @return [Number the price; if the door has none, an empty string on the client and nil
-  --   on the server]
+  -- @return [Number/String the price on the server, nil if the door has none; on the client the
+  --   price as a person reads it (see `Currencies:format_amount`), an empty string if the door
+  --   has none]
   get_save_data = function(entity)
-    if CLIENT then
-      return entity:get_nv('fl_door_price', '')
-    else
-      return entity:get_nv('fl_door_price')
+    local price = entity:get_nv('fl_door_price')
+
+    if SERVER then
+      return price
     end
+
+    local currency = Currencies and Currencies:get_default_currency()
+
+    if !price or !currency then
+      return ''
+    end
+
+    return Currencies:format_amount(currency, price)
   end,
   --- Sets the price of the door and of the doors linked with it. Serverside only.
   -- @param entity [Entity the door]
@@ -195,6 +213,32 @@ Doors:register_property('price', {
   --   cost what the doors_price config says]
   on_load = function(entity, data)
     Doors:set_price(entity, tonumber(data))
+  end,
+  --- Accepts a price that is a whole number of at least 0, or an empty string for the default
+  -- price.
+  -- @param _entity [Entity the door]
+  -- @param data [Any the price sent by the door menu]
+  -- @return [Boolean]
+  validate = |_entity, data| -> data == '' or math.is_finite(data) and data >= 0 and data == math.floor(data),
+  --- Reads the price that has been typed into the door menu with `Currencies:parse`, in the
+  -- default currency, and tells the local player when it is not an amount of that currency.
+  -- Clientside only.
+  -- @param _entity [Entity the door]
+  -- @param text [String what has been typed]
+  -- @return [Number/String the whole price, an empty string for the default price; nil if the
+  --   text is not an amount]
+  read = function(_entity, text)
+    if !isstring(text) then return end
+    if text:Trim() == '' then return '' end
+
+    local currency = Currencies and Currencies:get_default_currency()
+    local price = currency and Currencies:parse(currency, text)
+
+    if !price then
+      PLAYER:notify('error.invalid_amount')
+    end
+
+    return price
   end,
   --- Creates the text row for the price of the door in the door menu.
   -- @param _entity [Entity the door]

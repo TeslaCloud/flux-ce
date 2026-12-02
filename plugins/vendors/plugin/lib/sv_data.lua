@@ -8,8 +8,9 @@
 -- `sells` (item ID to `{ price = Number or false, stock = Number or false }`) and `buys`
 -- (item ID to `{ price = Number or false }`), where false stands for the default price and
 -- for unlimited stock; `factions` (ID to true, empty to let everyone trade); and `phrases`
--- (phrase ID to text, '' for the default text). Always change the settings with
--- `Vendors:apply`, which checks them. `Vendors.max_price` is the most an item may cost and
+-- (phrase ID to text, '' for the default text). Prices and money are whole amounts of the
+-- smallest unit of the currency. Always change the settings with `Vendors:apply`, which checks
+-- them. `Vendors.max_price` is the most an item may cost and
 -- the most money a vendor may hold, `Vendors.max_stock` the most of an item a vendor may
 -- have; the buy-back rate is at most the maximum of the vendors_buy_rate config.
 
@@ -62,14 +63,28 @@ function Vendors:clean_number(value, min, max)
   return math.Clamp(value, min, max)
 end
 
+--- Makes a whole amount of money out of a value received from a client or read from a save.
+-- An amount that is not a whole number is refused rather than rounded.
+-- @param value [Any]
+-- @return [Number the amount, or nil if the value is not a whole number from 0 to
+--   `Vendors.max_price`]
+local function clean_amount(value)
+  value = tonumber(value)
+
+  if !math.is_finite(value) or value < 0 or value > Vendors.max_price or value != math.floor(value) then return end
+
+  return value
+end
+
 --- Makes a clean item list out of the one received from a client or read from a save. The
 -- list is either a map of item ID to entry or a list of entries with an `id` field. Entries of
--- unknown items and of item bases are dropped.
+-- unknown items and of item bases are dropped. A price that is not a whole amount leaves the
+-- item at the price it had, or at its default price.
 -- @param entries [Any]
--- @param currency [String currency ID the prices are rounded for]
+-- @param current [Map item ID to the entry the item had]
 -- @param with_stock [Boolean whether the entries have a stock]
 -- @return [Map item ID to entry]
-local function clean_items(entries, currency, with_stock)
+local function clean_items(entries, current, with_stock)
   local result = {}
 
   if !istable(entries) then return result end
@@ -80,8 +95,13 @@ local function clean_items(entries, currency, with_stock)
 
     if item_table and !item_table.is_base then
       local entry = istable(raw_entry) and raw_entry or {}
-      local price = Vendors:clean_number(entry.price, 0, Vendors.max_price)
-      local cleaned = { price = price and Currencies:round(currency, price) or false }
+      local price = entry.price
+
+      if price then
+        price = clean_amount(price) or current[item_table.id]?.price
+      end
+
+      local cleaned = { price = price or false }
 
       if with_stock then
         local stock = Vendors:clean_number(entry.stock, 0, Vendors.max_stock)
@@ -146,7 +166,8 @@ end
 --- Makes valid vendor settings out of a table that came from a client or from a save. Every
 -- field that is missing or not usable is taken from the current settings instead: texts are
 -- trimmed and cut, the model has to be an existing .mdl file, the currency has to be
--- registered, numbers have to be finite and are clamped, and unknown items are dropped.
+-- registered, numbers have to be finite and are clamped, amounts of money have to be whole
+-- numbers, and unknown items are dropped.
 -- @param data [Any the settings to check]
 -- @param current=nil [Map settings to fall back to; the defaults if nil]
 -- @return [Map vendor settings, a new table]
@@ -178,16 +199,16 @@ function Vendors:sanitize(data, current)
 
   if data.money == nil then
     result.money = current.money
+  elseif data.money == false then
+    result.money = false
   else
-    local money = self:clean_number(data.money, 0, self.max_price)
-
-    result.money = money and Currencies:round(result.currency, money) or false
+    result.money = clean_amount(data.money) ?? current.money
   end
 
   result.buy_rate = self:clean_number(data.buy_rate, 0, get_max_buy_rate())
     or math.min(current.buy_rate, get_max_buy_rate())
-  result.sells = data.sells != nil and clean_items(data.sells, result.currency, true) or current.sells
-  result.buys = data.buys != nil and clean_items(data.buys, result.currency, false) or current.buys
+  result.sells = data.sells != nil and clean_items(data.sells, current.sells, true) or current.sells
+  result.buys = data.buys != nil and clean_items(data.buys, current.buys, false) or current.buys
   result.factions = data.factions != nil and clean_ids(data.factions) or current.factions
   result.phrases = {}
 

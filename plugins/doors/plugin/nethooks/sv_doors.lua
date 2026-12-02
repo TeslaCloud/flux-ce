@@ -1,5 +1,6 @@
 --- Server-side network receivers of the Doors plugin: applies what the door menu and the
--- door management menu of a player send, once the request has been checked.
+-- door management menu of a player send, once the request has been checked, and writes the
+-- doors that staff have changed.
 
 local conditions_interval = 1
 
@@ -44,6 +45,14 @@ Cable.receive('fl_send_door_data', function(actor, entity, id, data)
 
     if property and property.on_load and (!property.validate or property.validate(entity, data) == true) then
       property.on_load(entity, data)
+
+      local root = Doors:get_root(entity)
+
+      Doors:save_door(entity)
+
+      if root != entity then
+        Doors:save_door(root)
+      end
     end
   end
 end)
@@ -80,7 +89,7 @@ Cable.receive('fl_send_door_conditions', function(actor, entity, conditions)
 
   entity.conditions = cleaned
 
-  Doors:save()
+  Doors:save_door(entity)
 end)
 
 Cable.receive('fl_door_buy', function(actor, entity)
@@ -134,8 +143,6 @@ Cable.receive('fl_door_evict', function(actor, entity)
 
   if Doors:evict(entity) then
     actor:notify('notification.door.evict_done')
-
-    Doors:save()
   else
     actor:notify('error.door.not_owned')
   end

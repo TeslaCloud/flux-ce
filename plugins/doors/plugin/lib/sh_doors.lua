@@ -34,11 +34,15 @@ Doors.use_distance = Doors.use_distance or 160
 -- title type. A schema may change it.
 Doors.default_title_type = Doors.default_title_type or 'center'
 
---- Registers a door property that is saved together with the door
--- and can optionally be edited in the door menu.
+--- Registers a door property that is stored with the door and can optionally be edited in the
+-- door menu. Its value is kept in the `properties` column of the row of the door, under the ID
+-- of the property, unless the property names a column of its own.
 -- ```
 -- Doors:register_property('name', {
---   -- Returns the value to save. Also provides the value displayed in the door menu.
+--   -- Optional, the column of the doors table that holds the value. Only the properties of the
+--   -- Doors plugin have one.
+--   column = 'name',
+--   -- Returns the value to store. Also provides the value displayed in the door menu.
 --   get_save_data = function(entity)
 --     return entity:get_nv('fl_name', '')
 --   end,
@@ -60,11 +64,12 @@ Doors.default_title_type = Doors.default_title_type or 'center'
 --   end
 -- })
 -- ```
--- @param id [String unique property id, also the key the value is saved under]
--- @param data [Map property definition: the optional get_save_data(entity),
---   on_load(entity, data), validate(entity, data) and create_panel(entity, panel); a
---   property without get_save_data is not saved, and every value that the door menu sends
---   for a property without validate reaches on_load as it is]
+-- @param id [String unique property id, also the key the value is stored under]
+-- @param data [Map property definition: the optional column, get_save_data(entity),
+--   on_load(entity, data), validate(entity, data), create_panel(entity, panel) and
+--   read(entity, value); a property without get_save_data is not stored, every value that the
+--   door menu sends for a property without validate reaches on_load as it is, and read turns
+--   what the row of the door menu holds into the value the menu sends, nil to send nothing]
 function Doors:register_property(id, data)
   properties[id] = data
 end
@@ -122,10 +127,9 @@ end
 --- Returns the ID of the active character of a player, which is what owns doors and holds
 -- access to them.
 -- @param actor [Player]
--- @return [Number character ID; nil for bots, for players without an active character and
---   when the Characters plugin is not loaded]
+-- @return [Number character ID; nil for bots and for players without an active character]
 function Doors:get_character_id(actor)
-  if !Characters or !IsValid(actor) or actor:IsBot() or !actor:is_character_loaded() then return end
+  if !IsValid(actor) or actor:IsBot() or !actor:is_character_loaded() then return end
 
   return tonumber(actor:get_character_id())
 end
@@ -141,8 +145,8 @@ function Doors:is_owner(actor, entity)
 end
 
 --- Returns what a door costs: its own price if staff have set one, the doors_price config
--- otherwise, rounded to the decimals of the default currency of the Currencies plugin. A
--- group of linked doors has one price for all of its doors. Doors are free while the
+-- otherwise, as a whole amount of the smallest unit of the default currency of the Currencies
+-- plugin. A group of linked doors has one price for all of its doors. Doors are free while the
 -- Currencies plugin is not loaded or has no default currency.
 -- @param entity [Entity the door]
 -- @return [Number the price, 0 if the door is free, String ID of the currency the price is
@@ -154,5 +158,5 @@ function Doors:get_price(entity)
 
   local price = tonumber(entity:get_nv('fl_door_price')) or tonumber(Config.get('doors_price')) or 0
 
-  return Currencies:round(currency, math.max(price, 0)), currency
+  return Currencies:round(math.max(price, 0)), currency
 end

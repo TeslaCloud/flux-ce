@@ -4,7 +4,9 @@
 -- vendor sells or buys the item, at what price and with how much stock; the third picks the
 -- factions that may trade; the fourth holds the phrases of the vendor.
 -- The server opens the editor for staff with the 'manage_vendors' permission who use the
--- Vendor Tool on a vendor, and gets the settings back when the save button is pressed.
+-- Vendor Tool on a vendor, and gets the settings back when the save button is pressed. Prices
+-- and money are shown as the currency of the vendor writes them and read with
+-- `Currencies:parse`, so that the server gets whole amounts of the smallest unit.
 
 local IsValid = IsValid
 local t = t
@@ -22,6 +24,34 @@ local function to_amount(text)
   end
 
   return value
+end
+
+--- Reads an amount of money that has been typed into the editor with `Currencies:parse`, and
+-- tells the local player when it is not an amount of the currency.
+-- @param currency [String currency ID]
+-- @param text [String what has been typed]
+-- @return [Number/Boolean the whole amount, false for an empty text, which stands for the
+--   default price or for unlimited money; nil if the text is not an amount]
+local function read_money(currency, text)
+  if text:Trim() == '' then return false end
+
+  local amount = Currencies:parse(currency, text)
+
+  if !amount then
+    PLAYER:notify('error.invalid_amount')
+  end
+
+  return amount
+end
+
+--- Writes an amount of money for an entry of the editor.
+-- @param currency [String currency ID]
+-- @param amount [Number/Boolean the amount, false for none]
+-- @return [String the amount as a person reads it, or an empty string]
+local function money_text(currency, amount)
+  if !amount then return '' end
+
+  return Currencies:format_amount(currency, amount)
 end
 
 --- Creates the frame, its save and remove buttons, the bar of page buttons and the body
@@ -225,7 +255,8 @@ function PANEL:add_check_box(page, title, checked, callback)
 end
 
 --- Builds the page with the name, description, model, animation, currency, money pool and
--- buy-back rate of the vendor.
+-- buy-back rate of the vendor. Picking another currency writes the money pool that has been
+-- typed in as that currency writes the same amount.
 function PANEL:build_general()
   local data = self.data
   local page = self:add_page('general', (t'ui.vendor.editor.general'))
@@ -258,7 +289,14 @@ function PANEL:build_general()
 
   self.currency_box = self:add_field(page, t'ui.vendor.editor.currency', 'DComboBox')
   self.currency_box.OnSelect = function(_pnl, _index, _text, value)
+    local money_entry = self.money_entry
+    local money = IsValid(money_entry) and Currencies:parse(data.currency, money_entry:GetText())
+
     data.currency = value
+
+    if money then
+      money_entry:SetText(money_text(value, money))
+    end
 
     self:refresh_items()
   end
@@ -269,7 +307,7 @@ function PANEL:build_general()
 
   self.money_entry = self:add_field(page, t'ui.vendor.editor.money', 'DTextEntry')
   self.money_entry:SetNumeric(true)
-  self.money_entry:SetText(data.money and tostring(data.money) or '')
+  self.money_entry:SetText(money_text(data.currency, data.money))
 
   self:add_help(page, t'ui.vendor.editor.money_help')
 
@@ -349,19 +387,19 @@ function PANEL:refresh_items()
     local sell_price, stock, buy_price = '', '', ''
 
     if sells then
-      sell_price = Vendors:format_money(sells.price or row.cost, data.currency)
+      sell_price = Currencies:format(data.currency, sells.price or Currencies:round(row.cost))
       stock = sells.stock and tostring(sells.stock) or t'ui.vendor.editor.unlimited'
 
       if !sells.price then
-        sell_price ..= ' '..t'ui.vendor.editor.by_default'
+        sell_price = t('ui.vendor.editor.default_price', { price = sell_price })
       end
     end
 
     if buys then
-      buy_price = Vendors:format_money(buys.price or math.Round(row.cost * buy_rate / 100, 2), data.currency)
+      buy_price = Currencies:format(data.currency, buys.price or Currencies:round(row.cost * buy_rate / 100, true))
 
       if !buys.price then
-        buy_price ..= ' '..t'ui.vendor.editor.by_default'
+        buy_price = t('ui.vendor.editor.default_price', { price = buy_price })
       end
     end
 
@@ -370,22 +408,30 @@ function PANEL:refresh_items()
 end
 
 --- Asks for a number and stores it in a field of an item entry. An empty answer stores
--- false, which stands for the default price or for unlimited stock.
+-- false, which stands for the default price or for unlimited stock. A price is read with
+-- `Currencies:parse` in the currency of the vendor, and one that is not an amount of it is
+-- refused.
 -- @param entry [Map the entry of the item in the sells or the buys list]
 -- @param field [String 'price' or 'stock']
 -- @param message [String translated text of the request]
 function PANEL:request_amount(entry, field, message)
+  local price = field == 'price'
+  local value = entry[field]
+
   Derma_StringRequest(
     t'ui.vendor.editor.title',
     message,
-    entry[field] and tostring(entry[field]) or '',
+    price and money_text(self.data.currency, value) or (value and tostring(value) or ''),
     function(text)
       if !IsValid(self) then return end
 
-      local value = to_amount(text)
+      if price then
+        value = read_money(self.data.currency, text)
 
-      if value and field == 'stock' then
-        value = math.floor(value)
+        if value == nil then return end
+      else
+        value = to_amount(text)
+        value = value and math.floor(value)
       end
 
       entry[field] = value
@@ -497,14 +543,18 @@ function PANEL:build_phrases()
   end
 end
 
---- Sends the settings to the server and closes the editor.
+--- Sends the settings to the server and closes the editor. Nothing is sent while the money
+-- pool is not an amount of the currency of the vendor.
 function PANEL:save()
   local data = self.data
+  local money = read_money(data.currency, self.money_entry:GetText())
+
+  if money == nil then return end
 
   data.name = self.name_entry:GetText()
   data.description = self.description_entry:GetText()
   data.model = self.model_entry:GetText()
-  data.money = to_amount(self.money_entry:GetText())
+  data.money = money
   data.buy_rate = to_amount(self.rate_entry:GetText()) or data.buy_rate
 
   for phrase, text_entry in pairs(self.phrase_entries) do

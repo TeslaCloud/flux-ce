@@ -6,7 +6,8 @@ if !Vendors then
   PLUGIN:set_global('Vendors')
 end
 
---- Runs the AdjustVendorPrice hook on a price and makes the result a valid amount of money.
+--- Runs the AdjustVendorPrice hook on a price and makes the result a valid amount of money, a
+-- whole number of the smallest unit of the currency.
 -- @param actor [Player the customer, or nil]
 -- @param vendor [Entity]
 -- @param item_obj [Item the item template, or the instance that is being sold to the vendor]
@@ -25,9 +26,10 @@ local function adjust_price(actor, vendor, item_obj, price, selling)
 
   --- Lets plugins change the price of an item at a vendor. Called on the server whenever a
   -- price is worked out: for every listed item when the trade panel is opened or updated, and
-  -- again when an item is bought or sold. Change `price_info.price`; the result is rounded to
-  -- the decimals of the currency (down when the vendor is the one who pays) and is never
-  -- below 0. Return nothing, so that other handlers get to adjust the price too.
+  -- again when an item is bought or sold. Change `price_info.price`; the result is rounded to a
+  -- whole amount of the smallest unit of the currency (down when the vendor is the one who
+  -- pays) and is never below 0. Return nothing, so that other handlers get to adjust the price
+  -- too.
   -- @param actor [Player The customer; nil when a price is asked for without one]
   -- @param vendor [Entity The vendor]
   -- @param item_obj [Item The item: its template when the vendor sells it, the instance of
@@ -39,7 +41,7 @@ local function adjust_price(actor, vendor, item_obj, price, selling)
 
   local adjusted = Vendors:clean_number(price_info.price, 0, max_price) or math.Clamp(price, 0, max_price)
 
-  return Currencies:round(currency, adjusted, !selling)
+  return Currencies:round(adjusted, !selling)
 end
 
 --- Returns what a customer pays for an item that a vendor sells: the price set for it, or

@@ -4,10 +4,10 @@
 -- characters with access to it and the text of its owner. The doors of a group share one
 -- state, so whatever is done to one of them applies to all; the group is made of a main
 -- door and the doors linked to it. `Doors:set_owner` and `Doors:clear_owner` change the
--- owner without asking, for staff tools and other plugins, and leave the saving to the
--- caller; what staff change through `Doors:evict`, `Doors:link` and `Doors:unlink` is saved
--- right away. Buying and selling live in sv_trade, the access lists and the text of the
--- owner in sv_access, and how the state is saved and loaded in sv_persistence.
+-- owner without asking, for staff tools and other plugins, and leave the writing to the
+-- caller (`Doors:save_door`); what staff change through `Doors:evict`, `Doors:link` and
+-- `Doors:unlink` is written right away. Buying and selling live in sv_trade, the access lists
+-- and the text of the owner in sv_access, and how the state is stored in sv_persistence.
 
 if !Doors then
   PLUGIN:set_global('Doors')
@@ -108,20 +108,26 @@ function Doors:set_ownable(entity, ownable)
   self:sync(entity)
 end
 
---- Sets the price of a door and of the doors linked with it.
+--- Sets the price of a door and of the doors linked with it, as a whole amount of the smallest
+-- unit of the default currency.
 -- @param entity [Entity the door]
 -- @param price=nil [Number the price, 0 makes the door free; nil, or a number that is not
 --   finite, makes it cost what the doors_price config says]
+-- @return [Boolean false if the price is not a whole number, which leaves the price as it is]
 function Doors:set_price(entity, price)
   price = tonumber(price)
 
   if !math.is_finite(price) then
     price = nil
+  elseif price != math.floor(price) then
+    return false
   end
 
   self:get_state(entity).price = price and math.max(price, 0) or nil
 
   self:sync(entity)
+
+  return true
 end
 
 --- Returns the owner of a door.
@@ -195,7 +201,7 @@ function Doors:set_owner(entity, character_id, name, paid, currency)
 end
 
 --- Takes a door and the doors linked with it away from their owner: the access list and
--- the text are cleared and the doors are unlocked. Nothing is refunded here.
+-- the text are cleared and the doors are unlocked. Nothing is refunded or written here.
 -- @param entity [Entity the door]
 -- @return [Boolean true if the door had an owner, Map the owner it had]
 function Doors:clear_owner(entity)
@@ -212,6 +218,7 @@ function Doors:clear_owner(entity)
   for _, door in ipairs(self:get_group(root)) do
     if door:get_nv('fl_locked') then
       self.properties['locked'].on_load(door, false)
+      self:mark_dirty(door)
     end
   end
 
@@ -222,14 +229,17 @@ function Doors:clear_owner(entity)
   return true, old_owner
 end
 
---- Takes a door away from its owner like `Doors:clear_owner` and tells the owner about it
--- if they are playing that character.
+--- Takes a door away from its owner like `Doors:clear_owner`, writes the door and the deletion
+-- of its access rows and tells the owner about it if they are playing that character.
 -- @param entity [Entity the door]
 -- @return [Boolean true if the door had an owner]
 function Doors:evict(entity)
   local success, old_owner = self:clear_owner(entity)
 
   if !success then return false end
+
+  self:save_door(self:get_root(entity))
+  self:save_accesses(entity)
 
   local target = self:find_character_player(old_owner.id)
 
@@ -258,7 +268,8 @@ function Doors:count_owned(character_id)
 end
 
 --- Releases every door that a character owns, without a refund, and takes away the access
--- it has to the doors of others. Used when the character is deleted.
+-- it has to the doors of others, and writes the doors and access rows that have changed. Used
+-- when the character is deleted.
 -- @param character_id [Number ID of the character]
 -- @return [Number how many doors and groups of doors were released]
 function Doors:release_character(character_id)
@@ -267,7 +278,6 @@ function Doors:release_character(character_id)
   if !character_id then return 0 end
 
   local released = 0
-  local changed = false
 
   for _, door in ents_iterator() do
     local state = door.door_state
@@ -275,26 +285,22 @@ function Doors:release_character(character_id)
     if state and !IsValid(door.door_parent) then
       if state.owner and state.owner.id == character_id then
         self:clear_owner(door)
+        self:save_door(door)
+        self:save_accesses(door)
 
         released += 1
-        changed = true
       elseif state.access and state.access[character_id] then
         self:set_access(door, character_id, DOOR_ACCESS_NONE)
-
-        changed = true
+        self:save_access(door, character_id)
       end
     end
-  end
-
-  if changed then
-    self:save()
   end
 
   return released
 end
 
 --- Puts a door, along with the doors linked to it, under the main door of a group, where
--- they share its ownership state. Nothing is checked, networked or saved here; `Doors:link`
+-- they share its ownership state. Nothing is checked, networked or written here; `Doors:link`
 -- is what the Door Link tool goes through and `Doors:restore_links` what the loading of the
 -- doors goes through.
 -- @param entity [Entity the door to link]
@@ -330,7 +336,7 @@ end
 --- Links a door into the group of another door, so that the two are owned, shared and
 -- labeled together. The door takes over the ownership state of the group. A door that
 -- already leads a group brings its doors along; a door of another group leaves that group.
--- The doors are saved.
+-- The doors of the group are written.
 -- @param entity [Entity the door to link]
 -- @param parent [Entity a door of the group to link it into]
 -- @return [Boolean whether the door was linked, String error phrase if it was not: either
@@ -348,7 +354,10 @@ function Doors:link(entity, parent)
   self:attach(entity, root)
 
   self:sync(root)
-  self:save()
+
+  for _, door in ipairs(self:get_group(root)) do
+    self:save_door(door)
+  end
 
   return true
 end
@@ -356,7 +365,7 @@ end
 --- Takes a door out of the group it is linked into. The door keeps the price and the
 -- ownable flag of the group but not its owner, and is unlocked if the group has an owner.
 -- Unlinking the main door of a group breaks the whole group up, and the main door keeps the
--- owner. The doors are saved.
+-- owner. The doors that leave the group are written.
 -- @param entity [Entity the door]
 -- @return [Boolean whether anything was unlinked, String error phrase if the door is not
 --   linked to any other]
@@ -393,10 +402,10 @@ function Doors:unlink(entity)
     end
 
     self:sync(door)
+    self:save_door(door)
   end
 
   self:sync(root)
-  self:save()
 
   return true
 end

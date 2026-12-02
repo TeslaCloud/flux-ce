@@ -1,6 +1,6 @@
 --- Doors makes the doors of a map configurable, lockable and ownable.
 -- A door has properties, such as its name, title type, skin and lock state, that are edited in
--- the door menu by staff with the 'manage_doors' permission and saved for the map, and a tree
+-- the door menu by staff with the 'manage_doors' permission and stored for the map, and a tree
 -- of conditions of the Conditions package that decides which players may lock and unlock it. A
 -- player opens the menu of the door they look at with the ShowSpare1 key (F3 by default);
 -- those who may lock the door toggle its lock from that menu or by using the door while
@@ -11,16 +11,20 @@
 -- sell it back for a share of what was paid. The owner locks and unlocks the door, sets a
 -- second line of text on it and gives other characters access at two levels: to lock and
 -- unlock it (`DOOR_ACCESS_USE`), or to also change its text and the access of others
--- (`DOOR_ACCESS_MANAGE`). Ownership belongs to the character, is saved with the doors of the
--- map and ends when the character is deleted. Doors that staff link into a group with the
--- Door Link tool are bought, shared and labeled together. Nothing of this applies to a door
--- until staff make it ownable, and ownership needs the Characters plugin.
+-- (`DOOR_ACCESS_MANAGE`). Ownership belongs to the character, is stored with the door and ends
+-- when the character is deleted. Doors that staff link into a group with the Door Link tool
+-- are bought, shared and labeled together. Nothing of this applies to a door until staff make
+-- it ownable.
+--
+-- Every door that the map has created has a row in the `doors` table, written when it
+-- changes, and the characters with access to an owned door have rows in `door_accesses` (see
+-- lib/sv_persistence).
 --
 -- Plugins add properties with `Doors:register_property` from the `RegisterDoorProperties` hook
 -- and title types with `Doors:register_title_type` from `RegisterDoorTitleTypes`.
 -- `PlayerCanLockDoor` grants the right to lock a door, `PlayerUseDoor` reports that a door is
--- used, and `InitialDoorsLoad` lets a schema set the doors up on a map that has no saved door
--- data. `PlayerCanBuyDoor`, `PlayerCanSellDoor` and `PlayerCanChangeDoorAccess` can refuse
+-- used, and `InitialDoorsLoad` lets a schema set the doors up on a map that has no stored
+-- door yet. `PlayerCanBuyDoor`, `PlayerCanSellDoor` and `PlayerCanChangeDoorAccess` can refuse
 -- what players do with ownable doors, `DoorOwnerChanged` and `DoorAccessChanged` report
 -- the changes, and `GetDoorAccessName` names the characters on the access list of a door.
 
