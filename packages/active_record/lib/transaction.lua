@@ -21,10 +21,10 @@ function ActiveRecord.Transaction:init()
   self.waited = 0
 end
 
---- Raises an error for a callback attached to a transaction that has ended.
--- @param transaction [ActiveRecord::Transaction]
-local function check_open(transaction)
-  if transaction.ended then
+--- Raises an error at the caller of the method that calls it, such as #after_commit, once the
+-- transaction has ended.
+function ActiveRecord.Transaction:check_open()
+  if self.ended then
     error('ActiveRecord - Cannot attach a callback to a transaction that has ended', 3)
   end
 end
@@ -34,7 +34,7 @@ end
 -- @param callback [Function]
 -- @return [ActiveRecord::Transaction(self)]
 function ActiveRecord.Transaction:after_commit(callback)
-  check_open(self)
+  self:check_open()
 
   self.commit_callbacks[#self.commit_callbacks + 1] = callback
 
@@ -47,7 +47,7 @@ end
 -- @param callback [Function]
 -- @return [ActiveRecord::Transaction(self)]
 function ActiveRecord.Transaction:after_rollback(callback)
-  check_open(self)
+  self:check_open()
 
   self.rollback_callbacks[#self.rollback_callbacks + 1] = callback
 
@@ -93,28 +93,28 @@ local function restore_records(transaction)
   end
 end
 
---- Waits until a condition is met outside of the open transaction, delivering the callbacks of
--- the asynchronous statements in the meantime: the statements that those callbacks issue run on
--- the primary connection as they would without a transaction, and a transaction that one of
--- them opens is one of its own, on another connection of the pool, instead of joining the open
--- one. The time it takes counts as waited in the transaction.
--- @param adapter [ActiveRecord::Adapters::Abstract]
--- @param transaction [ActiveRecord::Transaction the open transaction]
+--- @warning [Internal]
+-- Waits, while the transaction is open, until a condition is met outside of it, delivering the
+-- callbacks of the asynchronous statements in the meantime: the statements that those callbacks
+-- issue run on the primary connection as they would without a transaction, and a transaction
+-- that one of them opens is one of its own, on another connection of the pool, instead of
+-- joining this one. The time it takes counts as waited in the transaction.
 -- @param condition [Function returns true once there is nothing more to wait for]
 -- @param timeout=10 [Number seconds after which to give up]
 -- @return [Boolean whether the condition is met]
-local function wait_outside(adapter, transaction, condition, timeout)
+function ActiveRecord.Transaction:wait_outside(condition, timeout)
+  local adapter = ActiveRecord.adapter
   local inside = adapter:get_context()
   local started = SysTime()
 
   current_transaction = nil
-  adapter:set_context(transaction.outside)
+  adapter:set_context(self.outside)
 
   local success, met = pcall(adapter.wait_until, adapter, condition, timeout or 10)
 
   adapter:set_context(inside)
-  current_transaction = transaction
-  transaction.waited += SysTime() - started
+  current_transaction = self
+  self.waited += SysTime() - started
 
   if !success then
     error(met, 0)
@@ -143,7 +143,7 @@ function ActiveRecord.Transaction.wait_for_pending(table_name)
 
   if !adapter:pending_before(sequence, table_name) then return end
 
-  if !wait_outside(adapter, transaction, || -> !adapter:pending_before(sequence, table_name)) then
+  if !transaction:wait_outside(|| -> !adapter:pending_before(sequence, table_name)) then
     adapter:fail_watch('ActiveRecord - The statements '..(table_name and 'on '..table_name..' ' or '')
       ..'started before the transaction are still pending')
   end
@@ -163,7 +163,7 @@ function ActiveRecord.Transaction.wait_for_record(record)
 
   if !transaction or !record.saving or adapter:watch_failed() then return end
 
-  if !wait_outside(adapter, transaction, || -> !record.saving) then
+  if !transaction:wait_outside(|| -> !record.saving) then
     adapter:fail_watch('ActiveRecord - The save of a '..tostring(record.class_name)..' started before the '
       ..'transaction is still pending')
   end
@@ -428,7 +428,7 @@ function ActiveRecord.drain(timeout)
   local condition = || -> adapter:pending_queries() <= 0
 
   if current_transaction then
-    return wait_outside(adapter, current_transaction, condition, timeout)
+    return current_transaction:wait_outside(condition, timeout)
   end
 
   return adapter:wait_until(condition, timeout or 10)

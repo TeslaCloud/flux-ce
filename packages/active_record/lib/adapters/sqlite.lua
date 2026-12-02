@@ -73,17 +73,16 @@ function ActiveRecord.Adapters.Sqlite:enable_foreign_keys()
 end
 
 --- Lists the rows that refer to rows that do not exist through a foreign key.
--- @param adapter [ActiveRecord::Adapters::Sqlite]
 -- @param table_name=nil [String only list the rows of this table]
 -- @return [List<Map> the rows, as PRAGMA foreign_key_check returns them]
-local function list_violations(adapter, table_name)
+function ActiveRecord.Adapters.Sqlite:list_foreign_key_violations(table_name)
   local query = 'PRAGMA foreign_key_check'
 
   if isstring(table_name) then
-    query ..= '('..adapter:quote_name(table_name)..')'
+    query ..= '('..self:quote_name(table_name)..')'
   end
 
-  local result = adapter:raw_query(query..';', rows)
+  local result = self:raw_query(query..';', rows)
 
   return istable(result) and result or {}
 end
@@ -109,7 +108,7 @@ end
 -- @return [Map numbers of such rows, keyed by the table, the referenced table and the
 --   foreign key]
 function ActiveRecord.Adapters.Sqlite:foreign_key_violations(table_name)
-  return count_violations(list_violations(self, table_name))
+  return count_violations(self:list_foreign_key_violations(table_name))
 end
 
 --- Raises an error listing the rows that refer to rows that do not exist through a foreign
@@ -118,7 +117,7 @@ end
 -- @param before=nil [Map what #foreign_key_violations returned before; these rows are not
 --   reported]
 function ActiveRecord.Adapters.Sqlite:check_foreign_keys(table_name, before)
-  local violations = list_violations(self, table_name)
+  local violations = self:list_foreign_key_violations(table_name)
   local counts = count_violations(violations)
   local new_keys = {}
   local total = 0

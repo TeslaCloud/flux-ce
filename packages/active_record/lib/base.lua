@@ -1144,16 +1144,20 @@ local function conflict_options(model, options, skip, columns, given, index, now
   return conflict
 end
 
---- @ignore
--- Writes the rows of #upsert, #upsert_all, #insert and #insert_all with one statement; skip
--- leaves the rows that are there alone.
-local function write_rows(model, list, options, skip, callback, error_callback)
+--- @warning [Internal]
+-- Writes the rows of #upsert, #upsert_all, #insert and #insert_all with one statement.
+-- @param list [List<Map> column values of each row]
+-- @param options=nil [Map see #upsert_all and #insert_all]
+-- @param skip [Boolean whether to leave the rows that are there alone instead of updating them]
+-- @param callback=nil [Function called with the List of the returned rows]
+-- @param error_callback=nil [Function called with the error text if the statement fails]
+function ActiveRecord.Base:_write_rows(list, options, skip, callback, error_callback)
   options = options or {}
 
   local adapter = ActiveRecord.adapter
-  local schema = model:get_schema()
+  local schema = self:get_schema()
   local returning = returning_list(adapter, schema, options.returning)
-  local index = options.unique_by != nil ? find_unique_index(model, options.unique_by) : nil
+  local index = options.unique_by != nil ? find_unique_index(self, options.unique_by) : nil
 
   if #list == 0 then
     if isfunction(callback) then
@@ -1175,7 +1179,7 @@ local function write_rows(model, list, options, skip, callback, error_callback)
 
   for _, column in ipairs(columns) do
     if !schema[column] then
-      error('ActiveRecord - '..model.table_name..' has no column named \''..tostring(column)..'\'', 3)
+      error('ActiveRecord - '..self.table_name..' has no column named \''..tostring(column)..'\'', 3)
     end
 
     given[column] = true
@@ -1224,10 +1228,10 @@ local function write_rows(model, list, options, skip, callback, error_callback)
     rows[r] = row
   end
 
-  local conflict = conflict_options(model, options, skip, columns, given, index, now)
+  local conflict = conflict_options(self, options, skip, columns, given, index, now)
   local str_to_type = ActiveRecord.str_to_type
-  local label = model.class_name..(#list > 1 ? ' Bulk ' : ' ')..(skip ? 'Insert' : 'Upsert')
-  local statement = ActiveRecord.Database:upsert(model.table_name)
+  local label = self.class_name..(#list > 1 ? ' Bulk ' : ' ')..(skip ? 'Insert' : 'Upsert')
+  local statement = ActiveRecord.Database:upsert(self.table_name)
 
   statement:upsert(columns, rows, conflict, returning)
   statement:callback(function(result, query_str, time, bindings)
@@ -1283,7 +1287,7 @@ end
 -- @param error_callback=nil [Function called with the error text if the statement fails]
 -- @return [ActiveRecord::Base(self)]
 function ActiveRecord.Base:upsert(attributes, options, callback, error_callback)
-  write_rows(self, { attributes }, options, false, callback, error_callback)
+  self:_write_rows({ attributes }, options, false, callback, error_callback)
 
   return self
 end
@@ -1312,7 +1316,7 @@ end
 -- @param error_callback=nil [Function called with the error text if the statement fails]
 -- @return [ActiveRecord::Base(self)]
 function ActiveRecord.Base:upsert_all(list, options, callback, error_callback)
-  write_rows(self, list, options, false, callback, error_callback)
+  self:_write_rows(list, options, false, callback, error_callback)
 
   return self
 end
@@ -1330,7 +1334,7 @@ end
 -- @param error_callback=nil [Function called with the error text if the statement fails]
 -- @return [ActiveRecord::Base(self)]
 function ActiveRecord.Base:insert(attributes, options, callback, error_callback)
-  write_rows(self, { attributes }, options, true, callback, error_callback)
+  self:_write_rows({ attributes }, options, true, callback, error_callback)
 
   return self
 end
@@ -1354,16 +1358,21 @@ end
 -- @param error_callback=nil [Function called with the error text if the statement fails]
 -- @return [ActiveRecord::Base(self)]
 function ActiveRecord.Base:insert_all(list, options, callback, error_callback)
-  write_rows(self, list, options, true, callback, error_callback)
+  self:_write_rows(list, options, true, callback, error_callback)
 
   return self
 end
 
---- @ignore
--- Makes an object of a model with column values and saves it, then calls the callback with the
+--- @warning [Internal]
+-- Makes an object of the model with column values and saves it, then calls the callback with the
 -- object, whether it was saved, the error text if it was not and whether it failed a validation.
-local function create_record(model, attributes, callback, expected_failure)
-  local record = model.new()
+-- @param attributes [Map column values; ActiveRecord.null leaves a column unset]
+-- @param callback [Function called with the object, the success, the error text and whether a
+--   validation failed]
+-- @param expected_failure=nil [Function tells whether an error of the insert is expected, which
+--   is then not printed]
+function ActiveRecord.Base:_create_record(attributes, callback, expected_failure)
+  local record = self.new()
   local invalid = false
 
   record._expected_insert_failure = expected_failure
@@ -1377,7 +1386,7 @@ local function create_record(model, attributes, callback, expected_failure)
   record.invalid = function(object, column, err_code)
     invalid = true
 
-    model.invalid(object, column, err_code)
+    self.invalid(object, column, err_code)
   end
 
   record:save(function(success, error_text)
@@ -1433,7 +1442,7 @@ function ActiveRecord.Base:find_or_create_by(attributes, callback, error_callbac
       return report_record(callback, found)
     end
 
-    create_record(self, attributes, function(record, success, error_text, invalid)
+    self:_create_record(attributes, function(record, success, error_text, invalid)
       if success or invalid then
         report_record(callback, record)
       else
@@ -1479,7 +1488,7 @@ function ActiveRecord.Base:create_or_find_by(attributes, callback, error_callbac
   end
 
   if !adapter:transaction_open() then
-    create_record(self, attributes, created, is_unique_violation)
+    self:_create_record(attributes, created, is_unique_violation)
 
     return self
   end
@@ -1498,7 +1507,7 @@ function ActiveRecord.Base:create_or_find_by(attributes, callback, error_callbac
 
   local record, saved, save_error, invalid = nil, false, nil, false
 
-  create_record(self, attributes, function(new_record, success, error_text, failed_validation)
+  self:_create_record(attributes, function(new_record, success, error_text, failed_validation)
     record, saved, save_error, invalid = new_record, success, error_text, failed_validation
   end, is_unique_violation)
 
