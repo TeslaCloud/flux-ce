@@ -3,7 +3,7 @@
 -- 'mariadb' adapter. Queries run asynchronously unless the adapter is in sync mode, and
 -- queries with bind parameters are sent as prepared statements. Tables are created with the
 -- InnoDB engine and the encoding of the database settings (utf8mb4 for 'utf8' or none), and
--- the connection is pinged every 30 seconds to keep it alive. Unlike the other adapters, it
+-- the connection gets a query every 30 seconds to keep it alive. Unlike the other adapters, it
 -- does not run migrations in a transaction.
 
 class 'ActiveRecord::Adapters::Mysqloo' extends 'ActiveRecord::Adapters::Abstract'
@@ -53,8 +53,6 @@ ActiveRecord.Adapters.Mysqloo.binary_module = 'mysqloo'
 -- it.
 function ActiveRecord.Adapters.Mysqloo:init()
   super()
-
-  self._running_queries = {}
 
   require_module(self.binary_module)
 end
@@ -126,7 +124,56 @@ function ActiveRecord.Adapters.Mysqloo:open_connection()
   return connection
 end
 
---- Waits until a connection of the pool has been made, and sets its character set the first time.
+--- Waits for a query that has been started on a connection of the pool, for as long as the
+-- deadline allows: calls the wait function of the connection again and again, which returns at
+-- once on a connection that has been made, after delivering the callbacks of the queries on it
+-- that are done, until the query stops running, which it does once its callbacks have been
+-- delivered. The wait function of the query would wait as long as the system takes to
+-- give up on the connection, since MySQLOO has no timeout for reading.
+-- @param connection [Any the connected database object of MySQLOO that runs the query]
+-- @param query_obj [Any a started query object of MySQLOO]
+-- @param deadline [Number SysTime after which to give up]
+-- @return [Boolean whether the query has finished]
+local function finish_within(connection, query_obj, deadline)
+  while query_obj:isRunning() do
+    if SysTime() > deadline then
+      return false
+    end
+
+    connection:wait()
+  end
+
+  return true
+end
+
+--- Sets up the session of a connection of the pool: its character set, and the limits of the
+-- transactions on it, which last as long as the session: a transaction waits for a row lock
+-- and for a table lock for at most the transaction timeout (see
+-- ActiveRecord::Adapters::Abstract#configure_pool), rounded up to whole seconds, and on MariaDB
+-- each of its statements runs for at most that long.
+-- @param connection [Any a connected database object of MySQLOO]
+-- @return [Boolean whether the session could be set up]
+function ActiveRecord.Adapters.Mysqloo:prepare_connection(connection)
+  connection:setCharacterSet(character_set())
+
+  local seconds = math.max(math.ceil(self:transaction_timeout()), 1)
+  local limits = 'SET SESSION innodb_lock_wait_timeout = '..seconds..', lock_wait_timeout = '..seconds
+
+  if tostring(connection:serverInfo()):find('MariaDB', 1, true) then
+    limits ..= ', max_statement_time = '..seconds
+  end
+
+  local query_obj = connection:query(limits)
+  local failed = false
+
+  query_obj.onError = function() failed = true end
+  query_obj:start()
+
+  return finish_within(connection, query_obj, SysTime() + self:transaction_timeout() + 1) and !failed
+end
+
+--- Waits until a connection of the pool has been made, and sets up its session the first time
+-- (see #prepare_connection).
 -- @param connection [Any a database object of MySQLOO]
 -- @param deadline [Number SysTime after which to give up]
 -- @return [Boolean whether it can run queries, String the error text when it cannot]
@@ -142,7 +189,9 @@ function ActiveRecord.Adapters.Mysqloo:connection_ready(connection, deadline)
   end
 
   if !self._prepared_connections[connection] then
-    connection:setCharacterSet(character_set())
+    if !self:prepare_connection(connection) then
+      return false, 'ActiveRecord - The session of a connection of the pool could not be set up'
+    end
 
     self._prepared_connections[connection] = true
   end
@@ -159,25 +208,22 @@ function ActiveRecord.Adapters.Mysqloo:close_connection(connection)
 end
 
 --- Checks whether a connection of the pool still runs queries, with a ping, which connects again
--- when the connection has been lost, with a session that has no transaction open, whose
--- character set it sets.
+-- when the connection has been lost, with a session that has no transaction open, which it sets
+-- up again (see #prepare_connection).
 -- @param connection [Any a database object of MySQLOO]
 -- @return [Boolean]
 function ActiveRecord.Adapters.Mysqloo:connection_usable(connection)
-  if connection:ping() != true then return false end
-
-  connection:setCharacterSet(character_set())
-
-  return true
+  return connection:ping() == true and self:prepare_connection(connection)
 end
 
---- Connects to a MySQL server through MySQLOO and pings it every 30 seconds to keep
--- the connection alive. Reports a failed connection with #connection_failed. The pending
--- queries are counted from zero again, since those started on a connection that has failed
--- never run. The settings are kept for the connections of the pool (see
+--- Connects to a MySQL server through MySQLOO and sends it an asynchronous query every 30
+-- seconds to keep the connection alive; the ping of MySQLOO would hold the server for as long as
+-- the database does not answer. Reports a failed connection with #connection_failed. The
+-- pending queries are counted from zero again, since those started on a connection that has
+-- failed never run. The settings are kept for the connections of the pool (see
 -- ActiveRecord::Adapters::Abstract#configure_pool).
 -- @param config [Map database settings: host, user, password, database, port (3306 if
---   omitted), socket, flags, pool and checkout_timeout]
+--   omitted), socket, flags, pool, checkout_timeout and transaction_timeout]
 -- @param on_connected=nil [Function called with the adapter once the connection is ready]
 -- @param on_failed=nil [Function called with the adapter and the error text when the
 --   connection fails, in place of #on_connection_failed]
@@ -209,7 +255,6 @@ function ActiveRecord.Adapters.Mysqloo:connect(config, on_connected, on_failed)
   if mysqloo then
     local client_flag = flags or 0
 
-    self._running_queries = {}
     self._insert_returning = nil
 
     self:forget_pending()
@@ -243,7 +288,7 @@ function ActiveRecord.Adapters.Mysqloo:connect(config, on_connected, on_failed)
 
     timer.Create('Mysqloo#keep_alive', 30, 0, function()
       if self.connection then
-        self.connection:ping()
+        self.connection:query('SELECT 1;'):start()
       end
     end)
   else
@@ -254,94 +299,45 @@ function ActiveRecord.Adapters.Mysqloo:connect(config, on_connected, on_failed)
   end
 end
 
---- Returns the asynchronous query of the primary connection that was started first of those
--- that are pending.
--- @param adapter [ActiveRecord::Adapters::Mysqloo]
--- @return [Any the query object of MySQLOO, nil when none is pending]
-local function oldest_query(adapter)
-  local oldest, oldest_sequence = nil, math.huge
-
-  for sequence, query_obj in pairs(adapter._running_queries) do
-    if sequence < oldest_sequence then
-      oldest, oldest_sequence = query_obj, sequence
-    end
-  end
-
-  return oldest
-end
-
---- Waits for the condition, see #wait_until.
--- @param adapter [ActiveRecord::Adapters::Mysqloo]
--- @param condition [Function]
--- @param timeout [Number]
+--- Waits until a condition is met, delivering the callbacks of MySQLOO in the meantime, for as
+-- long as the timeout allows. MySQLOO connects and runs the queries in a thread of its own and
+-- calls their callbacks only from its Think hook, which does not run while the server waits, and
+-- from the wait functions of its objects. The condition is checked again and again, and once the
+-- primary connection has been made, each check is preceded by its wait function, which then
+-- returns at once after delivering the callbacks of the queries that are done; the wait
+-- function of a query, which waits however long the query takes, is never called. Gives up at
+-- once when there is no primary connection or it could not be made. Callbacks delivered by a
+-- wait may wait themselves: MySQLOO delivers from a nested wait the queries that have finished
+-- since, as a probe on MariaDB 11.8 showed.
+-- @param condition [Function returns true once there is nothing more to wait for]
+-- @param timeout=10 [Number seconds after which to stop waiting]
 -- @return [Boolean whether the condition is met]
-local function wait_for(adapter, condition, timeout)
-  local deadline = SysTime() + timeout
+function ActiveRecord.Adapters.Mysqloo:wait_until(condition, timeout)
+  local deadline = SysTime() + (timeout or 10)
+  local connecting = mysqloo.DATABASE_CONNECTING
+  local connected = mysqloo.DATABASE_CONNECTED
 
   while condition() != true do
-    local connection = adapter.connection
+    local connection = self.connection
 
     if !connection or SysTime() > deadline then
       return false
     end
 
-    if connection:status() == mysqloo.DATABASE_CONNECTING then continue end
+    local status = connection:status()
 
-    connection:wait()
-
-    if condition() == true then break end
-
-    local query_obj = oldest_query(adapter)
-
-    if !query_obj or !query_obj:isRunning() then
+    if status == connected then
+      connection:wait()
+    elseif status != connecting then
       return false
     end
-
-    query_obj:wait()
   end
 
   return true
 end
 
---- Waits until a condition is met, delivering the callbacks of MySQLOO in the meantime. MySQLOO
--- connects and runs the queries in a thread of its own and calls their callbacks only from its
--- Think hook, which does not run while the server waits, and from the wait functions of its
--- objects. While the connection is being made, the server thread is held and nothing is
--- delivered: the condition is checked again and again until the timeout, since the wait
--- function of the connection would wait for as long as the system takes to give up on the
--- host. Once it is made or has failed, the wait function of the connection delivers its
--- callback and those of the queries that are done, and that of the pending asynchronous query
--- that was started first waits for it, until it finishes however long that takes, since the
--- wait function of a query has no time limit; the condition and the timeout are checked after
--- each of these waits. A wait for the statements before a transaction therefore never waits
--- for a statement started after them, which may wait for a row that the transaction holds.
--- Gives up at once when there is no connection or no query left to wait for, and when the
--- condition is not met yet and the wait is asked for by a callback that another wait delivers,
--- such as a transaction that a query callback starts while another transaction waits for the
--- statements before it: MySQLOO does not deliver the other callbacks from there, so that wait
--- could only end at the timeout.
--- @param condition [Function returns true once there is nothing more to wait for]
--- @param timeout=10 [Number seconds after which to stop waiting, checked between the waits]
--- @return [Boolean whether the condition is met]
-function ActiveRecord.Adapters.Mysqloo:wait_until(condition, timeout)
-  if condition() == true then return true end
-  if self._waiting then return false end
-
-  self._waiting = true
-
-  local succeeded, met = pcall(wait_for, self, condition, timeout or 10)
-
-  self._waiting = nil
-
-  if !succeeded then
-    error(met, 0)
-  end
-
-  return met
-end
-
 --- Closes the MySQL connection, if there is one, and the idle connections of the pool, and stops
--- pinging it.
+-- keeping it alive.
 function ActiveRecord.Adapters.Mysqloo:disconnect()
   if self.connection then
     self.connection:disconnect(true)
@@ -352,7 +348,6 @@ function ActiveRecord.Adapters.Mysqloo:disconnect()
   timer.Remove('Mysqloo#keep_alive')
 
   self.connection = nil
-  self._running_queries = {}
   self._insert_returning = nil
 end
 
@@ -386,8 +381,10 @@ end
 --   given bindings has to be a single statement]
 -- @param error_callback=nil [Function called with the error text if the query fails]
 -- @param table_name=nil [String the table of the query, see #start_pending]
+-- @param record_id=nil [Any the id of the only row that the query touches, see #start_pending]
 -- @return [Any whatever the callback returns in sync mode, nothing otherwise]
-function ActiveRecord.Adapters.Mysqloo:send_query(query, callback, query_type, bindings, error_callback, table_name)
+function ActiveRecord.Adapters.Mysqloo:send_query(query, callback, query_type, bindings, error_callback, table_name,
+                                                  record_id)
   local connection = self:current_connection()
 
   if !connection then
@@ -428,14 +425,28 @@ function ActiveRecord.Adapters.Mysqloo:send_query(query, callback, query_type, b
   end
 
   if self._sync then
+    local pooled = connection != self.connection
     local error_text = nil
+
+    if pooled and self:connection_lost(connection) then
+      return self:report_failure(query, 'ActiveRecord - The connection of the transaction has been lost',
+        error_callback)
+    end
 
     query_obj.onError = function(_query_obj, text)
       error_text = text
     end
 
     query_obj:start()
-    query_obj:wait(false)
+
+    if !pooled then
+      query_obj:wait(false)
+    elseif !finish_within(connection, query_obj, query_start + self:transaction_timeout() + 1) then
+      self:mark_lost(connection)
+
+      return self:report_failure(query, 'ActiveRecord - The database did not answer within '
+        ..(self:transaction_timeout() + 1)..' second(s)', error_callback)
+    end
 
     if error_text then
       return self:report_failure(query, error_text, error_callback)
@@ -447,28 +458,25 @@ function ActiveRecord.Adapters.Mysqloo:send_query(query, callback, query_type, b
       return success_func(query_obj, data)
     end
   else
-    local sequence = self:start_pending(table_name)
-
-    local function finish()
-      self._running_queries[sequence] = nil
-      self:finish_pending(sequence)
-    end
+    local sequence = self:start_pending(table_name, record_id)
 
     query_obj.onSuccess = function(completed_query, result)
-      finish()
+      self:finish_pending(sequence)
+
       success_func(completed_query, result)
     end
 
     query_obj.onError = function(_query_obj, error_text)
-      finish()
+      self:finish_pending(sequence)
+
       self:report_failure(query, error_text, error_callback, false)
     end
 
-    query_obj.onAborted = finish
+    query_obj.onAborted = function()
+      self:finish_pending(sequence)
+    end
 
     query_obj:start()
-
-    self._running_queries[sequence] = query_obj
   end
 end
 

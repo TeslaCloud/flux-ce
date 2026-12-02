@@ -26,7 +26,9 @@ end
 
 --- Refreshes the models and regenerates the schema file once migrations have run, or writes it
 -- when it is missing and the database is up to date, as it is after a wipe of the files that
--- kept the database.
+-- kept the database, unless the database has run migrations that have no file here: the schema
+-- file would hold their tables without listing them, and a database loaded from it would run
+-- them again over those tables.
 -- @param executed [List<ActiveRecord::MigrationProxy> migrations that were run]
 -- @return [List<ActiveRecord::MigrationProxy> the same list]
 function Tasks.after_migration(executed)
@@ -34,8 +36,14 @@ function Tasks.after_migration(executed)
 
   if !ActiveRecord.dump_schema_after_migration then return executed end
 
-  if #executed > 0 or (!file.Exists(Tasks.schema_path(), 'GAME') and !Tasks.context():needs_migration()) then
+  if #executed > 0 then
     Tasks.schema_dump()
+  elseif !file.Exists(Tasks.schema_path(), 'GAME') then
+    local context = Tasks.context()
+
+    if !context:needs_migration() and #context:versions_without_file() == 0 then
+      Tasks.schema_dump()
+    end
   end
 
   return executed

@@ -1678,8 +1678,8 @@ end
 -- has been given one as well; a table value counts as changed. Once the row is written, the objects
 -- of the loaded `has_many` and `has_one` relations are saved as well; a relation that was
 -- not loaded is nil and left alone, so its rows stay as they are. An object that has been
--- destroyed is not saved. Inside of a transaction, a save of the object that is pending is
--- waited for first (see ActiveRecord::Transaction.wait_for_record).
+-- destroyed is not saved. Inside of a transaction, the statements started before on the row of
+-- the object are waited for first (see #wait_for_pending).
 -- ```
 -- local obj = Object.new()
 --   obj.money = 100
@@ -1700,7 +1700,7 @@ function ActiveRecord.Base:save(callback)
     return self
   end
 
-  ActiveRecord.Transaction.wait_for_record(self)
+  self:wait_for_pending()
 
   if self.before_save then
     self:before_save(self.fetched)
@@ -1726,8 +1726,6 @@ function ActiveRecord.Base:save(callback)
       local unset = nil
       local written = {}
       local query = ActiveRecord.Database:insert(self.table_name)
-        query.record_statement = true
-
         for column, data in pairs(schema) do
           if except[column] then continue end
 
@@ -1790,7 +1788,7 @@ function ActiveRecord.Base:save(callback)
       local changed = false
       local written = { id = self.id, created_at = self.created_at }
       local query = ActiveRecord.Database:update(self.table_name)
-        query.record_statement = true
+        query.record_id = self.id
         query:where('id', self.id)
 
         for column, data in pairs(schema) do
@@ -1852,10 +1850,30 @@ function ActiveRecord.Base:save(callback)
   return self
 end
 
+--- Waits, inside of a transaction, until no asynchronous statement that was started before on
+-- the primary connection is pending on the row of the object, or on its table when it has no id
+-- yet, as while its insert is pending, or on a table that is not known, so that the transaction
+-- does not write the row before such a statement, which would then overwrite it, and learns the
+-- id of an insert that it waits for. The transaction fails when they are still pending after
+-- the transaction timeout of the adapter. Does nothing outside of a transaction. #save and
+-- #destroy call it.
+-- ```
+-- ActiveRecord.transaction(function(transaction)
+--   record:wait_for_pending()
+--
+--   if record.id then
+--     record:destroy()
+--   end
+-- end)
+-- ```
+function ActiveRecord.Base:wait_for_pending()
+  ActiveRecord.Transaction.wait_for_pending(self.table_name, self.id)
+end
+
 --- Deletes the current object from the database. The rows of its relations are left to
 -- the foreign keys of the database. The object is not saved again afterward: #save does
--- nothing for it, unless the row could not be deleted. Inside of a transaction, a save of the
--- object that is pending is waited for first (see ActiveRecord::Transaction.wait_for_record).
+-- nothing for it, unless the row could not be deleted. Inside of a transaction, the statements
+-- started before on the row of the object are waited for first (see #wait_for_pending).
 -- @warning [Once done, do not attempt saving the object again, since it will cause unpredictable behavior]
 -- ```
 -- obj:destroy()
@@ -1868,13 +1886,14 @@ end
 function ActiveRecord.Base:destroy(callback)
   local class_name = self.class_name
 
-  ActiveRecord.Transaction.wait_for_record(self)
+  self:wait_for_pending()
+
   ActiveRecord.Transaction.remember(self)
 
   self._destroyed = true
 
   local query = ActiveRecord.Database:delete(self.table_name)
-    query.record_statement = true
+    query.record_id = self.id
     query:where('id', self.id)
     query:callback(function(_result, query_str, time, bindings)
       print_query(class_name..' Delete ('..time..'s)', query_str, bindings)

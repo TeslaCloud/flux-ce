@@ -72,7 +72,12 @@ function ActiveRecord.Adapters.Pg:supports_pool()
 end
 
 --- Opens a connection to the server and the database of the primary one, with its encoding,
--- for the pool. The pg module opens a lost connection again when its next query needs it.
+-- for the pool, giving up after the checkout timeout (see
+-- ActiveRecord::Adapters::Abstract#configure_pool), or 2 seconds when it is shorter, the least
+-- that libpq waits. The connection is closed when the server has not acknowledged what was sent
+-- on it for a second longer than the transaction timeout, as when the network to it is down,
+-- which ends the statement that waits for it. The pg module opens a lost connection again when
+-- its next query needs it, with the same limits.
 -- @return [Any the connection of the pg module; nil and the error text when it cannot be opened]
 function ActiveRecord.Adapters.Pg:open_connection()
   local settings = self._settings
@@ -83,7 +88,8 @@ function ActiveRecord.Adapters.Pg:open_connection()
 
   local connection = pg.new_connection()
   local success, error_text = connection:connect(settings.host, settings.user, settings.password, settings.database,
-    settings.port)
+    settings.port, 'connect_timeout='..math.max(math.ceil(self._checkout_timeout), 2)..' tcp_user_timeout='
+    ..math.ceil((self:transaction_timeout() + 1) * 1000))
 
   if success then
     success, error_text = connection:set_encoding(settings.encoding)
@@ -94,6 +100,53 @@ function ActiveRecord.Adapters.Pg:open_connection()
   end
 
   return connection
+end
+
+--- Limits how long the transaction that has just begun waits for a lock and for each of its
+-- statements to the transaction timeout (see ActiveRecord::Adapters::Abstract#configure_pool),
+-- for that transaction only, and reads its id, which #commit_status asks the server about.
+-- @return [String the id of the transaction; nil and the error text when the limits could not
+--   be set]
+function ActiveRecord.Adapters.Pg:configure_transaction()
+  local milliseconds = math.ceil(self:transaction_timeout() * 1000)
+  local token, error_text = nil, nil
+
+  self:raw_query('SELECT txid_current() AS xid, set_config(\'lock_timeout\', \''..milliseconds..'\', true), '
+    ..'set_config(\'statement_timeout\', \''..milliseconds..'\', true);', function(result)
+    token = istable(result) and istable(result[1]) and tostring(result[1].xid) or nil
+  end, 'transaction', nil, function(query_error)
+    error_text = query_error
+  end, false)
+
+  if token == nil or !token:match('^%d+$') then
+    return nil, error_text or 'ActiveRecord - The limits of the transaction could not be set'
+  end
+
+  return token
+end
+
+--- Asks the server whether a transaction whose COMMIT has failed was committed, on the
+-- connection of the pool that it ran on, which the pg module opens again once it has been
+-- lost.
+-- @param connection [Any a connection of the pg module]
+-- @param token [String the id of the transaction, see #configure_transaction]
+-- @return [String 'committed' or 'rolled_back'; nil when the server cannot be asked or has not
+--   decided yet]
+function ActiveRecord.Adapters.Pg:commit_status(connection, token)
+  if !isstring(token) or !self:verify_connection(connection) then return end
+
+  local query_obj = connection:query('SELECT txid_status($1::bigint) AS status;')
+
+  query_obj:set_sync(true)
+
+  local success, rows = query_obj:run(token)
+  local status = success and istable(rows) and istable(rows[1]) and rows[1].status
+
+  if status == 'committed' then
+    return 'committed'
+  elseif status == 'aborted' then
+    return 'rolled_back'
+  end
 end
 
 --- Closes a connection of the pool.
@@ -118,7 +171,7 @@ end
 -- encoding. Reports a failed connection with #connection_failed. The settings are kept for the
 -- connections of the pool (see ActiveRecord::Adapters::Abstract#configure_pool).
 -- @param config [Map database settings: host, user, password, database, port (5432 if
---   omitted), encoding ('UTF8' if omitted), pool and checkout_timeout]
+--   omitted), encoding ('UTF8' if omitted), pool, checkout_timeout and transaction_timeout]
 -- @param on_connected=nil [Function called with the adapter once the connection is ready]
 -- @param on_failed=nil [Function called with the adapter and the error text when the
 --   connection fails, in place of #on_connection_failed]
@@ -222,8 +275,10 @@ end
 --   given bindings has to be a single statement]
 -- @param error_callback=nil [Function called with the error text if the query fails]
 -- @param table_name=nil [String the table of the query, see #start_pending]
+-- @param record_id=nil [Any the id of the only row that the query touches, see #start_pending]
 -- @return [Any whatever the callback returns in sync mode, nothing otherwise]
-function ActiveRecord.Adapters.Pg:send_query(query, callback, query_type, bindings, error_callback, table_name)
+function ActiveRecord.Adapters.Pg:send_query(query, callback, query_type, bindings, error_callback, table_name,
+                                             record_id)
   local connection = self:current_connection()
 
   if !connection then
@@ -254,20 +309,31 @@ function ActiveRecord.Adapters.Pg:send_query(query, callback, query_type, bindin
   end)
 
   if self._sync then
+    local pooled = connection != self.connection
+
+    if pooled and self:connection_lost(connection) then
+      return self:report_failure(query, 'ActiveRecord - The connection of the transaction has been lost',
+        error_callback)
+    end
+
     query_obj:set_sync(true)
 
     local success, res, _size, affected = query_obj:run(unpack(bindings))
 
     if success then
       return success_func(res, affected)
-    else
-      return self:report_failure(query, res, error_callback)
     end
+
+    if pooled and !connection:is_open() and SysTime() - query_start >= self:transaction_timeout() then
+      self:mark_lost(connection)
+    end
+
+    return self:report_failure(query, res, error_callback)
   else
     query_obj:set_sync(false)
     query_obj:run(unpack(bindings))
 
-    sequence = self:start_pending(table_name)
+    sequence = self:start_pending(table_name, record_id)
   end
 end
 

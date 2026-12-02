@@ -764,11 +764,10 @@ local function build_change_query(query)
 end
 
 --- Builds the SQL string of the query and hands it to the adapter, along with the values
--- of its bind parameters and its table. Inside of a transaction, the query first waits for the
--- asynchronous statements on its table that were started before the transaction (see
--- ActiveRecord::Transaction.wait_for_pending), unless its `record_statement` field is set, as
--- it is for the statements that save or delete an object, which wait for a pending save of the
--- object instead.
+-- of its bind parameters, its table and, in its `record_id` field, the id of the only row that it
+-- touches, which ActiveRecord::Base#save and #destroy set. Inside of a transaction, the query
+-- first waits for the asynchronous statements started before it that could touch what it
+-- touches (see ActiveRecord::Transaction.wait_for_pending).
 -- @param queue_query=false [Boolean put the query into the adapter's queue instead of
 --   running it right away]
 -- @return [Any whatever the query callback returns if the adapter ran the query
@@ -814,12 +813,10 @@ function ActiveRecord.Query:execute(queue_query)
     local bindings = queries_with_bindings[query_type] and self.bindings or nil
 
     if !queue_query then
-      if !self.record_statement then
-        ActiveRecord.Transaction.wait_for_pending(self.table_name)
-      end
+      ActiveRecord.Transaction.wait_for_pending(self.table_name, self.record_id)
 
       return adapter:raw_query(query_string, self._callback, query_type, bindings, self._error_callback,
-        self.table_name or false)
+        self.table_name or false, self.record_id)
     else
       return adapter:queue(query_string, self._callback, query_type, bindings, self._error_callback)
     end

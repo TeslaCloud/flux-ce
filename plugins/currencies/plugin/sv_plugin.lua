@@ -657,7 +657,8 @@ end
 
 --- Writes the pickup of money that has a record: the balance of the player and the deletion
 -- of the row of the money, if it has one, in one transaction. The transaction waits for an
--- insert of the row that is still running, so the row is deleted with the pickup. If it rolls
+-- insert of the row that is still pending (see `ActiveRecord::Base#wait_for_pending`), so the
+-- row is deleted with the pickup, or the pickup fails once the wait times out. If it rolls
 -- back, the player loses what they got and is told, and the record is tied to the money
 -- again, which has stayed where it was; if the money has been removed by then, as it is when
 -- the pickup joins a transaction that rolls back later, it is spawned again where it was
@@ -699,8 +700,10 @@ function Currencies:save_pickup(actor, entity, record, received, on_commit)
   local committed = DroppedMoney:transaction(function(transaction)
     self:save_balance(actor, currency)
 
+    record:wait_for_pending()
+
     if record.id then
-      DroppedMoney:where('id', record.id):delete_all()
+      record:destroy()
     end
 
     transaction:after_commit(function()

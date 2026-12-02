@@ -19,9 +19,10 @@ const trade_interval = 1
 --- Writes a trade in one transaction: the balance of the customer, if money has changed hands,
 -- and the side of the vendor (see `Vendors:save_trade`). Nothing is written when no money has
 -- changed hands and the stock of the item is unlimited. If the transaction rolls back, the
--- failure is printed, revert puts memory back and the customer is told. Joins the transaction
--- that is open, if any; on_commit and revert then run on the outcome of that one, after this
--- has returned.
+-- failure is printed, revert puts memory back, the vendor is marked to be written in full by the
+-- next save, as the side of the vendor may have been committed when the outcome of the commit
+-- is unknown, and the customer is told. Joins the transaction that is open, if any; on_commit
+-- and revert then run on the outcome of that one, after this has returned.
 -- @param actor [Player the customer]
 -- @param vendor [Entity]
 -- @param currency [String currency ID]
@@ -45,15 +46,22 @@ function Vendors:commit_trade(actor, vendor, currency, amount, item_id, revert, 
 
   local failed = false
 
-  --- Prints the failure, puts memory back and tells the customer.
+  --- Prints the failure, puts memory back, leaves the vendor to the next save and tells the
+  -- customer.
   -- @param error_text [String]
   local function rolled_back(error_text)
+    local record = vendor.vendor_record
+
     failed = true
 
-    ErrorNoHalt('Vendors - A trade with vendor '..tostring(vendor.vendor_record?.id)..' could not be written: '
+    ErrorNoHalt('Vendors - A trade with vendor '..tostring(record?.id)..' could not be written: '
       ..tostring(error_text)..'\n')
 
     revert()
+
+    if record then
+      record.dirty = true
+    end
 
     actor:notify('error.money_not_saved')
   end
