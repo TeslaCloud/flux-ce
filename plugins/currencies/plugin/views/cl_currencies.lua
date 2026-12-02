@@ -77,7 +77,9 @@ local function request_amount(currency_id, title, message, default, callback)
 end
 
 --- Recreates a line for every visible currency, with give and drop buttons for the local
--- player's own money or a take button for the money of another entity.
+-- player's own money or a take button for the money of another entity. A line reads the
+-- balance as `Currencies:format` writes it, with the name of the currency in front unless the
+-- pattern of the currency names it already.
 function PANEL:rebuild()
   self.max_w = 0
   self.max_h = 0
@@ -94,11 +96,14 @@ function PANEL:rebuild()
     local line = vgui.Create('DPanel', self)
     line:SetPaintBackground(false)
 
+    local text = Currencies:format(currency_id, amount)
+
+    if !Currencies:get_format(currency_id):find('{name}', 1, true) then
+      text = t('ui.currency.balance', { currency = t(currency_data.name), amount = text })
+    end
+
     local label = vgui.Create('DLabel', line)
-    label:SetText(t('ui.currency.balance', {
-      currency = t(currency_data.name),
-      amount = Currencies:format(currency_id, amount)
-    }))
+    label:SetText(text)
     label:SetFont(font)
     label:SetTextColor(Theme.get_color('text'))
     label:SizeToContents()

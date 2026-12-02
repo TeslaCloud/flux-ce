@@ -2,27 +2,16 @@
 -- drop and take money. Money can only be taken from an entity that has an inventory open for
 -- the player who asks: a container, or another player whose inventories are being viewed.
 -- The receivers check the types of what they are sent; `Entity:give_money_to` and
--- `Entity:drop_money` check the currencies and refuse an amount that is not a whole number.
+-- `Entity:drop_money` check the currencies, refuse an amount that is not a whole number and
+-- make a player who gives or drops money wait half a second before moving money again, and
+-- the take receiver makes the player who takes the money wait (`Currencies:is_throttled`).
 
 local IsValid = IsValid
-local CurTime = CurTime
 local cable_send = Cable.send
-
-local give_interval = 0.5
 
 Cable.receive('fl_currency_give', function(actor, amount, currency, target)
   if !isnumber(amount) or !isstring(currency) then return end
   if target != nil and !isentity(target) then return end
-
-  local cur_time = CurTime()
-
-  if actor.next_money_give and actor.next_money_give > cur_time then
-    actor:notify('error.wait')
-
-    return
-  end
-
-  actor.next_money_give = cur_time + give_interval
 
   local success, err = actor:give_money_to(target, currency, amount)
 
@@ -52,6 +41,12 @@ Cable.receive('fl_currency_take', function(actor, entity, amount, currency)
   local inventory = Currencies:find_open_inventory(actor, entity)
 
   if !inventory then return end
+
+  if Currencies:is_throttled(actor) then
+    actor:notify('error.wait')
+
+    return
+  end
 
   local success, err = entity:give_money_to(actor, currency, amount)
 

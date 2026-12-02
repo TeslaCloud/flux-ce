@@ -17,7 +17,8 @@
 -- The balances of a player are sent to that player only, and to the players who have one of
 -- their inventories open while they do. A change of the balance of a character is saved a
 -- second later; money that changes hands is written for both sides at once, in one
--- transaction (`Currencies:save_transfer`).
+-- transaction (`Currencies:save_transfer`), which the server waits for, so a player drops or
+-- gives money at most once every half second (`Currencies:is_throttled`).
 
 local Color = Color
 local IsValid = IsValid
@@ -116,57 +117,6 @@ do
       end
     end
 
-    --- Works out how much of the money that an entity is about to be given it really gets:
-    -- rounds the amount to a whole number and, if it is above 0, runs the
-    -- CanEntityReceiveMoney hook, which can refuse it, and the GetReceivedMoney hook, which
-    -- can change it. Nothing is added here.
-    -- @param entity [Entity the entity that receives the money]
-    -- @param currency [String ID of a registered currency]
-    -- @param value [Number amount that is given]
-    -- @param source=nil [Any what the money comes from, as passed to give_money]
-    -- @return [Number the amount to add, which is never below 0 once a hook has changed it;
-    --   false if a hook has refused the money]
-    local function adjust_received(entity, currency, value, source)
-      value = Currencies:round(value)
-
-      if value > 0 then
-        --- Decides whether an entity may receive money it is about to be given. Called on the
-        -- server by `Entity:give_money` and `Entity:give_money_to` for every amount above 0,
-        -- whatever it comes from: a transfer from a player or a container, money picked up
-        -- from the ground, or another plugin. Nothing has been moved yet when it runs. It is
-        -- not called when a balance is set directly with `Entity:set_money`.
-        -- @param entity [Entity the entity that receives the money: a player, whose active
-        --   character gets it, or another entity such as a container]
-        -- @param currency [String currency ID]
-        -- @param amount [Number whole amount that is about to be added]
-        -- @param source [Any what the money comes from, as passed to give_money: the giving
-        --   entity, a string that names the reason, or nil if the caller has not said]
-        -- @return [Boolean return false to refuse the money: nothing is added, and a transfer
-        --   or a pickup it belongs to does not happen]
-        if hook.Run('CanEntityReceiveMoney', entity, currency, value, source) == false then
-          return false
-        end
-
-        --- Asks how much of the money an entity is about to be given it really gets, for
-        -- instance to tax it. Called on the server right after `CanEntityReceiveMoney` has
-        -- allowed the money; the first handler that returns a number decides.
-        -- @param entity [Entity the entity that receives the money]
-        -- @param currency [String currency ID]
-        -- @param amount [Number whole amount that is about to be added]
-        -- @param source [Any what the money comes from, as passed to give_money]
-        -- @return [Number amount to add instead; it is rounded to a whole number and never
-        --   below 0, and whoever gives the money still pays the full amount. Return
-        --   nothing to leave the amount as it is]
-        local result = hook.Run('GetReceivedMoney', entity, currency, value, source)
-
-        if is_finite(result) then
-          return math.max(0, Currencies:round(result))
-        end
-      end
-
-      return value
-    end
-
     --- Sets how much of a currency the entity holds, rounded to a whole number and never
     -- below 0, networks it and runs the EntityMoneyChanged hook. The balance of a
     -- character is saved a second later; a character that was created before the currency
@@ -219,27 +169,14 @@ do
       hook.Run('EntityMoneyChanged', self, currency, value, old_value)
     end
 
-    --- Adds an amount that `adjust_received` has returned to the balance of an entity and
-    -- runs the EntityMoneyReceived hook if it is above 0. Does nothing for an amount of 0.
+    --- Adds an amount that `Currencies:adjust_received` has returned to the balance of an
+    -- entity. Does nothing for an amount of 0.
     -- @param entity [Entity the entity that receives the money]
     -- @param currency [String ID of a registered currency]
     -- @param value [Number whole amount to add]
-    -- @param source=nil [Any what the money comes from, as passed to give_money]
-    local function add_received(entity, currency, value, source)
-      if value == 0 then return end
-
-      entity:set_money(currency, entity:get_money(currency) + value)
-
+    local function add_received(entity, currency, value)
       if value > 0 then
-        --- Called on the server after money has been added to an entity with
-        -- `Entity:give_money` or `Entity:give_money_to`. This is the place to log where
-        -- money comes from.
-        -- @param entity [Entity the entity that has received the money]
-        -- @param currency [String currency ID]
-        -- @param amount [Number amount that was added, after the GetReceivedMoney hook]
-        -- @param source [Any what the money comes from, as passed to give_money: the giving
-        --   entity, a string that names the reason, or nil if the caller has not said]
-        hook.Run('EntityMoneyReceived', entity, currency, value, source)
+        entity:set_money(currency, entity:get_money(currency) + value)
       end
     end
 
@@ -261,7 +198,7 @@ do
     -- as in take_money. An amount above 0 first goes through the
     -- CanEntityReceiveMoney hook, which can refuse it, and the GetReceivedMoney hook, which can
     -- change it, and is reported with the EntityMoneyReceived hook once it has been added.
-    -- Server only.
+    -- The balance of a character is saved a second later, without a transaction. Server only.
     -- ```
     -- local received = target:give_money('tokens', 50, 'reward')
     --
@@ -282,21 +219,24 @@ do
         return 0
       end
 
-      value = adjust_received(self, currency, value, source)
+      value = Currencies:adjust_received(self, currency, value, source)
 
       if value == false then
         return false
       end
 
-      add_received(self, currency, value, source)
+      add_received(self, currency, value)
+      Currencies:report_received(self, currency, value, source)
 
       return value
     end
 
     --- Drops money from a player as an fl_money entity where they are looking, at most 120 units
-    -- away; if they look at another player the money is given to that player. The amount is
-    -- checked first, before any hook is asked: it has to be a positive whole number, and the
-    -- player has to hold it. The drop is written by `Currencies:drop_money`. Server only.
+    -- away; if they look at another player the money is given to that player with
+    -- `Entity:give_money_to`. A player who has moved money less than half a second ago has to
+    -- wait (`Currencies:is_throttled`). The amount is checked next, before any hook is asked:
+    -- it has to be a positive whole number, and the player has to hold it. The drop is written
+    -- by `Currencies:drop_money`. Server only.
     -- ```
     -- local success, err = actor:drop_money('tokens', 50)
     --
@@ -306,8 +246,9 @@ do
     -- ```
     -- @param currency [String currency ID, letter case is ignored]
     -- @param value [Number amount to drop]
-    -- @return [Boolean false when the drop is refused, String error phrase, which a hook that
-    --   refuses the drop may leave out; nothing otherwise]
+    -- @return [Boolean false when the drop is refused or could not be written, String error
+    --   phrase, which is left out when a hook that refuses the drop leaves it out and when the
+    --   player has been told that the drop could not be written; nothing otherwise]
     function entity_meta:drop_money(currency, value)
       if !self:IsPlayer() then return false, 'error.invalid_entity' end
 
@@ -315,6 +256,10 @@ do
 
       if IsValid(trace.Entity) and trace.Entity:IsPlayer() then
         return self:give_money_to(trace.Entity, currency, value)
+      end
+
+      if Currencies:is_throttled(self) then
+        return false, 'error.wait'
       end
 
       local allowed, reason = check_spend(self, currency, value)
@@ -352,13 +297,16 @@ do
     end
 
     --- Moves money from this entity to another one if the CanEntityGiveMoney hook allows it,
-    -- writes both balances in one transaction and notifies the players involved once they
-    -- have been written (see `Currencies:save_transfer`). The amount is checked first, before
-    -- any hook is asked: it has to be a positive whole number, and this entity has to hold
-    -- it. The CanEntityReceiveMoney and GetReceivedMoney hooks are run for the receiver
-    -- before anything is moved, so they can refuse the transfer or lower what arrives; the
-    -- giver is then charged the full amount and the receiver gets what the hooks have left,
-    -- which is reported with the EntityMoneyReceived hook. Server only.
+    -- writes both balances in one transaction and, once they have been written, runs the
+    -- EntityMoneyReceived hook and notifies the players involved (see
+    -- `Currencies:save_transfer`). A player who gives and has moved money less than half a
+    -- second ago has to wait (`Currencies:is_throttled`), whatever asks for the transfer. The
+    -- amount is checked next, before any hook is asked: it has to be a positive whole number,
+    -- and this entity has to hold it. The CanEntityReceiveMoney and GetReceivedMoney hooks are
+    -- run for the receiver before anything is moved, so they can refuse the transfer or lower
+    -- what arrives; the giver is then charged the full amount and the receiver gets what the
+    -- hooks have left. If the transaction rolls back, both balances are set back and the
+    -- players are told. Server only.
     -- ```
     -- local success, err = actor:give_money_to(target, 'tokens', 50)
     --
@@ -369,9 +317,15 @@ do
     -- @param target=nil [Entity receiver; a player gives to the entity they look at when nil]
     -- @param currency [String currency ID, letter case is ignored]
     -- @param value [Number amount to move]
-    -- @return [Boolean false when the transfer is refused, String error phrase, which a hook
-    --   that refuses the transfer may leave out; nothing otherwise]
+    -- @return [Boolean false when the transfer is refused or could not be written, String
+    --   error phrase, which is left out when a hook that refuses the transfer leaves it out
+    --   and when the players have been told that the transfer could not be written; nothing
+    --   otherwise]
     function entity_meta:give_money_to(target, currency, value)
+      if self:IsPlayer() and Currencies:is_throttled(self) then
+        return false, 'error.wait'
+      end
+
       if !target and self:IsPlayer() then
         local trace = self:GetEyeTraceNoCursor()
 
@@ -405,16 +359,18 @@ do
       currency = currency:lower()
 
       local currency_data = Currencies:find_currency(currency)
-      local received = adjust_received(target, currency, value, self)
+      local received = Currencies:adjust_received(target, currency, value, self)
 
       if received == false then
         return false, 'error.money_refused'
       end
 
       self:take_money(currency, value)
-      add_received(target, currency, received, self)
+      add_received(target, currency, received)
 
-      Currencies:save_transfer(self, target, currency, value, received, function()
+      local committed = Currencies:save_transfer(self, target, currency, value, received, function()
+        Currencies:report_received(target, currency, received, self)
+
         if IsValid(self) and self:IsPlayer() then
           self:notify('notification.currency.give', {
             target = target,
@@ -431,6 +387,10 @@ do
           }, Color('lightgreen'))
         end
       end)
+
+      if committed == false then
+        return false
+      end
     end
   end
 end

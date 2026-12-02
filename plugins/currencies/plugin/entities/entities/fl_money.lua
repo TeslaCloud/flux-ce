@@ -57,20 +57,22 @@ if SERVER then
 
   --- Lets the activator pick the money up: asks the PlayerCanPickupMoney and the
   -- PrePlayerPickupMoney hooks, gives the money to the activator with
-  -- `Currencies:pickup_money` and removes the entity. Only players pick money up, and money
-  -- that is being removed cannot be picked up again. The entity stays if either hook
-  -- returns false or if the money is refused, as it is when the CanEntityReceiveMoney hook
-  -- refuses it.
+  -- `Currencies:pickup_money` and removes the entity. Only players pick money up, at most
+  -- once every half second (`Currencies:is_throttled`), and money that is being removed
+  -- cannot be picked up again. The entity stays if either hook returns false, if the money
+  -- is refused, as it is when the CanEntityReceiveMoney hook refuses it, or if the pickup
+  -- could not be written.
   -- @param activator [Entity]
   -- @param _caller [Entity]
   -- @param _use_type [Number USE_* enum]
   -- @param _value [Number]
   function ENT:Use(activator, _caller, _use_type, _value)
     if !IsValid(activator) or !activator:IsPlayer() or self:IsMarkedForDeletion() then return end
+    if Currencies:is_throttled(activator) then return end
 
     --- Decides whether a player may pick up money lying in the world: the rule, such as the
-    -- pickup cooldowns of the Currencies plugin. Called on the server when a player uses an
-    -- fl_money entity, before `PrePlayerPickupMoney`.
+    -- Currencies plugin keeping money that has just been dropped from being picked up. Called
+    -- on the server when a player uses an fl_money entity, before `PrePlayerPickupMoney`.
     -- @param activator [Player the player who used the money]
     -- @param entity [Entity the fl_money entity]
     -- @return [Boolean return false to prevent the pickup]
@@ -88,8 +90,9 @@ if SERVER then
     if hook.Run('PrePlayerPickupMoney', activator, self) == false then return end
 
     if Currencies:pickup_money(activator, self) then
-      --- Called on the server after a player has picked money up, right before the money
-      -- entity is removed. Not called when nothing has changed hands.
+      --- Called on the server after a player has picked money up and the pickup has been
+      -- written, right before the money entity is removed. Not called when nothing has changed
+      -- hands or the pickup could not be written.
       -- @param activator [Player the player who has picked the money up]
       -- @param entity [Entity the fl_money entity]
       hook.Run('PostPlayerPickupMoney', activator, self)

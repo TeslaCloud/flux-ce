@@ -25,13 +25,17 @@
 -- `currencies_save_dropped_money` config is on, and comes back after a restart and a map
 -- cleanup. Money that changes hands between two holders, dropped or picked up, is written
 -- for both sides in one transaction: `Currencies:save_balance` writes the side of a player,
--- the `SaveEntityMoney` hook that of any other holder.
+-- the `SaveEntityMoney` hook that of any other holder. The server waits while such a
+-- transaction runs, so a player moves money at most once every half second
+-- (`Currencies:is_throttled`). Money is neither dropped nor picked up, and no row of dropped
+-- money is written, before the data of the server has loaded (`Flux.data_loaded`).
 --
 -- Hooks decide what is allowed: `CanEntityContainMoney` names the entities that can hold
 -- money, `CanEntitySpendMoney`, `CanEntityGiveMoney`, `PlayerCanDropMoney` and
 -- `PlayerCanPickupMoney` can refuse to move it, `PrePlayerPickupMoney` can still cancel an
 -- allowed pickup, `CanEntityReceiveMoney` refuses and `GetReceivedMoney` changes the money
--- that an entity is given, `EntityMoneyReceived` reports the money it was given and
+-- that an entity is given, `EntityMoneyReceived` reports the money it was given once that
+-- has been written, and
 -- `EntityMoneyChanged` reports every change of a balance.
 
 local isstring = isstring
@@ -143,13 +147,32 @@ do
     return amount < 0 ? '-'..digits : digits
   end
 
+  --- Returns the pattern that `Currencies:format` fills in for a currency: its `format`, or
+  -- `'{amount} {symbol}'` if it has a symbol and `'{amount} {name}'` if it has none.
+  -- ```
+  -- local text = Currencies:format('tokens', 50)
+  --
+  -- if !Currencies:get_format('tokens'):find('{name}', 1, true) then
+  --   text = t('ui.currency.balance', { currency = t'currency.tokens', amount = text })
+  -- end
+  -- ```
+  -- @param id [String currency ID, letter case is ignored]
+  -- @return [String the pattern, nil if the currency is not registered]
+  function Currencies:get_format(id)
+    local currency_data = self:find_currency(id)
+
+    if !currency_data then return end
+
+    return currency_data.format or (currency_data.symbol ? '{amount} {symbol}' : '{amount} {name}')
+  end
+
   local fields = {}
 
-  --- Writes an amount of a currency as a person reads it, with the `format` pattern of the
-  -- currency: `{amount}` is the number of `Currencies:format_amount`, `{symbol}` the symbol
-  -- of the currency and `{name}` its name, translated into the language of the realm the
-  -- function runs on, so the `{name}` form is meant for the client. The minus sign of a
-  -- negative amount goes in front of the whole text.
+  --- Writes an amount of a currency as a person reads it, with the pattern of
+  -- `Currencies:get_format`: `{amount}` is the number of `Currencies:format_amount`,
+  -- `{symbol}` the symbol of the currency and `{name}` its name, translated into the language
+  -- of the realm the function runs on, so the `{name}` form is meant for the client. The minus
+  -- sign of a negative amount goes in front of the whole text.
   -- ```
   -- Currencies:format('dollars', 150)  -- '$1.50' with the format '{symbol}{amount}'
   -- Currencies:format('dollars', -150) -- '-$1.50'
@@ -160,17 +183,16 @@ do
   -- @return [String the filled-in pattern; the number alone if the currency is not
   --   registered]
   function Currencies:format(id, amount)
-    local currency_data = self:find_currency(id)
+    local pattern = self:get_format(id)
 
-    if !currency_data then
+    if !pattern then
       return self:format_amount(id, amount)
     end
 
-    local symbol = currency_data.symbol
-    local pattern = currency_data.format or (symbol ? '{amount} {symbol}' : '{amount} {name}')
+    local currency_data = self:find_currency(id)
 
     fields.amount = self:format_amount(id, math_abs(amount))
-    fields.symbol = symbol or ''
+    fields.symbol = currency_data.symbol or ''
     fields.name = t(currency_data.name)
 
     local text = pattern:gsub('{(%a+)}', fields)

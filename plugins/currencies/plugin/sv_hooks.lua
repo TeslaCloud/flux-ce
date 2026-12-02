@@ -51,9 +51,12 @@ function Currencies:PostCreateCharacter(owner, char, char_data)
 end
 
 --- Loads the dropped money of the map and spawns it when the framework loads its data, if the
--- `currencies_save_dropped_money` config is on. Deletes the rows of the map otherwise, so
--- that money which is long gone does not come back once the config is turned on again.
+-- `currencies_save_dropped_money` config is on. Marks the rows of the map as stale otherwise,
+-- so that the first flush deletes them and money which is long gone does not come back once
+-- the config is turned on again. Does nothing once the data load has been aborted.
 function Currencies:LoadData()
+  if Flux.data_load_aborted then return end
+
   if Config.get('currencies_save_dropped_money') then
     self:load_dropped_money()
   else
@@ -67,8 +70,8 @@ function Currencies:SaveData()
   self:flush_dropped_money()
 end
 
---- Writes the dropped money that has moved before a map cleanup, and keeps its rows while the
--- cleanup removes it.
+--- Writes the dropped money that has moved before a map cleanup, once the data has loaded, and
+-- keeps its rows while the cleanup removes it.
 function Currencies:PreCleanupMap()
   self:flush_dropped_money()
 
@@ -82,14 +85,15 @@ function Currencies:PostCleanupMap()
   self:respawn_dropped_money()
 end
 
---- Inserts the rows of the money that lies in the world when the
+--- Writes the money that lies in the world in place of the rows of the map when the
 -- `currencies_save_dropped_money` config is turned on, and deletes the rows of the map when it
--- is turned off. Changes before the data has loaded are left to `LoadData`.
+-- is turned off. Changes before the data has loaded are left to `LoadData`, and setting the
+-- value it has changes nothing.
 -- @param key [String config key]
--- @param _old_value [Any]
+-- @param old_value [Any]
 -- @param new_value [Any]
-function Currencies:ConfigChanged(key, _old_value, new_value)
-  if key != 'currencies_save_dropped_money' or !Flux.data_loaded then return end
+function Currencies:ConfigChanged(key, old_value, new_value)
+  if key != 'currencies_save_dropped_money' or !Flux.data_loaded or !old_value == !new_value then return end
 
   if new_value then
     self:record_dropped_money()
@@ -140,24 +144,17 @@ function Currencies:InventoryClosed(_actor, inventory)
   end
 end
 
---- Blocks money pickup while the player or the money entity is on its pickup cooldown.
--- @param actor [Player]
+--- Blocks the pickup of money that has been dropped less than half a second ago.
+-- @param _actor [Player]
 -- @param entity [Entity the fl_money entity]
--- @return [Boolean false while on cooldown, otherwise nil]
-function Currencies:PlayerCanPickupMoney(actor, entity)
-  local cur_time = CurTime()
-
-  if actor.next_money_pickup and actor.next_money_pickup > cur_time then
-    return false
-  end
-
-  if entity.next_pickup and entity.next_pickup > cur_time then
+-- @return [Boolean false while the money cannot be picked up, otherwise nil]
+function Currencies:PlayerCanPickupMoney(_actor, entity)
+  if entity.next_pickup and entity.next_pickup > CurTime() then
     return false
   end
 end
 
---- Checks that the drop position is within 120 units of the player's eyes and that they
--- are neither on pickup cooldown nor have dropped money less than half a second ago.
+--- Checks that the drop position is within 120 units of the player's eyes.
 -- @param actor [Player]
 -- @param _amount [Number]
 -- @param _currency [String currency ID]
@@ -167,16 +164,6 @@ end
 function Currencies:PlayerCanDropMoney(actor, _amount, _currency, pos, _trace)
   if pos:DistToSqr(actor:EyePos()) > reach_sqr then
     return false, 'error.too_far'
-  end
-
-  local cur_time = CurTime()
-
-  if actor.next_money_pickup and actor.next_money_pickup > cur_time then
-    return false, 'error.wait'
-  end
-
-  if actor.next_money_drop and actor.next_money_drop > cur_time then
-    return false, 'error.wait'
   end
 end
 
