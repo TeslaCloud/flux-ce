@@ -142,17 +142,44 @@ function ActiveRecord.generate_create_funcs(obj)
 end
 
 do
+  --- Decodes the JSON text of a 'json' column, whatever JSON value it holds. A value that is
+  -- not a string is taken as it is, since SQLite gives a column declared 'json' numeric
+  -- affinity and returns a stored JSON number as a number; text that is not JSON is returned
+  -- unchanged.
+  -- @param val [Any]
+  -- @return [Any]
+  local function decode_json(val)
+    if !isstring(val) then return val end
+
+    local decoded = util.JSONToTable('['..val..']')
+
+    if istable(decoded) then
+      return decoded[1]
+    end
+
+    return val
+  end
+
+  --- Encodes a value as JSON text for a 'json' column. A table is encoded as it is; any other
+  -- value is encoded as the only element of a list, whose brackets are then taken off.
+  -- @param val [Any]
+  -- @return [String]
+  local function encode_json(val)
+    if istable(val) then
+      return util.TableToJSON(val)
+    end
+
+    return util.TableToJSON({ val }):sub(2, -2)
+  end
+
   local converters = {
     integer = tonumber,
+    bigint = tonumber,
     float = tonumber,
     boolean = tobool,
     decimal = tonumber,
     primary_key = tonumber,
-    json = function(val)
-      local decoded = isstring(val) and util.JSONToTable(val)
-
-      return istable(decoded) and decoded or val
-    end
+    json = decode_json
   }
 
   local reverse_converters = {
@@ -163,15 +190,16 @@ do
 
       return 1
     end,
-    json = val -> istable(val) and util.TableToJSON(val) or tostring(val)
+    json = encode_json
   }
 
   --- Converts a raw database value to the Lua type matching an abstract column type.
   -- @param str [Any value as returned by the database, usually a string]
   -- @param type [String abstract column type]
-  -- @return [Number/Boolean/Map/Any number for 'integer', 'float', 'decimal' and
-  --   'primary_key' columns, boolean for 'boolean' columns, the decoded table for 'json'
-  --   columns that hold a JSON object or array, the unchanged value for anything else]
+  -- @return [Number/Boolean/Any number for 'integer', 'bigint', 'float', 'decimal' and
+  --   'primary_key' columns, boolean for 'boolean' columns, the decoded JSON value for 'json'
+  --   columns (a table, string, number or boolean; nil for JSON null), the unchanged value for
+  --   anything else]
   function ActiveRecord.str_to_type(str, type)
     local conv = converters[type]
 
@@ -183,13 +211,13 @@ do
   end
 
   local numeric_types = {
-    integer = true, float = true, decimal = true, primary_key = true
+    integer = true, bigint = true, float = true, decimal = true, primary_key = true
   }
 
   --- Converts a Lua value to the form in which it is written to the database.
   -- @param val [Any]
   -- @param type [String abstract column type]
-  -- @return [Number/String 0 or 1 for 'boolean' columns, the JSON text of a table for 'json'
+  -- @return [Number/String 0 or 1 for 'boolean' columns, the JSON text of the value for 'json'
   --   columns, a number as it is for numeric columns and in its exact text form (see
   --   ActiveRecord.number_to_sql) for the others, otherwise the value converted to a string;
   --   nil if the value is nil]

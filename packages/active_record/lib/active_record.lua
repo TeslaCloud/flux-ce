@@ -20,8 +20,11 @@
 -- `ActiveRecord.schema` and in the 'ar_schema' table, and the indexes, foreign keys and
 -- primary keys in `ActiveRecord.metadata` and in the 'ar_metadata' key-value table.
 -- `ActiveRecord.ready` is set once the stored schema has been read back, and the
--- `ActiveRecordReady` hook is run when startup is complete. The library only exists on
--- the server; the client gets a stub of `ActiveRecord::Base`.
+-- `ActiveRecordReady` hook is run when startup is complete, with `ActiveRecord.up_to_date`
+-- telling whether the migrations were installed and run. `ActiveRecord.transaction` writes
+-- the statements of several models together or not at all, and `ActiveRecord.drain` waits for
+-- the asynchronous statements that are still running. The library only exists on the server;
+-- the client gets a stub of `ActiveRecord::Base`.
 -- @module [ActiveRecord]
 
 local PACKAGE = PACKAGE
@@ -36,12 +39,18 @@ ActiveRecord.metadata     = ActiveRecord.metadata or {
   prim_keys   = {}
 }
 
+--- Whether the last start of ActiveRecord installed and ran the migrations without an error,
+-- see ActiveRecord.on_connected. False until the database has connected.
+-- @return [Boolean]
+ActiveRecord.up_to_date = ActiveRecord.up_to_date == true
+
 include 'inflector/inflector.lua'
 include 'inflector/inflections.lua'
 include 'generators/generator.lua'
 include 'database/database.lua'
 include 'database/query.lua'
 include 'adapters/abstract.lua'
+include 'transaction.lua'
 include 'database/queue.lua'
 include 'schema_statements.lua'
 include 'migrator/migrator.lua'
@@ -382,7 +391,7 @@ end
 -- ```
 -- @param name [String table name, the lowercase plural of the model's class name]
 -- @param callback [Function receives the table definition, which has a method for every
---   column type: primary_key, string, text, integer, float, decimal, datetime, timestamp,
+--   column type: primary_key, string, text, integer, bigint, float, decimal, datetime, timestamp,
 --   time, date, binary, boolean and json, as well as timestamps and references]
 function ActiveRecord.define_model(name, callback)
   if ActiveRecord.ready then
@@ -670,8 +679,9 @@ end
 
 --- Bootstraps ActiveRecord on the server once the adapter is connected: readies the database
 -- (see ActiveRecord.open_database), installs the migrations of the packages and plugins (see
--- ActiveRecord.Tasks.install), brings the database up to date (see ActiveRecord.Tasks.prepare)
--- and fires the 'ActiveRecordReady' hook. A database that cannot be used is reported and left
+-- ActiveRecord.Tasks.install), brings the database up to date (see ActiveRecord.Tasks.prepare),
+-- records in ActiveRecord.up_to_date whether both succeeded and fires the 'ActiveRecordReady'
+-- hook, which runs even when they failed. A database that cannot be used is reported and left
 -- alone: ActiveRecord is not marked as ready, nothing is migrated and the hook is not run.
 -- @warning [Internal]
 -- @return [Boolean whether ActiveRecord has started up]
@@ -679,6 +689,7 @@ function ActiveRecord.on_connected()
   timer.Remove('ActiveRecord#reconnect')
 
   ActiveRecord.connection_attempts = 0
+  ActiveRecord.up_to_date = false
 
   local opened, reason = ActiveRecord.open_database()
 
@@ -699,10 +710,13 @@ function ActiveRecord.on_connected()
     long_error(tostring(exception)..'\n')
   end
 
+  ActiveRecord.up_to_date = success
+
   --- Called on the server once ActiveRecord has finished starting up: the database is
   -- connected, the stored schema is restored, the models know their columns and the
   -- pending migrations have been run. It is called even if bringing the database up to
-  -- date failed. This is the place to load data that has to be in memory from the start.
+  -- date failed; `ActiveRecord.up_to_date` tells whether it succeeded. This is the place to
+  -- load data that has to be in memory from the start.
   -- The adapter is in sync mode during the call, so queries made by a handler finish
   -- before it returns. `DatabaseConnected` is run right after it.
   -- @realm [server]

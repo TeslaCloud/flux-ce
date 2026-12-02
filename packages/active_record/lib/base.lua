@@ -907,8 +907,9 @@ end
 -- ```
 -- @param fields [Map new values keyed by column name]
 -- @param callback=nil [Function called without arguments once the rows have been changed]
+-- @param error_callback=nil [Function called with the error text if the statement fails]
 -- @return [ActiveRecord::Base query object]
-function ActiveRecord.Base:update_all(fields, callback)
+function ActiveRecord.Base:update_all(fields, callback, error_callback)
   local query = query_of(self)
   local schema = self:get_schema()
   local type_to_db = ActiveRecord.type_to_db
@@ -940,6 +941,7 @@ function ActiveRecord.Base:update_all(fields, callback)
     end
   end)
 
+  statement:on_error(error_callback)
   statement:execute()
 
   return query
@@ -952,8 +954,9 @@ end
 -- CharacterPermission:where('character_id', id):delete_all()
 -- ```
 -- @param callback=nil [Function called without arguments once the rows have been deleted]
+-- @param error_callback=nil [Function called with the error text if the statement fails]
 -- @return [ActiveRecord::Base query object]
-function ActiveRecord.Base:delete_all(callback)
+function ActiveRecord.Base:delete_all(callback, error_callback)
   local query = query_of(self)
   local statement = ActiveRecord.Database:delete(self.table_name)
 
@@ -969,6 +972,7 @@ function ActiveRecord.Base:delete_all(callback)
     end
   end)
 
+  statement:on_error(error_callback)
   statement:execute()
 
   return query

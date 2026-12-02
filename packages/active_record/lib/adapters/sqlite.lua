@@ -21,7 +21,8 @@ ActiveRecord.Adapters.Sqlite.types = {
   date = 'date',
   binary = 'blob',
   boolean = 'boolean',
-  json = 'json'
+  json = 'json',
+  bigint = 'integer'
 }
 
 ActiveRecord.Adapters.Sqlite._sql_syntax = 'sqlite'
@@ -188,8 +189,8 @@ function ActiveRecord.Adapters.Sqlite:unescape(str)
   return (str:gsub("''", "'"))
 end
 
---- Runs a raw SQL query on the built-in SQLite database. Always blocks until the query
--- is done, regardless of the sync mode.
+--- Runs a raw SQL query on the built-in SQLite database, for #raw_query. Always blocks until
+-- the query is done, regardless of the sync mode.
 -- A query that is given bindings, even an empty list of them, is run with
 -- sql.QueryTyped: numbers come back as numbers and NULL columns are left out of their
 -- rows. Without bindings it is run with sql.Query, which returns every value as a
@@ -204,7 +205,7 @@ end
 --   given bindings has to be a single statement]
 -- @param error_callback=nil [Function called with the error text if the query fails]
 -- @return [Any whatever the callback returns; nothing without a callback or on error]
-function ActiveRecord.Adapters.Sqlite:raw_query(query, callback, query_type, bindings, error_callback)
+function ActiveRecord.Adapters.Sqlite:send_query(query, callback, query_type, bindings, error_callback)
   local query_start = SysTime()
   local result = nil
 

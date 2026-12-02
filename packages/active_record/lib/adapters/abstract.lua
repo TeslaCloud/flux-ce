@@ -3,14 +3,16 @@
 -- the query builder about the SQL dialect (its `types` table maps the abstract column
 -- types such as 'string' to SQL types, `placeholder` gives the form of a bind parameter).
 -- It can run queries asynchronously or, in sync mode, block until the result is there,
--- and it keeps a queue of deferred queries that is worked off one query a second.
+-- and it keeps a queue of deferred queries that is worked off one query a second. It counts
+-- the asynchronous queries that it has started and that have not reported yet, and it watches
+-- the queries of a transaction for `ActiveRecord.transaction` (see `watch_queries`).
 --
 -- The abstract adapter talks to no database; `ActiveRecord::Adapters::Sqlite`,
 -- `ActiveRecord::Adapters::Mysqloo` and `ActiveRecord::Adapters::Pg` override what their
--- database needs. `ActiveRecord.establish_connection` creates the adapter named in the
--- database settings and stores it in `ActiveRecord.adapter`. An adapter for another
--- database is a class `ActiveRecord::Adapters::<Name>` that extends this one, placed in
--- `lib/adapters/<name>.lua`.
+-- database needs and send the queries in `send_query`, which `raw_query` calls.
+-- `ActiveRecord.establish_connection` creates the adapter named in the database settings and
+-- stores it in `ActiveRecord.adapter`. An adapter for another database is a class
+-- `ActiveRecord::Adapters::<Name>` that extends this one, placed in `lib/adapters/<name>.lua`.
 
 ActiveRecord.Adapters = ActiveRecord.Adapters or {}
 
@@ -22,6 +24,7 @@ ActiveRecord.Adapters.Abstract._sync = false
 ActiveRecord.Adapters.Abstract._in_transaction = false
 ActiveRecord.Adapters.Abstract._sql_syntax = 'abstract'
 ActiveRecord.Adapters.Abstract._raise_errors = false
+ActiveRecord.Adapters.Abstract._in_flight = 0
 ActiveRecord.Adapters.Abstract.last_error = nil
 
 --- Resets the connection state, the sync flag and the query queue of a new adapter.
@@ -30,6 +33,7 @@ function ActiveRecord.Adapters.Abstract:init()
   self._sync = false
   self._raise_errors = false
   self._in_transaction = false
+  self._in_flight = 0
   self._queue = {}
 end
 
@@ -71,21 +75,36 @@ function ActiveRecord.Adapters.Abstract:supports_ddl_transactions()
 end
 
 --- Starts a transaction.
-function ActiveRecord.Adapters.Abstract:begin_transaction()
-  self:raw_query('BEGIN;')
+-- @param callback=nil [Function called once the database has started it]
+-- @param error_callback=nil [Function called with the error text if it could not be started]
+function ActiveRecord.Adapters.Abstract:begin_transaction(callback, error_callback)
+  self:raw_query('BEGIN;', callback, nil, nil, error_callback)
   self._in_transaction = true
 end
 
 --- Commits the current transaction.
-function ActiveRecord.Adapters.Abstract:commit_transaction()
-  self:raw_query('COMMIT;')
+-- @param callback=nil [Function called once the database has answered the COMMIT without an
+--   error; PostgreSQL answers so when it has rolled back a transaction in which a statement failed]
+-- @param error_callback=nil [Function called with the error text if the COMMIT failed]
+function ActiveRecord.Adapters.Abstract:commit_transaction(callback, error_callback)
+  self:raw_query('COMMIT;', callback, nil, nil, error_callback)
   self._in_transaction = false
 end
 
 --- Rolls the current transaction back.
-function ActiveRecord.Adapters.Abstract:rollback_transaction()
-  self:raw_query('ROLLBACK;')
+-- @param callback=nil [Function called once the database has rolled it back]
+-- @param error_callback=nil [Function called with the error text if the ROLLBACK failed]
+function ActiveRecord.Adapters.Abstract:rollback_transaction(callback, error_callback)
+  self:raw_query('ROLLBACK;', callback, nil, nil, error_callback)
   self._in_transaction = false
+end
+
+--- Checks whether ActiveRecord.transaction may send the statements of a transaction without
+-- waiting for them: true when the database runs them in the order they were sent on one
+-- connection and rolls back at COMMIT a transaction in which a statement failed.
+-- @return [Boolean false, unless overridden by the adapter]
+function ActiveRecord.Adapters.Abstract:queues_transactions()
+  return false
 end
 
 --- Checks whether a transaction started with #begin_transaction is open.
@@ -257,18 +276,96 @@ function ActiveRecord.Adapters.Abstract:placeholder(_index)
   return '?'
 end
 
---- Sends a raw SQL string to the database. Does nothing in the abstract adapter.
+--- Calls the error callback of a query, if it has one. An error that it raises is printed.
+-- @param error_callback=nil [Function]
+-- @param error_text [String]
+local function call_error_callback(error_callback, error_text)
+  if !isfunction(error_callback) then return end
+
+  local status, exception = pcall(error_callback, tostring(error_text))
+
+  if !status then
+    error_with_traceback(exception)
+  end
+end
+
+--- Wraps the error callback of a query so that its error is recorded in a watch.
+-- @param watch [Map see ActiveRecord::Adapters::Abstract#watch_queries]
+-- @param error_callback=nil [Function]
+-- @return [Function]
+local function watched(watch, error_callback)
+  return function(error_text)
+    watch.error_text = watch.error_text or error_text
+
+    if isfunction(error_callback) then
+      error_callback(error_text)
+    end
+  end
+end
+
+--- Starts watching the queries that #raw_query is given, for a transaction: the first error
+-- that one of them reports is recorded in the error_text field of the watch, whenever it
+-- arrives. A watch that halts stops the queries after a failed one from being sent: their
+-- error callbacks are called at once and nothing is printed. Only one watch is active at a
+-- time; #stop_watching_queries ends it, and the queries sent until then stay watched.
+-- @param halt [Boolean whether the queries after a failed one are not sent]
+-- @return [Map the watch]
+function ActiveRecord.Adapters.Abstract:watch_queries(halt)
+  local watch = { halt = halt }
+
+  self._watch = watch
+
+  return watch
+end
+
+--- Stops watching the queries that #raw_query is given, see #watch_queries.
+function ActiveRecord.Adapters.Abstract:stop_watching_queries()
+  self._watch = nil
+end
+
+--- Counts the asynchronous queries that the adapter has started and that have not reported
+-- their result or error yet.
+-- @return [Number]
+function ActiveRecord.Adapters.Abstract:queries_in_flight()
+  return self._in_flight
+end
+
+--- Sends a raw SQL string to the database through #send_query, unless the queries are
+-- watched by a watch that halts and one of them has failed (see #watch_queries).
 -- Values are best kept out of the SQL itself and passed as bindings instead, which take
 -- the place of the #placeholder of the adapter in the query and need no escaping.
--- @param _query [String SQL to run]
--- @param _callback=nil [Function called with the result rows, the query string, the
+-- @param query [String SQL to run]
+-- @param callback=nil [Function called with the result rows, the query string, the
 --   time the query took in seconds and the bindings]
--- @param _query_type=nil [String lowercase query type, e.g. 'select' or 'insert']
--- @param _bindings=nil [List values of the bind parameters of the query, in the order of
+-- @param query_type=nil [String lowercase query type, e.g. 'select' or 'insert']
+-- @param bindings=nil [List values of the bind parameters of the query, in the order of
 --   their placeholders; strings, numbers and booleans are supported. A query that is
 --   given bindings has to be a single statement]
--- @param _error_callback=nil [Function called with the error text if the query fails]
-function ActiveRecord.Adapters.Abstract:raw_query(_query, _callback, _query_type, _bindings, _error_callback)
+-- @param error_callback=nil [Function called with the error text if the query fails]
+-- @return [Any whatever #send_query returns; nothing for a query that is not sent]
+function ActiveRecord.Adapters.Abstract:raw_query(query, callback, query_type, bindings, error_callback)
+  local watch = self._watch
+
+  if watch then
+    if watch.halt and watch.error_text then
+      return call_error_callback(error_callback, 'Not sent, an earlier statement of the transaction failed: '
+        ..tostring(watch.error_text))
+    end
+
+    error_callback = watched(watch, error_callback)
+  end
+
+  return self:send_query(query, callback, query_type, bindings, error_callback)
+end
+
+--- Sends a raw SQL string to the database. Does nothing in the abstract adapter; the
+-- adapters run the query here, see #raw_query for the parameters.
+-- @param _query [String SQL to run]
+-- @param _callback=nil [Function]
+-- @param _query_type=nil [String]
+-- @param _bindings=nil [List]
+-- @param _error_callback=nil [Function]
+function ActiveRecord.Adapters.Abstract:send_query(_query, _callback, _query_type, _bindings, _error_callback)
 end
 
 --- Calls the error callback of a failed query, if it has one, and reports the failure
@@ -279,13 +376,7 @@ end
 -- @param raise=true [Boolean passed on to #query_failed]
 -- @return [Any whatever #query_failed returns]
 function ActiveRecord.Adapters.Abstract:report_failure(query, error_text, error_callback, raise)
-  if isfunction(error_callback) then
-    local status, exception = pcall(error_callback, tostring(error_text))
-
-    if !status then
-      error_with_traceback(exception)
-    end
-  end
+  call_error_callback(error_callback, error_text)
 
   return self:query_failed(query, error_text, raise)
 end

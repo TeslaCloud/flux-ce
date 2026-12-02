@@ -13,7 +13,7 @@ ActiveRecord.Adapters.Mysqloo.types = {
   string = 'varchar(255)',
   text = 'text',
   integer = 'bigint(20)',
-  float = 'float',
+  float = 'double',
   decimal = 'decimal',
   datetime = 'datetime',
   timestamp = 'datetime',
@@ -21,7 +21,8 @@ ActiveRecord.Adapters.Mysqloo.types = {
   date = 'date',
   binary = 'blob',
   boolean = 'tinyint(1)',
-  json = 'text'
+  json = 'longtext',
+  bigint = 'bigint(20)'
 }
 
 ActiveRecord.Adapters.Mysqloo._sql_syntax = 'mysql'
@@ -68,7 +69,9 @@ function ActiveRecord.Adapters.Mysqloo:is_mysql()
 end
 
 --- Connects to a MySQL server through MySQLOO and pings it every 30 seconds to keep
--- the connection alive. Reports a failed connection with #connection_failed.
+-- the connection alive. Reports a failed connection with #connection_failed. The queries in
+-- flight are counted from zero again, since those started on a connection that has failed
+-- never run.
 -- @param config [Map database settings: host, user, password, database, port (3306 if
 --   omitted), socket and flags]
 -- @param on_connected=nil [Function called with the adapter once the connection is ready]
@@ -90,6 +93,7 @@ function ActiveRecord.Adapters.Mysqloo:connect(config, on_connected, on_failed)
     local client_flag = flags or 0
 
     self._last_query = nil
+    self._in_flight = 0
 
     if !isstring(socket) then
       self.connection = mysqloo.connect(host, user, password, database, port)
@@ -196,8 +200,9 @@ function ActiveRecord.Adapters.Mysqloo:quote_name(str)
   return '`'..string.gsub(str, '`', '``')..'`'
 end
 
---- Runs a raw SQL query on the MySQL server. In sync mode this blocks until the query
--- is done; without a connection the query is put into the queue instead.
+--- Runs a raw SQL query on the MySQL server, for #raw_query. In sync mode this blocks until
+-- the query is done; otherwise the query is counted among the queries in flight until its
+-- callback is delivered. Without a connection the query is put into the queue instead.
 -- A query that is given bindings is run as a prepared statement.
 -- @param query [String SQL to run]
 -- @param callback=nil [Function called with the result rows (a List of row Maps), the
@@ -208,7 +213,7 @@ end
 --   given bindings has to be a single statement]
 -- @param error_callback=nil [Function called with the error text if the query fails]
 -- @return [Any whatever the callback returns in sync mode, nothing otherwise]
-function ActiveRecord.Adapters.Mysqloo:raw_query(query, callback, query_type, bindings, error_callback)
+function ActiveRecord.Adapters.Mysqloo:send_query(query, callback, query_type, bindings, error_callback)
   if !self.connection then
     return self:queue(query, callback, query_type, bindings, error_callback)
   end
@@ -242,15 +247,9 @@ function ActiveRecord.Adapters.Mysqloo:raw_query(query, callback, query_type, bi
     end
   end
 
-  query_obj.onSuccess = success_func
-  query_obj.onError = function(_query_obj, error_text)
-    self:report_failure(query, error_text, error_callback, false)
-  end
-
   if self._sync then
     local error_text = nil
 
-    query_obj.onSuccess = nil
     query_obj.onError = function(_query_obj, text)
       error_text = text
     end
@@ -268,8 +267,25 @@ function ActiveRecord.Adapters.Mysqloo:raw_query(query, callback, query_type, bi
       return success_func(query_obj, data)
     end
   else
+    query_obj.onSuccess = function(completed_query, result)
+      self._in_flight -= 1
+
+      success_func(completed_query, result)
+    end
+
+    query_obj.onError = function(_query_obj, error_text)
+      self._in_flight -= 1
+
+      self:report_failure(query, error_text, error_callback, false)
+    end
+
+    query_obj.onAborted = function()
+      self._in_flight -= 1
+    end
+
     query_obj:start()
 
+    self._in_flight += 1
     self._last_query = query_obj
   end
 end
