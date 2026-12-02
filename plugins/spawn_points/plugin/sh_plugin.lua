@@ -3,7 +3,8 @@
 -- is for: `default` is for everyone, `faction:<faction ID>` for the members of a faction and
 -- `species:<species ID>` for the characters of a species. Factions need the Factions plugin
 -- and species the Characters plugin; the plugin works without them, with default points only.
--- Points are saved separately for every map.
+-- Points are stored per map in the `spawn_points` table, one row per point, and the id of
+-- the row is the `id` of the point.
 -- The group names are built and taken apart by `SpawnPoints:make_group` and
 -- `SpawnPoints:split_group`, which take any kind, so a plugin can add a kind of its own
 -- and resolve it through the `GetPlayerSpawnPoint` hook.
@@ -202,7 +203,8 @@ end
 -- client only knows them while the local player has the 'manage_spawn_points' permission and has
 -- held the Spawn Point Tool.
 -- @param group=nil [String group to return the points of; every point if nil]
--- @return [List<Map> points, each with pos, ang and group; a new list that is safe to change]
+-- @return [List<Map> points, each with id, pos, ang and group; a new list that is safe to
+--   change]
 function SpawnPoints:get_points(group)
   local points = {}
   local count = 0

@@ -1,9 +1,15 @@
---- Server hooks of the Spawn Points plugin: load the spawn points of the map and hand the
--- game the point a player should spawn at.
+--- Server hooks of the Spawn Points plugin: load the spawn points of the map, write again the
+-- rows whose write has failed and hand the game the point a player should spawn at.
 
---- Loads the spawn points when the framework loads its data.
+--- Loads the spawn points of the map when the framework loads its data.
 function SpawnPoints:LoadData()
   self:load()
+end
+
+--- Writes again the spawn points whose write has failed when the framework saves its data.
+-- @see [SpawnPoints:flush]
+function SpawnPoints:SaveData()
+  self:flush()
 end
 
 --- Gives the game the spawn point of a player, in place of a spawn entity of the map. The

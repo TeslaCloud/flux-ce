@@ -4,7 +4,8 @@
 -- when a player enters or leaves an area of that type, on the server and on that player's
 -- client. An area is built with `Areas.create` and its `add_vertex` and `register`
 -- methods, or drawn in game with the Area Tool. Registered areas are sent to all clients
--- and saved. `Areas.contains` and `Areas.find_at` tell which areas a position is in.
+-- and stored in the `map_areas` table, one row per area of the map. `Areas.contains` and
+-- `Areas.find_at` tell which areas a position is in.
 
 mod 'Areas'
 
@@ -244,7 +245,7 @@ function Areas.create(id, height, data)
 end
 
 --- Stores the area under the given id, stripping any functions from it.
--- When called on the server the area is also sent to all clients and saved.
+-- When called on the server the area is also sent to all clients and its row is written.
 -- @param id [String unique area id]
 -- @param data [Map area table as built by Areas.create; needs at least one polygon]
 -- @return [Map the stored area, or nil if an argument is missing or the area has no
@@ -268,7 +269,7 @@ function Areas.register(id, data)
 
   if SERVER then
     Cable.send(nil, 'fl_area_register', id, data)
-    Areas.save()
+    Areas.write(id)
   end
 
   return stored[id]
@@ -276,7 +277,7 @@ end
 
 --- Removes the area with the given id.
 -- When called on the server, the players inside of the area leave it first, then the removal
--- is sent to all clients and saved.
+-- is sent to all clients and the row of the area is deleted.
 -- @param id [String area id]
 function Areas.remove(id)
   if SERVER and stored[id] then
@@ -287,7 +288,7 @@ function Areas.remove(id)
 
   if SERVER then
     Cable.send(nil, 'fl_area_remove', id)
-    Areas.save()
+    Areas.write(id)
   end
 end
 

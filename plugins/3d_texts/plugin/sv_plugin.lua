@@ -1,45 +1,224 @@
---- Server side of the 3D Texts plugin: saving and loading the texts and pictures, adding and
--- removing them by ID, and asking a client which one its player looks at to remove it.
+--- Server side of the 3D Texts plugin: loading the texts and pictures of the map, adding and
+-- removing them with one row each, the id of the row being the ID clients address them by, and
+-- asking a client which one its player looks at to remove it.
 
 local insert = table.insert
 local cable_send = Cable.send
+local default_color = Color(255, 255, 255)
+local default_extra_color = Color(255, 0, 0, 100)
 
---- Writes all 3D texts and pictures to the plugin data storage. Serverside only.
-function SurfaceText:save()
-  Data.save_plugin('3d_texts', SurfaceText.texts)
-  Data.save_plugin('3dpictures', SurfaceText.pictures)
+--- What the texts and the pictures are stored and sent with: the model of their rows, the
+-- functions that turn an entry into the columns of its own and back, and the messages that add
+-- and remove one on the clients. Keyed by the name of the list in `SurfaceText`.
+local kinds = {}
+
+--- Texts and pictures whose insert has failed, which `SurfaceText:flush` inserts again. An entry
+-- joins its list and is sent to the clients once its row has been inserted.
+-- @return [Map entry to the name of its list, 'texts' or 'pictures']
+SurfaceText.failed_inserts = SurfaceText.failed_inserts or {}
+
+--- The IDs of the removed texts and pictures whose rows could not be deleted, which
+-- `SurfaceText:flush` deletes again.
+-- @return [Map the name of the list, 'texts' or 'pictures', to a Map of ID to true]
+SurfaceText.failed_deletes = SurfaceText.failed_deletes or { texts = {}, pictures = {} }
+
+--- Rounds a color channel and clamps it to 0 to 255.
+-- @param value [Any]
+-- @return [Number]
+local function channel(value)
+  return math.Clamp(math.Round(tonumber(value) or 0), 0, 255)
 end
 
---- Gives an ID to every entry of a list that does not have one.
--- @param list [List<Map> texts or pictures]
--- @return [Number the largest ID in the list, 0 for an empty list]
-local function assign_ids(list)
-  local last_id = 0
-
-  for _, entry in ipairs(list) do
-    if isnumber(entry.id) then
-      last_id = math.max(last_id, entry.id)
-    end
-  end
-
-  for _, entry in ipairs(list) do
-    if !isnumber(entry.id) then
-      last_id += 1
-      entry.id = last_id
-    end
-  end
-
-  return last_id
+--- Writes a color as eight hex digits, `RRGGBBAA`.
+-- @param color [Color]
+-- @return [String]
+local function color_to_hex(color)
+  return string.format('%02X%02X%02X%02X', channel(color.r), channel(color.g), channel(color.b),
+    channel(color.a ?? 255))
 end
 
---- Reads the 3D texts and pictures from the plugin data storage,
--- replacing the currently stored ones, and gives an ID to every entry that has none.
--- Serverside only.
+--- Turns a color into one that is stored exactly as it is held: whole channels from 0 to 255.
+-- @param color [Any]
+-- @param fallback [Color returned for a value that is not a table]
+-- @return [Color]
+local function stored_color(color, fallback)
+  return util.hex_to_color(color_to_hex(istable(color) ? color : fallback))
+end
+
+--- Builds the columns of a row that every text and picture has: the map, the position, the
+-- normal of the surface and the angles.
+-- @param entry [Map text or picture]
+-- @param row [Map the columns of its own kind, which the others are added to]
+-- @return [Map row]
+local function placement_row(entry, row)
+  local pos, normal, angle = entry.pos, entry.normal, entry.angle
+
+  row.map = game.GetMap()
+  row.pos_x, row.pos_y, row.pos_z = pos.x, pos.y, pos.z
+  row.normal_x, row.normal_y, row.normal_z = normal.x, normal.y, normal.z
+  row.pitch, row.yaw, row.roll = angle.p, angle.y, angle.r
+
+  return row
+end
+
+--- Builds a text or picture from its row: the ID, the position, the normal and the angles.
+-- @param record [WorldText/WorldPicture]
+-- @param entry [Map the fields of its own kind, which the others are added to]
+-- @return [Map entry]
+local function placement_entry(record, entry)
+  entry.id = record.id
+  entry.pos = Vector(record.pos_x, record.pos_y, record.pos_z)
+  entry.normal = Vector(record.normal_x, record.normal_y, record.normal_z)
+  entry.angle = Angle(record.pitch, record.yaw, record.roll)
+
+  return entry
+end
+
+kinds.texts = {
+  model = WorldText,
+  added = 'fl_surface_text_add',
+  removed = 'fl_surface_text_remove',
+  row = |text| -> placement_row(text, {
+    text = text.text,
+    style = text.style,
+    scale = text.scale,
+    fade_offset = text.fade_offset,
+    color = color_to_hex(text.color),
+    extra_color = color_to_hex(text.extra_color)
+  }),
+  entry = |record| -> placement_entry(record, {
+    text = record.text,
+    style = record.style,
+    scale = record.scale,
+    fade_offset = record.fade_offset,
+    color = util.hex_to_color(record.color or 'FFFFFFFF'),
+    extra_color = util.hex_to_color(record.extra_color or 'FF000064')
+  })
+}
+
+kinds.pictures = {
+  model = WorldPicture,
+  added = 'fl_surface_picture_add',
+  removed = 'fl_surface_picture_remove',
+  row = |picture| -> placement_row(picture, {
+    url = picture.url,
+    width = picture.width,
+    height = picture.height,
+    fade_offset = picture.fade_offset
+  }),
+  entry = |record| -> placement_entry(record, {
+    url = record.url,
+    width = record.width,
+    height = record.height,
+    fade_offset = record.fade_offset
+  })
+}
+
+--- Reads the texts or the pictures of the map from the database into their list. A failed query
+-- aborts the data load and leaves the list as it is.
+-- @param list_name [String 'texts' or 'pictures']
+local function load_list(list_name)
+  local kind = kinds[list_name]
+
+  kind.model:where('map', game.GetMap()):order('id'):get(function(records)
+    local list = {}
+
+    for index, record in ipairs(records) do
+      list[index] = kind.entry(record)
+    end
+
+    SurfaceText[list_name] = list
+  end):on_error(function(error_text)
+    Flux.abort_data_load('the 3D '..list_name..' could not be loaded: '..error_text)
+  end):fetch()
+end
+
+--- Inserts the row of a text or picture. Once it has been inserted, the entry gets the id of the
+-- row, joins its list and is sent to all clients; an entry whose insert fails is inserted again
+-- by `SurfaceText:flush`.
+-- @param list_name [String 'texts' or 'pictures']
+-- @param entry [Map text or picture without an ID]
+local function insert_entry(list_name, entry)
+  local kind = kinds[list_name]
+  local record = kind.model.new()
+
+  for column, value in pairs(kind.row(entry)) do
+    record[column] = value
+  end
+
+  record:save(function(success)
+    local failed_inserts = SurfaceText.failed_inserts
+
+    if !success then
+      failed_inserts[entry] = list_name
+
+      return
+    end
+
+    failed_inserts[entry] = nil
+    entry.id = record.id
+
+    insert(SurfaceText[list_name], entry)
+
+    cable_send(nil, kind.added, entry)
+  end)
+end
+
+--- Deletes the row of a removed text or picture. A row that could not be deleted is deleted
+-- again by `SurfaceText:flush`.
+-- @param list_name [String 'texts' or 'pictures']
+-- @param id [Number ID of the text or picture]
+local function delete_row(list_name, id)
+  local failed_deletes = SurfaceText.failed_deletes[list_name]
+
+  kinds[list_name].model:where('id', id):delete_all(function()
+    failed_deletes[id] = nil
+  end, function()
+    failed_deletes[id] = true
+  end)
+end
+
+--- Removes the text or picture with an ID from its list, deletes its row and tells all clients.
+-- @param list_name [String 'texts' or 'pictures']
+-- @param id [Number ID of the text or picture]
+-- @return [Boolean true if there was an entry with that ID]
+local function remove_entry(list_name, id)
+  local list = SurfaceText[list_name]
+  local index = SurfaceText:find_index(list, id)
+
+  if !index then return false end
+
+  table.remove(list, index)
+
+  delete_row(list_name, id)
+
+  cable_send(nil, kinds[list_name].removed, id)
+
+  return true
+end
+
+--- Reads the 3D texts and pictures of the map from the database, replacing the current ones.
+-- Called from the `LoadData` hook while the adapter is in sync mode; a failed query aborts the
+-- data load. Serverside only.
 function SurfaceText:load()
-  self.texts = Data.load_plugin('3d_texts', {})
-  self.pictures = Data.load_plugin('3dpictures', {})
-  self.last_text_id = assign_ids(self.texts)
-  self.last_picture_id = assign_ids(self.pictures)
+  load_list('texts')
+  load_list('pictures')
+end
+
+--- Inserts again the texts and pictures whose insert has failed and deletes again the rows that
+-- could not be deleted. Serverside only.
+function SurfaceText:flush()
+  local failed_inserts = self.failed_inserts
+
+  for _, entry in ipairs(table.GetKeys(failed_inserts)) do
+    insert_entry(failed_inserts[entry], entry)
+  end
+
+  for list_name, failed_deletes in pairs(self.failed_deletes) do
+    for _, id in ipairs(table.GetKeys(failed_deletes)) do
+      delete_row(list_name, id)
+    end
+  end
 end
 
 --- Clamps a number to the range of two of the limits, or returns the fallback for a value
@@ -57,9 +236,11 @@ local function clamp_number(value, min, max, fallback)
   return math.Clamp(value, min, max)
 end
 
---- Adds a 3D text, saves it and broadcasts it to all clients. Serverside only.
+--- Adds a 3D text: inserts its row, after which the text gets the ID of the row, joins
+-- `SurfaceText.texts` and is sent to all clients. Serverside only.
 -- Does nothing unless text, pos, normal and angle are present. The style is rounded and the
--- numbers are clamped to `SurfaceText.limits`, and the text is cut to its length.
+-- numbers are clamped to `SurfaceText.limits`, the text is cut to its length and the colors
+-- get whole channels.
 -- fade_offset defaults to 0: the text is drawn up to 1024 units away and fades out from 768
 -- units on, and the offset moves both distances.
 -- ```
@@ -79,7 +260,8 @@ end
 -- ```
 -- @param data [Map text data: text, pos, normal, angle and the optional style=1, scale=1,
 --   color=white, extra_color=Color(255, 0, 0, 100) and fade_offset=0]
--- @return [Map the stored text with its `id`, or nil if a required field is missing]
+-- @return [Map the text, which has its `id` once its row has been inserted, or nil if a
+--   required field is missing]
 function SurfaceText:add_text(data)
   if !istable(data) or !isstring(data.text) or data.text == '' then return end
   if !isvector(data.pos) or !isvector(data.normal) or !isangle(data.angle) then return end
@@ -90,22 +272,16 @@ function SurfaceText:add_text(data)
   data.style = math.Round(clamp_number(data.style, limits.min_style, limits.max_style, 1))
   data.scale = clamp_number(data.scale, limits.min_scale, limits.max_scale, 1)
   data.fade_offset = clamp_number(data.fade_offset, limits.min_fade, limits.max_fade, 0)
-  data.color = istable(data.color) and data.color or Color(255, 255, 255)
-  data.extra_color = istable(data.extra_color) and data.extra_color or Color(255, 0, 0, 100)
+  data.color = stored_color(data.color, default_color)
+  data.extra_color = stored_color(data.extra_color, default_extra_color)
 
-  self.last_text_id = (self.last_text_id or assign_ids(self.texts)) + 1
-  data.id = self.last_text_id
-
-  insert(self.texts, data)
-
-  self:save()
-
-  cable_send(nil, 'fl_surface_text_add', data)
+  insert_entry('texts', data)
 
   return data
 end
 
---- Adds a 3D picture, saves it and broadcasts it to all clients. Serverside only.
+--- Adds a 3D picture: inserts its row, after which the picture gets the ID of the row, joins
+-- `SurfaceText.pictures` and is sent to all clients. Serverside only.
 -- Does nothing unless the URL is an `https://` link to a png or jpg image and pos, normal and
 -- angle are present. The width, the height and the fade offset are clamped to
 -- `SurfaceText.limits`; fade_offset defaults to 0, as for texts.
@@ -122,8 +298,8 @@ end
 -- ```
 -- @param data [Map picture data: url, pos, normal, angle and the optional width=512,
 --   height=512 and fade_offset=0]
--- @return [Map the stored picture with its `id`, or nil if a required field is missing or
---   the URL is not allowed]
+-- @return [Map the picture, which has its `id` once its row has been inserted, or nil if a
+--   required field is missing or the URL is not allowed]
 -- @see [SurfaceText:is_picture_url]
 function SurfaceText:add_picture(data)
   if !istable(data) or !self:is_picture_url(data.url) then return end
@@ -135,51 +311,23 @@ function SurfaceText:add_picture(data)
   data.height = clamp_number(data.height, limits.min_size, limits.max_size, 512)
   data.fade_offset = clamp_number(data.fade_offset, limits.min_fade, limits.max_fade, 0)
 
-  self.last_picture_id = (self.last_picture_id or assign_ids(self.pictures)) + 1
-  data.id = self.last_picture_id
-
-  insert(self.pictures, data)
-
-  self:save()
-
-  cable_send(nil, 'fl_surface_picture_add', data)
+  insert_entry('pictures', data)
 
   return data
 end
 
---- Removes the 3D text with an ID, saves the texts and tells all clients. Serverside only.
--- @param id [Number ID of the text]
+--- Removes the 3D text with an ID, deletes its row and tells all clients. Serverside only.
+-- @param id [Number ID of the text, the id of its row]
 -- @return [Boolean true if there was a text with that ID]
 function SurfaceText:delete_text(id)
-  local index = self:find_index(self.texts, id)
-
-  if !index then return false end
-
-  table.remove(self.texts, index)
-
-  self:save()
-
-  cable_send(nil, 'fl_surface_text_remove', id)
-
-  return true
+  return remove_entry('texts', id)
 end
 
---- Removes the 3D picture with an ID, saves the pictures and tells all clients. Serverside
--- only.
--- @param id [Number ID of the picture]
+--- Removes the 3D picture with an ID, deletes its row and tells all clients. Serverside only.
+-- @param id [Number ID of the picture, the id of its row]
 -- @return [Boolean true if there was a picture with that ID]
 function SurfaceText:delete_picture(id)
-  local index = self:find_index(self.pictures, id)
-
-  if !index then return false end
-
-  table.remove(self.pictures, index)
-
-  self:save()
-
-  cable_send(nil, 'fl_surface_picture_remove', id)
-
-  return true
+  return remove_entry('pictures', id)
 end
 
 --- Asks the player's client to find the 3D text they are looking at and request its removal.

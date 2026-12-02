@@ -1,5 +1,6 @@
 --- Server-side hook handlers of the 3D Texts plugin: sending the texts and pictures to a
--- player who has initialized, and loading and saving them with the data of the framework.
+-- player who has initialized, loading them with the data of the framework and writing again
+-- the rows whose write has failed.
 
 local cable_send = Cable.send
 
@@ -10,12 +11,14 @@ function SurfaceText:PlayerInitialized(actor)
   cable_send(actor, 'fl_surface_picture_load', self.pictures)
 end
 
---- Loads the stored 3D texts and pictures when the framework loads its data.
+--- Loads the 3D texts and pictures of the map when the framework loads its data.
 function SurfaceText:LoadData()
   self:load()
 end
 
---- Saves the 3D texts and pictures when the framework saves its data.
+--- Writes again the 3D texts and pictures whose write has failed when the framework saves its
+-- data.
+-- @see [SurfaceText:flush]
 function SurfaceText:SaveData()
-  self:save()
+  self:flush()
 end

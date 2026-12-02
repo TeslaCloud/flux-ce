@@ -3,15 +3,15 @@
 
 --- Replaces the local list of spawn points and prepares the label and the color each point
 -- is drawn with.
--- @param points [List<Map> points sent by the server, each with pos, ang and group]
+-- @param points [List<Map> points sent by the server, each with id, pos, ang and group]
 function SpawnPoints:set_points(points)
   self.points = istable(points) and points or {}
   self.received = true
 
-  for index, point in ipairs(self.points) do
+  for _, point in ipairs(self.points) do
     local group_label = self:get_group_label(point.group)
 
-    point.label = t('ui.spawn_points.label', { id = index, group = group_label })
+    point.label = t('ui.spawn_points.label', { id = point.id, group = group_label })
     point.color = self:get_group_color(point.group)
   end
 end

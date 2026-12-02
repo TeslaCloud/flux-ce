@@ -1,45 +1,96 @@
---- Server side of the Spawn Points plugin: stores the spawn points of the map, adds and
--- removes them, sends them to the staff who edit them and picks the point a player spawns at.
+--- Server side of the Spawn Points plugin: loads the spawn points of the map, adds and removes
+-- them with one row each, sends them to the staff who edit them and picks the point a player
+-- spawns at.
 
---- Reads the spawn points of the current schema and map from the plugin data, replacing the
--- current list. Does not send them to clients.
+--- Spawn points whose insert has failed, which `SpawnPoints:flush` inserts again. A point joins
+-- `SpawnPoints.points` once its row has been inserted.
+-- @return [Map point to true]
+SpawnPoints.failed_inserts = SpawnPoints.failed_inserts or {}
+
+--- The ids of the removed spawn points whose rows could not be deleted, which
+-- `SpawnPoints:flush` deletes again.
+-- @return [Map id to true]
+SpawnPoints.failed_deletes = SpawnPoints.failed_deletes or {}
+
+--- Reads the spawn points of the map from the database, replacing the current list. Does not
+-- send them to clients. Called from the `LoadData` hook while the adapter is in sync mode; a
+-- failed query aborts the data load and leaves the list as it is.
 function SpawnPoints:load()
-  local stored = Data.load_plugin('spawn_points', {})
-  local points = {}
+  SpawnPoint:where('map', game.GetMap()):order('id'):get(function(records)
+    local points = {}
 
-  if istable(stored) then
-    for _, entry in ipairs(stored) do
-      if istable(entry) and isnumber(entry.x) and isnumber(entry.y) and isnumber(entry.z) then
-        points[#points + 1] = {
-          pos = Vector(entry.x, entry.y, entry.z),
-          ang = Angle(0, tonumber(entry.yaw) or 0, 0),
-          group = isstring(entry.group) and entry.group or 'default'
-        }
-      end
+    for index, record in ipairs(records) do
+      points[index] = {
+        id = record.id,
+        pos = Vector(record.pos_x, record.pos_y, record.pos_z),
+        ang = Angle(0, record.yaw, 0),
+        group = record.spawn_group
+      }
     end
-  end
 
-  self.points = points
+    self.points = points
+  end):on_error(function(error_text)
+    Flux.abort_data_load('the spawn points could not be loaded: '..error_text)
+  end):fetch()
 end
 
---- Writes the spawn points to the plugin data of the current schema and map. Positions are
--- stored as plain numbers and the direction as a yaw angle.
-function SpawnPoints:save()
-  local stored = {}
+--- Inserts the row of a spawn point. Once it has been inserted, the point gets the id of the row
+-- and joins `SpawnPoints.points`, which is sent to the staff who edit spawn points; a point whose
+-- insert fails is inserted again by `SpawnPoints:flush`.
+-- @param point [Map spawn point without an id]
+local function insert_point(point)
+  local record = SpawnPoint.new()
+  local pos = point.pos
 
-  for index, point in ipairs(self.points) do
-    local pos = point.pos
+  record.map = game.GetMap()
+  record.spawn_group = point.group
+  record.pos_x = pos.x
+  record.pos_y = pos.y
+  record.pos_z = pos.z
+  record.yaw = point.ang.y
 
-    stored[index] = {
-      x = pos.x,
-      y = pos.y,
-      z = pos.z,
-      yaw = point.ang.y,
-      group = point.group
-    }
+  record:save(function(success)
+    local failed_inserts = SpawnPoints.failed_inserts
+
+    if !success then
+      failed_inserts[point] = true
+
+      return
+    end
+
+    local points = SpawnPoints.points
+
+    failed_inserts[point] = nil
+    point.id = record.id
+    points[#points + 1] = point
+
+    SpawnPoints:sync()
+  end)
+end
+
+--- Deletes the row of a removed spawn point. A row that could not be deleted is deleted again by
+-- `SpawnPoints:flush`.
+-- @param id [Number id of the row]
+local function delete_row(id)
+  local failed_deletes = SpawnPoints.failed_deletes
+
+  SpawnPoint:where('id', id):delete_all(function()
+    failed_deletes[id] = nil
+  end, function()
+    failed_deletes[id] = true
+  end)
+end
+
+--- Inserts again the spawn points whose insert has failed and deletes again the rows that could
+-- not be deleted. Called from the `SaveData` hook.
+function SpawnPoints:flush()
+  for _, point in ipairs(table.GetKeys(self.failed_inserts)) do
+    insert_point(point)
   end
 
-  Data.save_plugin('spawn_points', stored)
+  for _, id in ipairs(table.GetKeys(self.failed_deletes)) do
+    delete_row(id)
+  end
 end
 
 --- Sends the whole list of spawn points to the clients that draw them. Only players with the
@@ -66,7 +117,8 @@ function SpawnPoints:sync(target)
   Cable.send(receivers, 'fl_spawn_points_load', self.points)
 end
 
---- Adds a spawn point, saves the list and sends it to the staff who edit spawn points.
+--- Adds a spawn point: inserts its row, after which the point gets the id of the row, joins
+-- `SpawnPoints.points` and is sent to the staff who edit spawn points.
 -- The group is stored as it is given, so that points can be placed for a faction or species
 -- before it is registered; see `SpawnPoints:is_valid_group` for checking it first.
 -- ```
@@ -75,7 +127,8 @@ end
 -- @param pos [Vector where the feet of a spawning player are put]
 -- @param ang=nil [Angle the direction a spawning player faces; only the yaw is kept]
 -- @param group='default' [String group the point is for, see `SpawnPoints:make_group`]
--- @return [Map the new point with its pos, ang and group; nil if the position is not a vector]
+-- @return [Map the new point with its pos, ang and group, and its id once its row has been
+--   inserted; nil if the position is not a vector]
 function SpawnPoints:add_point(pos, ang, group)
   if !isvector(pos) then return end
 
@@ -85,29 +138,30 @@ function SpawnPoints:add_point(pos, ang, group)
     group = isstring(group) and group != '' and group or 'default'
   }
 
-  local points = self.points
-
-  points[#points + 1] = point
-
-  self:save()
-  self:sync()
+  insert_point(point)
 
   return point
 end
 
---- Removes a spawn point, saves the list and sends it to the staff who edit spawn points.
--- Removing a point changes the indexes of the points after it.
--- @param index [Number index of the point in SpawnPoints.points]
--- @return [Map the removed point, or nil if there is no point with that index]
-function SpawnPoints:remove_point(index)
-  if !isnumber(index) or !self.points[index] then return end
+--- Removes the spawn point with an id, deletes its row and sends the list to the staff who edit
+-- spawn points.
+-- @param id [Number id of the point, the id of its row]
+-- @return [Map the removed point, or nil if there is no point with that id]
+function SpawnPoints:remove_point(id)
+  local points = self.points
 
-  local point = table.remove(self.points, index)
+  for index = 1, #points do
+    local point = points[index]
 
-  self:save()
-  self:sync()
+    if point.id == id then
+      table.remove(points, index)
 
-  return point
+      delete_row(id)
+      self:sync()
+
+      return point
+    end
+  end
 end
 
 --- Finds the spot on the ground where a player stands, or the spot they would land on when

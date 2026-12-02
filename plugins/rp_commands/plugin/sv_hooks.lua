@@ -1,6 +1,6 @@
 --- Server-side hooks of the RolePlay Commands plugin: the hearing range of voice and chat,
 -- in character chat lines, the OOC mute of the out of character chats and of private messages,
--- and loading, saving and sending the static texts.
+-- and loading, writing and sending the static texts.
 --
 -- The talk radius is the 'rp_commands_talk_radius' config and the chat colors are the 'rp_commands_*_color'
 -- configs, all of them defined in config/config.yml.
@@ -117,14 +117,17 @@ function RPCommands:GetTypingTextRange(_actor, text, _kind_id)
   end
 end
 
---- Loads the static texts with the rest of the server data.
+--- Loads the static texts of the map with the rest of the server data.
+-- @see [RPCommands:load_static_texts]
 function RPCommands:LoadData()
-  self:load()
+  self:load_static_texts()
 end
 
---- Saves the static texts with the rest of the server data.
+--- Writes again the static texts whose write has failed when the rest of the server data is
+-- saved.
+-- @see [RPCommands:flush_static_texts]
 function RPCommands:SaveData()
-  self:save()
+  self:flush_static_texts()
 end
 
 --- Sends all static texts to a player once they have loaded in.

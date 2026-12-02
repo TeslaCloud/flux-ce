@@ -28,7 +28,7 @@ function CMD:on_run(actor)
     local is_assistant = actor:is_assistant()
 
     for text_id, static_text in pairs(RPCommands.texts) do
-      if hit_pos:DistToSqr(static_text.pos) <= 2500 and (static_text.steamid == steamid or is_assistant) then
+      if hit_pos:DistToSqr(static_text.pos) <= 2500 and (static_text.author_steam_id == steamid or is_assistant) then
         RPCommands.remove_static_text(text_id)
         actor:notify('notification.static_text.removed')
 

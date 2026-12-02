@@ -51,9 +51,8 @@ function CMD:on_run(actor, text)
   local data = {
     pos = pos + Vector(0, 0, 30),
     text = text,
-    name = actor:Name(true),
-    steamid = actor:SteamID(),
-    time = to_datetime(os.time())
+    author_name = actor:Name(true),
+    author_steam_id = actor:SteamID()
   }
 
   RPCommands.add_static_text(data)

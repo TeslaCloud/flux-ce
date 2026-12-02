@@ -1,10 +1,107 @@
---- Server side of the Areas library: saves the areas and keeps track of the areas each player
--- is in. A player is inside of an area or not; the callback of the area's type runs, and the
--- player's client is told, only when that changes.
+--- Server side of the Areas library: loads the areas of the map from the database, writes the row
+-- of an area when it is registered or removed, and keeps track of the areas each player is in. A
+-- player is inside of an area or not; the callback of the area's type runs, and the player's
+-- client is told, only when that changes.
 
---- Saves all stored areas to the plugin data storage.
-function Areas.save()
-  Data.save_plugin('areas', Areas.all())
+--- The ids of the areas whose last write to the database has failed, which `Areas.flush` writes
+-- again.
+-- @return [Map area id to true]
+Areas.failed_ids = Areas.failed_ids or {}
+
+--- The fields of an area that have columns of their own, and the vertices of a polygon that a
+-- builder has not finished, which are not stored.
+local own_fields = { id = true, type = true, height = true, minh = true, maxh = true, polys = true, verts = true }
+
+--- Builds an area from its row.
+-- @param record [MapArea]
+-- @return [Map the area]
+local function area_from_record(record)
+  local area = istable(record.data) ? record.data : {}
+
+  area.id = record.area_id
+  area.type = record.kind
+  area.height = record.height or 0
+  area.minh = record.min_height or 0
+  area.maxh = record.max_height or 0
+  area.polys = record.polys
+
+  return area
+end
+
+--- Builds the row of an area.
+-- @param map [String]
+-- @param id [String id the area is stored under]
+-- @param area [Map]
+-- @return [Map column values]
+local function area_row(map, id, area)
+  local data = {}
+
+  for field, value in pairs(area) do
+    if !own_fields[field] then
+      data[field] = value
+    end
+  end
+
+  return {
+    map = map,
+    area_id = id,
+    kind = area.type or 'area',
+    height = area.height or 0,
+    min_height = area.minh or 0,
+    max_height = area.maxh or 0,
+    polys = area.polys,
+    data = data
+  }
+end
+
+--- Loads the areas of the map from the database, replacing the registered ones without
+-- networking anything. Called from the `LoadData` hook while the adapter is in sync mode; a
+-- failed query aborts the data load and leaves the areas as they are.
+function Areas.load()
+  MapArea:where('map', game.GetMap()):get(function(records)
+    local loaded = {}
+
+    for _, record in ipairs(records) do
+      loaded[record.area_id] = area_from_record(record)
+    end
+
+    Areas.set_stored(loaded)
+  end):on_error(function(error_text)
+    Flux.abort_data_load('the areas could not be loaded: '..error_text)
+  end):fetch()
+end
+
+--- Writes the row of an area as the memory holds it, with an upsert on the map and the area id,
+-- or deletes the row when no area is registered under the id. A write that fails is done again
+-- by `Areas.flush`.
+-- @param id [String id the area is stored under]
+function Areas.write(id)
+  local failed_ids = Areas.failed_ids
+  local map = game.GetMap()
+  local area = Areas.all()[id]
+
+  local function written()
+    failed_ids[id] = nil
+  end
+
+  local function failed()
+    failed_ids[id] = true
+  end
+
+  if !area then
+    MapArea:where({ map = map, area_id = id }):delete_all(written, failed)
+
+    return
+  end
+
+  MapArea:upsert(area_row(map, id, area), { unique_by = { 'map', 'area_id' }, returning = false }, written, failed)
+end
+
+--- Writes again the areas whose last write has failed. Called from the `SaveData` hook.
+function Areas.flush()
+  for _, id in ipairs(table.GetKeys(Areas.failed_ids)) do
+    Areas.write(id)
+  end
 end
 
 --- Sets whether a player is inside of an area. When that changes, runs the callback of the

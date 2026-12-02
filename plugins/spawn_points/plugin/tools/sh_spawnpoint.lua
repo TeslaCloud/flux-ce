@@ -77,7 +77,7 @@ function TOOL:RightClick(trace)
       or SpawnPoints:find_nearest_point(owner:GetPos(), nearest_radius)
   end
 
-  local point = index and SpawnPoints:remove_point(index)
+  local point = index and SpawnPoints:remove_point(SpawnPoints.points[index].id)
 
   if !point then
     owner:notify('error.spawn_points.none_aimed')

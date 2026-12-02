@@ -93,7 +93,7 @@ function RPCommands:HUDPaint()
       local distance_mult = (1 - client_pos:Distance(text_pos) / 300)
       local alpha = 255 * cam_mult * distance_mult
       local lines, full_h = get_wrapped_lines(text_data, font, scrw, cx)
-      local has_author = show_author and text_data.steamid != nil
+      local has_author = show_author and text_data.author_steam_id != nil
       local line_count = has_author ? #lines + 2 : #lines
       local cur_y = pos.y - ((full_h + offset) * line_count) * 0.5
 
@@ -105,10 +105,10 @@ function RPCommands:HUDPaint()
       end
 
       if has_author then
-        text_data.author_line = text_data.author_line or text_data.name..' ('..text_data.steamid..')'
+        text_data.author_line = text_data.author_line or text_data.author_name..' ('..text_data.author_steam_id..')'
 
         cur_y = draw_line(text_data.author_line, font, x, cur_y, offset)
-        draw_line(text_data.time, font, x, cur_y, offset)
+        draw_line(text_data.created_at, font, x, cur_y, offset)
       end
     end
   end

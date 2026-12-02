@@ -1,6 +1,7 @@
 --- MapScenes shows views of the map behind the intro and the main menu.
 -- Staff place camera points with the Mapscene tool, which is tied to the 'manage_map_scenes'
--- permission; the points are saved per map and sent to every client. While the
+-- permission; the points are stored per map in the `map_scene_points` table, one row per point
+-- whose id is the ID of the point, and sent to every client. While the
 -- `ShouldMapsceneRender` hook returns true, the client's view shows the points one after
 -- another. The camera is controlled by the config keys `map_scenes_speed` (seconds spent on a
 -- point), `map_scenes_animated` (glide from point to point instead of cutting) and

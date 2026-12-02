@@ -1,6 +1,6 @@
---- Server side of the Areas API plugin: saves and loads the areas, sends them to players,
--- checks every second which players have entered or left an area, and makes a player who
--- disconnects leave the areas they are in.
+--- Server side of the Areas API plugin: loads the areas of the map, writes again the areas whose
+-- write has failed, sends the areas to players, checks every second which players have entered
+-- or left an area, and makes a player who disconnects leave the areas they are in.
 
 --- Sends all stored areas to the player who has just initialized.
 -- @param actor [Player]
@@ -8,16 +8,16 @@ function Area:PlayerInitialized(actor)
   Cable.send(actor, 'fl_areas_load', Areas.all())
 end
 
---- Loads the saved areas from the plugin data storage.
+--- Loads the areas of the map from the database.
+-- @see [Areas.load]
 function Area:LoadData()
-  local loaded = Data.load_plugin('areas', {})
-
-  Areas.set_stored(loaded)
+  Areas.load()
 end
 
---- Saves all stored areas to the plugin data storage.
+--- Writes again the areas whose last write has failed.
+-- @see [Areas.flush]
 function Area:SaveData()
-  Areas.save()
+  Areas.flush()
 end
 
 --- Checks every player against the areas once a second.
