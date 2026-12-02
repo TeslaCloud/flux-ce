@@ -1,7 +1,6 @@
 --- Core helpers of the Flux gamemode package on the global `Flux` table.
 -- They cover console output (`Flux.print`), the registry of player actions
 -- (`Flux.register_action`) and the global UI offset that HUD elements follow on the client.
--- The same file replaces `file.Write` with a version that creates missing folders.
 -- @module [Flux]
 
 AddCSLuaFile()
@@ -14,24 +13,6 @@ function Flux.print(message)
   else
     PrintTable(message)
   end
-end
-
-file.old_write = file.old_write or file.Write
-
---- Writes a file to the data/ folder. This detour of the engine function also creates all
--- of the folders leading to the file. The original function is kept as file.old_write.
--- @param file_name [String path of the file, relative to data/]
--- @param contents [String]
-function file.Write(file_name, contents)
-  for slash in file_name:gmatch('()/') do
-    local folder = file_name:sub(1, slash)
-
-    if !file.Exists(folder, 'DATA') then
-      file.CreateDir(folder)
-    end
-  end
-
-  file.old_write(file_name, contents)
 end
 
 do

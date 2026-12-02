@@ -1,29 +1,28 @@
---- Extensions of the `File` library, which reads and writes files anywhere in the game folder.
--- The library itself comes from the `file` binary module that the server opens on startup.
--- This file replaces `File.write` with a version that creates missing folders, and adds
--- recursive listing, wrappers around the built-in `file` functions that always work in the
--- game folder, and aliases such as `File.rm`, `File.dir` and `File.is_folder`.
+--- Extensions of the file libraries. `file.Write` of the engine, which writes into the data
+-- folder on both realms, creates the missing folders of its path. The `File` library reads and
+-- writes files anywhere in the game folder; it comes from the `file` binary module that the
+-- server opens on startup, and its `File.write` creates the missing folders of the path itself.
+-- This file adds recursive listing to it, wrappers around the built-in `file` functions that
+-- always work in the game folder, and aliases such as `File.rm`, `File.dir` and `File.is_folder`.
 
 File = File or {}
 
-File.old_write = File.old_write or File.write
+file.old_write = file.old_write or file.Write
 
---- Writes a string to a file, creating the missing folders of its path first.
--- The path is relative to the game folder (garrysmod/).
--- @param file_name [String file path, e.g. 'settings/flux/config.json']
--- @param file_contents [String contents to write]
-function File.write(file_name, file_contents)
-  local pieces = string.split(file_name, '/')
+--- Writes a file to the data/ folder. This detour of the engine function also creates all
+-- of the folders leading to the file. The original function is kept as file.old_write.
+-- @param file_name [String path of the file, relative to data/]
+-- @param contents [String]
+function file.Write(file_name, contents)
+  for slash in file_name:gmatch('()/') do
+    local folder = file_name:sub(1, slash)
 
-  for i = 1, #pieces - 1 do
-    local current_path = table.concat(pieces, '/', 1, i)..'/'
-
-    if !file.Exists(current_path, 'GAME') then
-      File.mkdir(current_path)
+    if !file.Exists(folder, 'DATA') then
+      file.CreateDir(folder)
     end
   end
 
-  File.old_write(file_name, file_contents)
+  file.old_write(file_name, contents)
 end
 
 --- Lists all files inside of a folder and its subfolders.
