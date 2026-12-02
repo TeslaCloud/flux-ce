@@ -231,6 +231,53 @@ function StaticEnts:copy(entity)
   return columns, fingerprint
 end
 
+--- Copies a constraint the way its row stores it, with the row ids of its entities in place of
+-- their indexes and without the references to entities.
+-- @param con [Map table of the constraint from `constraint.GetTable`]
+-- @return [Map the storable copy, List<Number> the row ids of its entities; nothing if one of
+--   them is not a static entity]
+function StaticEnts:copy_constraint(con)
+  local data = {}
+  local entries = {}
+  local members, seen = {}, {}
+
+  for key, value in pairs(con) do
+    if key != 'Constraint' and key != 'Entity' and value != false then
+      data[key] = value
+    end
+  end
+
+  for i, entry in pairs(con.Entity) do
+    local copied = {
+      Bone = entry.Bone,
+      LPos = entry.LPos,
+      WPos = entry.WPos,
+      Length = entry.Length,
+      World = entry.World or nil
+    }
+
+    if !entry.World then
+      local member = entry.Entity
+      local id = IsValid(member) and member:GetPersistent() and self:get_static_id(member)
+
+      if !id then return end
+
+      copied.Index = id
+
+      if !seen[id] then
+        seen[id] = true
+        members[#members + 1] = id
+      end
+    end
+
+    entries[i] = copied
+  end
+
+  data.Entity = entries
+
+  return self:storable(data), members
+end
+
 local support_depth = 4
 local max_support_depth = 8
 

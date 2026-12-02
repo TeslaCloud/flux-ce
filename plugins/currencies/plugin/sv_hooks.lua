@@ -1,6 +1,6 @@
 --- Server-side hooks of the Currencies plugin: they load the balances together with the
 -- characters, give new characters their balances, network the balances of characters and
--- containers, hold the default rules for giving, dropping and picking up money, load, flush
+-- containers, hold the default rules for giving, dropping and picking up money, load, save
 -- and respawn the money that lies in the world and drop the money of a container whose items
 -- are dropped when it is removed.
 
@@ -52,7 +52,7 @@ end
 
 --- Loads the dropped money of the map and spawns it when the framework loads its data, if the
 -- `currencies_save_dropped_money` config is on. Marks the rows of the map as stale otherwise,
--- so that the first flush deletes them and money which is long gone does not come back once
+-- so that the first save deletes them and money which is long gone does not come back once
 -- the config is turned on again. Does nothing once the data load has been aborted.
 function Currencies:LoadData()
   if Flux.data_load_aborted then return end
@@ -67,13 +67,13 @@ end
 --- Writes the dropped money that has moved, and the writes that have failed, when the
 -- framework saves its data.
 function Currencies:SaveData()
-  self:flush_dropped_money()
+  self:save_dropped_money()
 end
 
 --- Writes the dropped money that has moved before a map cleanup, once the data has loaded, and
 -- keeps its rows while the cleanup removes it.
 function Currencies:PreCleanupMap()
-  self:flush_dropped_money()
+  self:save_dropped_money()
 
   self.cleaning_up = true
 end

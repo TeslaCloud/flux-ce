@@ -14,9 +14,9 @@ end
 -- @param price [Number the price before adjustments]
 -- @param selling [Boolean true if the vendor sells the item, false if it buys it]
 -- @return [Number the price, never below 0]
-local function adjust_price(actor, vendor, item_obj, price, selling)
+function Vendors:adjust_price(actor, vendor, item_obj, price, selling)
   local currency = vendor.vendor_data.currency
-  local max_price = Vendors.max_price
+  local max_price = self.max_price
   local price_info = {
     price = price,
     base_price = price,
@@ -39,7 +39,7 @@ local function adjust_price(actor, vendor, item_obj, price, selling)
   --   vendor sells the item and false if it buys it) and `currency` (String currency ID)]
   hook.Run('AdjustVendorPrice', actor, vendor, item_obj, price_info)
 
-  local adjusted = Vendors:clean_number(price_info.price, 0, max_price) or math.Clamp(price, 0, max_price)
+  local adjusted = self:clean_number(price_info.price, 0, max_price) or math.Clamp(price, 0, max_price)
 
   return Currencies:round(adjusted, !selling)
 end
@@ -56,7 +56,7 @@ function Vendors:get_sell_price(vendor, item_id, actor)
 
   if !item_table then return end
 
-  return adjust_price(actor, vendor, item_table, entry.price or tonumber(item_table.cost) or 0, true)
+  return self:adjust_price(actor, vendor, item_table, entry.price or tonumber(item_table.cost) or 0, true)
 end
 
 --- Returns what a vendor pays for an item instance: the price set for the item, or the
@@ -80,7 +80,7 @@ function Vendors:get_buy_price(vendor, item_obj, actor)
     price *= math.Clamp(uses / max_uses, 0, 1)
   end
 
-  return adjust_price(actor, vendor, item_obj, price, false)
+  return self:adjust_price(actor, vendor, item_obj, price, false)
 end
 
 --- Checks whether a vendor would take an item instance: the vendor has to buy items of that

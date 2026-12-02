@@ -11,13 +11,13 @@ end
 --- Writes the doors that are marked dirty, and the writes that have failed, when the framework
 -- saves its data.
 function Doors:SaveData()
-  self:flush()
+  self:save()
 end
 
 --- Writes the doors that are marked dirty before a map cleanup creates the doors of the map
 -- again.
 function Doors:PreCleanupMap()
-  self:flush()
+  self:save()
 end
 
 --- Applies the doors in memory to the doors that a map cleanup has created again.

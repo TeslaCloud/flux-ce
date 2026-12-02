@@ -15,9 +15,9 @@ function Area:LoadData()
 end
 
 --- Writes again the areas whose last write has failed.
--- @see [Areas.flush]
+-- @see [Areas.save]
 function Area:SaveData()
-  Areas.flush()
+  Areas.save()
 end
 
 --- Checks every player against the areas once a second.

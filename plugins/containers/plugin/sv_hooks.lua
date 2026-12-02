@@ -228,7 +228,7 @@ end
 
 --- Writes the rows and the balances of the containers that have not been written.
 function Containers:SaveData()
-  self:flush()
+  self:save()
 end
 
 --- Allows the containers, physics props with a container model, to contain money.

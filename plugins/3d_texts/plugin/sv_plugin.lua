@@ -13,13 +13,13 @@ local default_extra_color = Color(255, 0, 0, 100)
 local kinds = {}
 
 --- Texts and pictures whose row has not been inserted yet, with the record that inserts it: its
--- insert is running or has failed, and `SurfaceText:flush` saves the record again. An entry
+-- insert is running or has failed, and `SurfaceText:save` saves the record again. An entry
 -- joins its list and is sent to the clients once its row has been inserted.
 -- @return [Map the name of the list, 'texts' or 'pictures', to a Map of entry to record]
 SurfaceText.pending_inserts = SurfaceText.pending_inserts or { texts = {}, pictures = {} }
 
 --- The IDs of the removed texts and pictures whose rows could not be deleted, which
--- `SurfaceText:flush` deletes again.
+-- `SurfaceText:save` deletes again.
 -- @return [Map the name of the list, 'texts' or 'pictures', to a Map of ID to true]
 SurfaceText.failed_deletes = SurfaceText.failed_deletes or { texts = {}, pictures = {} }
 
@@ -118,7 +118,7 @@ kinds.pictures = {
 --- Reads the texts or the pictures of the map from the database into their list. A failed query
 -- aborts the data load and leaves the list as it is.
 -- @param list_name [String 'texts' or 'pictures']
-local function load_list(list_name)
+function SurfaceText:load_list(list_name)
   local kind = kinds[list_name]
 
   kind.model:where('map', game.GetMap()):order('id'):get(function(records)
@@ -128,7 +128,7 @@ local function load_list(list_name)
       list[index] = kind.entry(record)
     end
 
-    SurfaceText[list_name] = list
+    self[list_name] = list
   end):on_error(function(error_text)
     Flux.abort_data_load('the 3D '..list_name..' could not be loaded: '..error_text)
   end):fetch()
@@ -140,9 +140,9 @@ end
 -- entry joins once.
 -- @param list_name [String 'texts' or 'pictures']
 -- @param entry [Map text or picture without an ID]
-local function insert_entry(list_name, entry)
+function SurfaceText:insert_entry(list_name, entry)
   local kind = kinds[list_name]
-  local pending_inserts = SurfaceText.pending_inserts[list_name]
+  local pending_inserts = self.pending_inserts[list_name]
   local record = pending_inserts[entry]
 
   if !record then
@@ -161,18 +161,18 @@ local function insert_entry(list_name, entry)
     pending_inserts[entry] = nil
     entry.id = record.id
 
-    insert(SurfaceText[list_name], entry)
+    insert(self[list_name], entry)
 
     cable_send(nil, kind.added, entry)
   end)
 end
 
 --- Deletes the row of a removed text or picture. A row that could not be deleted is deleted
--- again by `SurfaceText:flush`.
+-- again by `SurfaceText:save`.
 -- @param list_name [String 'texts' or 'pictures']
 -- @param id [Number ID of the text or picture]
-local function delete_row(list_name, id)
-  local failed_deletes = SurfaceText.failed_deletes[list_name]
+function SurfaceText:delete_row(list_name, id)
+  local failed_deletes = self.failed_deletes[list_name]
 
   kinds[list_name].model:where('id', id):delete_all(function()
     failed_deletes[id] = nil
@@ -186,17 +186,17 @@ end
 -- @param list_name [String 'texts' or 'pictures']
 -- @param id [Number ID of the text or picture]
 -- @return [Boolean true if there was an entry with that ID]
-local function remove_entry(list_name, id)
+function SurfaceText:delete_entry(list_name, id)
   if !Flux.data_loaded then return false end
 
-  local list = SurfaceText[list_name]
-  local index = SurfaceText:find_index(list, id)
+  local list = self[list_name]
+  local index = self:find_index(list, id)
 
   if !index then return false end
 
   table.remove(list, index)
 
-  delete_row(list_name, id)
+  self:delete_row(list_name, id)
 
   cable_send(nil, kinds[list_name].removed, id)
 
@@ -207,22 +207,22 @@ end
 -- Called from the `LoadData` hook while the adapter is in sync mode; a failed query aborts the
 -- data load. Serverside only.
 function SurfaceText:load()
-  load_list('texts')
-  load_list('pictures')
+  self:load_list('texts')
+  self:load_list('pictures')
 end
 
 --- Saves again the texts and pictures whose row has not been inserted and deletes again the rows
 -- that could not be deleted. Serverside only.
-function SurfaceText:flush()
+function SurfaceText:save()
   for list_name, pending_inserts in pairs(self.pending_inserts) do
     for _, entry in ipairs(table.GetKeys(pending_inserts)) do
-      insert_entry(list_name, entry)
+      self:insert_entry(list_name, entry)
     end
   end
 
   for list_name, failed_deletes in pairs(self.failed_deletes) do
     for _, id in ipairs(table.GetKeys(failed_deletes)) do
-      delete_row(list_name, id)
+      self:delete_row(list_name, id)
     end
   end
 end
@@ -295,7 +295,7 @@ function SurfaceText:add_text(data)
   data.color = stored_color(data.color, default_color)
   data.extra_color = stored_color(data.extra_color, default_extra_color)
 
-  insert_entry('texts', data)
+  self:insert_entry('texts', data)
 
   return data
 end
@@ -331,7 +331,7 @@ function SurfaceText:add_picture(data)
   data.height = clamp_number(data.height, limits.min_size, limits.max_size, 512)
   data.fade_offset = clamp_number(data.fade_offset, limits.min_fade, limits.max_fade, 0)
 
-  insert_entry('pictures', data)
+  self:insert_entry('pictures', data)
 
   return data
 end
@@ -341,7 +341,7 @@ end
 -- @param id [Number ID of the text, the id of its row]
 -- @return [Boolean true if there was a text with that ID]
 function SurfaceText:delete_text(id)
-  return remove_entry('texts', id)
+  return self:delete_entry('texts', id)
 end
 
 --- Removes the 3D picture with an ID, deletes its row and tells all clients. Does nothing
@@ -349,7 +349,7 @@ end
 -- @param id [Number ID of the picture, the id of its row]
 -- @return [Boolean true if there was a picture with that ID]
 function SurfaceText:delete_picture(id)
-  return remove_entry('pictures', id)
+  return self:delete_entry('pictures', id)
 end
 
 --- Asks the player's client to find the 3D text they are looking at and request its removal.

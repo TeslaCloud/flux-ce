@@ -60,14 +60,14 @@ end
 
 --- Sets the owner, the access list and the text of a group of doors back to what they were
 -- before a purchase or a sale that has been rolled back, and locks the doors again that were
--- locked.
+-- locked. Nothing is written but the locks, which are marked for the next save.
 -- @param root [Entity the main door of the group]
 -- @param owner=nil [Map the owner to put back]
 -- @param access=nil [Map the access list to put back]
 -- @param text=nil [String the text to put back]
 -- @param locked=nil [List<Entity> the doors of the group to lock again]
-local function restore_owner(root, owner, access, text, locked)
-  local state = Doors:get_state(root)
+function Doors:restore_owner(root, owner, access, text, locked)
+  local state = self:get_state(root)
   local current = state.owner
 
   state.owner = owner
@@ -76,12 +76,12 @@ local function restore_owner(root, owner, access, text, locked)
 
   for _, door in ipairs(locked or {}) do
     if IsValid(door) then
-      Doors.properties['locked'].on_load(door, true)
-      Doors:mark_dirty(door)
+      self.properties['locked'].on_load(door, true)
+      self:mark_dirty(door)
     end
   end
 
-  Doors:sync(root)
+  self:sync(root)
 
   hook.Run('DoorOwnerChanged', root, owner, current)
 end
@@ -89,7 +89,7 @@ end
 --- Writes a purchase or a sale in one transaction: the balance of the player in a currency, the
 -- row of the main door and, for a sale, the deletion of its access rows. If the transaction
 -- rolls back, the failure is printed, revert puts memory back and the door is written again by
--- the next flush. Joins the transaction that is open, if any; on_commit and revert then run on
+-- the next save. Joins the transaction that is open, if any; on_commit and revert then run on
 -- the outcome of that one, after this has returned.
 -- @param actor [Player]
 -- @param root [Entity the main door of the group]
@@ -99,11 +99,11 @@ end
 -- @param on_commit=nil [Function called once the trade has been written]
 -- @return [Boolean false if the trade has been rolled back by the time this returns, true if it
 --   has been committed or has joined a transaction that is open]
-local function save_trade(actor, root, currency, sold, revert, on_commit)
-  local record = Doors:find_record(root)
+function Doors:save_trade(actor, root, currency, sold, revert, on_commit)
+  local record = self:find_record(root)
   local failed = false
 
-  --- Prints the failure, puts memory back and leaves the door to the next flush.
+  --- Prints the failure, puts memory back and leaves the door to the next save.
   -- @param error_text [String]
   local function rolled_back(error_text)
     failed = true
@@ -120,10 +120,10 @@ local function save_trade(actor, root, currency, sold, revert, on_commit)
 
   Door:transaction(function(transaction)
     Currencies:save_balance(actor, currency)
-    Doors:save_door(root)
+    self:save_door(root)
 
     if sold then
-      Doors:save_accesses(root)
+      self:save_accesses(root)
     end
 
     if on_commit then
@@ -209,8 +209,8 @@ function Doors:buy(actor, entity)
 
   self:set_owner(root, character_id, price, currency)
 
-  local saved = save_trade(actor, root, currency, false, function()
-    restore_owner(root)
+  local saved = self:save_trade(actor, root, currency, false, function()
+    self:restore_owner(root)
 
     actor:set_money(currency, actor:get_money(currency) + price)
   end)
@@ -298,8 +298,8 @@ function Doors:sell(actor, entity)
     return true
   end
 
-  local saved = save_trade(actor, root, currency, true, function()
-    restore_owner(root, owner, access, text, locked)
+  local saved = self:save_trade(actor, root, currency, true, function()
+    self:restore_owner(root, owner, access, text, locked)
 
     actor:set_money(currency, actor:get_money(currency) - received)
   end, function()

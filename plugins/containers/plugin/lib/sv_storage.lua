@@ -30,7 +30,7 @@ const balance_delay = 1
 --- Writes the row of a container now. A row whose write fails is written again with the next
 -- data save.
 -- @param record [Container]
-local function write(record)
+function Containers:save_record(record)
   local id = record.id
 
   dirty[id] = nil
@@ -57,7 +57,7 @@ end
 --- Inserts the row of a container prop whose static entity has its row, and then its balances.
 -- A container whose insert fails is inserted again with the next data save.
 -- @param entity [Entity]
-local function insert(entity)
+function Containers:insert_container(entity)
   local record = Container.new()
   local id = entity.container_id
 
@@ -86,7 +86,7 @@ local function insert(entity)
     end
 
     for currency_id in pairs(record.balances) do
-      Containers:save_balance(id, currency_id)
+      self:save_balance(id, currency_id)
     end
   end)
 end
@@ -179,8 +179,8 @@ end
 
 --- Writes the row of a container now: its name, its message and its password. A container prop
 -- without a number gets one, and one that is no static entity yet is made static with
--- `StaticEnts:save`, whose StaticEntityAdded hook inserts the row of the container once the row
--- of the static entity is there. Does nothing until the data of the server has loaded.
+-- `StaticEnts:save_entity`, whose StaticEntityAdded hook inserts the row of the container once
+-- the row of the static entity is there. Does nothing until the data of the server has loaded.
 -- @param entity [Entity the container prop]
 function Containers:save_container(entity)
   if !Flux.data_loaded then return end
@@ -199,11 +199,11 @@ function Containers:save_container(entity)
 
   if record then
     assign(record, entity)
-    write(record)
+    self:save_record(record)
   elseif StaticEnts:get_static_id(entity) then
-    insert(entity)
+    self:insert_container(entity)
   else
-    StaticEnts:save(entity)
+    StaticEnts:save_entity(entity)
   end
 end
 
@@ -271,12 +271,12 @@ end
 
 --- Writes what has not been written: the rows and balances whose write is queued or has failed,
 -- and the rows of the static container props that have none.
-function Containers:flush()
+function Containers:save()
   for id in pairs(dirty) do
     local record = records[id]
 
     if record then
-      write(record)
+      self:save_record(record)
     else
       dirty[id] = nil
     end
@@ -296,7 +296,7 @@ function Containers:flush()
     local id = entity.container_id
 
     if id and !records[id] and self:is_container(entity) and StaticEnts:get_static_id(entity) then
-      insert(entity)
+      self:insert_container(entity)
     end
   end
 end

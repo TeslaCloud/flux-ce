@@ -3,7 +3,7 @@
 -- player is inside of an area or not; the callback of the area's type runs, and the player's
 -- client is told, only when that changes.
 
---- The ids of the areas whose last write to the database has failed, which `Areas.flush` writes
+--- The ids of the areas whose last write to the database has failed, which `Areas.save` writes
 -- again.
 -- @return [Map area id to true]
 Areas.failed_ids = Areas.failed_ids or {}
@@ -73,7 +73,7 @@ end
 
 --- Writes the row of an area as the memory holds it, with an upsert on the map and the area id,
 -- or deletes the row when no area is registered under the id. A write that fails is done again
--- by `Areas.flush`.
+-- by `Areas.save`.
 -- @param id [String id the area is stored under]
 function Areas.write(id)
   local failed_ids = Areas.failed_ids
@@ -98,7 +98,7 @@ function Areas.write(id)
 end
 
 --- Writes again the areas whose last write has failed. Called from the `SaveData` hook.
-function Areas.flush()
+function Areas.save()
   for _, id in ipairs(table.GetKeys(Areas.failed_ids)) do
     Areas.write(id)
   end

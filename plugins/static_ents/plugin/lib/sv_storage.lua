@@ -11,7 +11,7 @@
 -- `deleted_by`) instead of deleting it: the entity left in the world remembers the row in its
 -- `removed_static_id` field, `StaticEnts:restore` takes the mark off again, and only
 -- `StaticEnts:delete` and `StaticEnts:purge` delete rows. A write that fails is printed and done
--- again by the next flush (`StaticEnts.dirty`). Nothing is written until the data of the server
+-- again by the next save (`StaticEnts.dirty`). Nothing is written until the data of the server
 -- has loaded (`Flux.data_loaded`).
 --
 -- An entity owns the row in its `static_id` or `removed_static_id` field only while
@@ -19,9 +19,9 @@
 -- copies the Lua table of an entity onto the copies of some classes, row ids included.
 --
 -- The periodic data save checks the static entities a few at a time over the following ticks
--- (`StaticEnts:flush_gradually`), since a copy and its fingerprint take tens of microseconds per
--- entity; the flush before a map cleanup, the one while the server shuts down and the one when
--- the last player leaves check them all at once (`StaticEnts:flush`).
+-- (`StaticEnts:save_gradually`), since a copy and its fingerprint take tens of microseconds per
+-- entity; the save before a map cleanup, the one while the server shuts down and the one when
+-- the last player leaves check them all at once (`StaticEnts:save`).
 
 if !StaticEnts then
   PLUGIN:set_global('StaticEnts')
@@ -45,7 +45,7 @@ StaticEnts.unstatic = unstatic
 StaticEnts.dirty = dirty
 
 const chunk_size = 500
-const flush_budget = 0.002
+const save_budget = 0.002
 
 --- Checks whether an entity is in the world: valid and not about to be removed, as the entities
 -- that a map cleanup removes are until the end of the tick.
@@ -75,9 +75,9 @@ function StaticEnts:get_static_id(entity)
   return id
 end
 
---- Writes a row now. A row whose write fails is printed and written again by the next flush.
+--- Writes a row now. A row whose write fails is printed and written again by the next save.
 -- @param record [StaticEntity]
-local function write(record)
+function StaticEnts:save_record(record)
   dirty[record.id] = nil
 
   record:save(function(success, error_text)
@@ -99,10 +99,11 @@ local function assign(record, columns)
   end
 end
 
---- Marks a row as removed and writes it, unless it is marked already.
+--- Marks a row as removed and writes it now, unless it is marked already. Does not check who is
+-- asking.
 -- @param id [Number row id]
 -- @param steam_id=nil [String SteamID of the player who removed the entity]
-local function soft_delete(id, steam_id)
+function StaticEnts:soft_delete(id, steam_id)
   local record = records[id]
 
   if !record or record.deleted_at != nil then return end
@@ -110,27 +111,26 @@ local function soft_delete(id, steam_id)
   record.deleted_at = to_datetime(os.time())
   record.deleted_by = steam_id
 
-  write(record)
-
-  StaticEnts:sync_removed()
+  self:save_record(record)
+  self:sync_removed()
 end
 
---- Writes the row of a static entity if its copy differs from the one last written.
+--- Writes the row of a static entity now if its copy differs from the one last written.
 -- @param entity [Entity]
 -- @param id [Number row id]
-local function update(entity, id)
+function StaticEnts:update_entity(entity, id)
   local record = records[id]
 
   if !record or record.deleted_at != nil then return end
 
-  local columns, fingerprint = StaticEnts:copy(entity)
+  local columns, fingerprint = self:copy(entity)
 
   if fingerprint == fingerprints[id] and !dirty[id] then return end
 
   assign(record, columns)
   fingerprints[id] = fingerprint
 
-  write(record)
+  self:save_record(record)
 end
 
 --- Inserts the row of an entity that has been made static. Once the row is written, the entity
@@ -138,10 +138,10 @@ end
 -- unstatic or removed in the meantime (`StaticEnts.unstatic`) has the row marked as removed
 -- instead, and the row of one that a map cleanup has removed in the meantime is spawned, unless
 -- the server shuts down. An entity whose insert fails stays persistent without a row and is
--- inserted again by the next flush.
+-- inserted again by the next save.
 -- @param entity [Entity]
-local function insert(entity)
-  local columns, fingerprint = StaticEnts:copy(entity)
+function StaticEnts:insert_entity(entity)
+  local columns, fingerprint = self:copy(entity)
   local record = StaticEntity.new()
 
   record.map = game.GetMap()
@@ -183,9 +183,9 @@ local function insert(entity)
         entity.removed_static_id = id
       end
 
-      soft_delete(id, removed_by or nil)
+      self:soft_delete(id, removed_by or nil)
     elseif !Flux.shutting_down then
-      StaticEnts:spawn_records({ id })
+      self:spawn_records({ id })
     end
   end)
 end
@@ -237,7 +237,7 @@ end
 -- made persistent and gets its `static_id`, and once the constraints are created the physics
 -- objects that were at rest when it was written are put to sleep, see
 -- `StaticEnts:restore_sleep`; the fingerprint of a copy taken once the hook has run tells the
--- next flush whether it has changed.
+-- next save whether it has changed.
 -- @param ids [List<Number> row ids]
 -- @return [Map<Number, Entity> the spawned entities by row id]
 function StaticEnts:spawn_records(ids)
@@ -306,7 +306,7 @@ end
 -- @param entity [Entity]
 -- @return [Boolean false if the entity is not valid, its class cannot be static or the data of
 --   the server has not loaded]
-function StaticEnts:save(entity)
+function StaticEnts:save_entity(entity)
   if !Flux.data_loaded or !IsValid(entity) or !self:is_whitelisted(entity:GetClass()) then return false end
 
   local id = self:get_static_id(entity)
@@ -315,13 +315,13 @@ function StaticEnts:save(entity)
   entity:SetPersistent(true)
 
   if id then
-    update(entity, id)
+    self:update_entity(entity, id)
   elseif removed_id and records[removed_id]?.deleted_at != nil then
     self:restore(removed_id)
   elseif inserting[entity] then
     unstatic[entity] = nil
   else
-    insert(entity)
+    self:insert_entity(entity)
   end
 
   return true
@@ -346,7 +346,7 @@ function StaticEnts:remove(entity, actor)
     entity.static_id = nil
     entity.removed_static_id = id
 
-    soft_delete(id, steam_id)
+    self:soft_delete(id, steam_id)
   elseif inserting[entity] then
     unstatic[entity] = steam_id or false
   end
@@ -376,11 +376,11 @@ function StaticEnts:restore(id)
     local columns, fingerprint = self:copy(entity)
 
     assign(record, columns)
-    write(record)
+    self:save_record(record)
 
     fingerprints[id] = fingerprint
   else
-    write(record)
+    self:save_record(record)
 
     self:spawn_records({ id })
   end
@@ -393,18 +393,18 @@ end
 --- Deletes rows of removed static entities for good, together with the static constraints that
 -- hold any of them, in one transaction. The database deletes what refers to the rows, such as
 -- containers. Runs the StaticEntityDeleted hook for every row once the transaction has been
--- committed.
+-- committed. Does not check who is asking.
 -- @param ids [List<Number> row ids of removed entities]
 -- @param callback=nil [Function called with true and the amount of deleted rows once they are
 --   deleted, or with false if they could not be]
-local function delete_rows(ids, callback)
+function StaticEnts:delete_rows(ids, callback)
   local deleted = {}
 
   for _, id in ipairs(ids) do
     deleted[id] = true
   end
 
-  local lost = StaticEnts:find_constraints(deleted)
+  local lost = self:find_constraints(deleted)
   local map = game.GetMap()
 
   StaticEntity:transaction(function(transaction)
@@ -417,7 +417,7 @@ local function delete_rows(ids, callback)
     end
 
     transaction:after_commit(function()
-      StaticEnts:forget_constraints(lost)
+      self:forget_constraints(lost)
 
       for _, id in ipairs(ids) do
         local record = records[id]
@@ -445,7 +445,7 @@ local function delete_rows(ids, callback)
         hook.Run('StaticEntityDeleted', id, record, entity)
       end
 
-      StaticEnts:sync_removed()
+      self:sync_removed()
 
       if callback then
         callback(true, #ids)
@@ -472,7 +472,7 @@ end
 function StaticEnts:delete(id, callback)
   if !Flux.data_loaded or records[id]?.deleted_at == nil then return false end
 
-  delete_rows({ id }, callback)
+  self:delete_rows({ id }, callback)
 
   return true
 end
@@ -490,7 +490,7 @@ function StaticEnts:purge(callback)
   local ids = self:get_removed_ids()
 
   if #ids > 0 then
-    delete_rows(ids, callback)
+    self:delete_rows(ids, callback)
   end
 
   return #ids
@@ -511,94 +511,96 @@ function StaticEnts:get_removed_ids()
 end
 
 --- Writes the rows whose last write has failed and then the constraints, see
--- `StaticEnts:flush_constraints`: the end of a flush.
-local function finish_flush()
+-- `StaticEnts:save_constraints`: the end of a save.
+function StaticEnts:finish_save()
   for id in pairs(dirty) do
     local record = records[id]
 
     if record then
-      write(record)
+      self:save_record(record)
     else
       dirty[id] = nil
     end
   end
 
-  StaticEnts:flush_constraints()
+  self:save_constraints()
 end
 
 --- Writes what has changed, all at once: inserts the rows of persistent entities of a
 -- whitelisted class that have none, such as the entities that code makes persistent, updates
 -- the rows whose entity has changed, writes again the rows whose last write has failed and then
--- writes the constraints, see `StaticEnts:flush_constraints`. Ends a flush that is spread over
+-- writes the constraints, see `StaticEnts:save_constraints`. Ends a save that is spread over
 -- ticks. Does nothing until the data of the server has loaded.
-function StaticEnts:flush()
+function StaticEnts:save()
   if !Flux.data_loaded then return end
 
-  self.flush_queue = nil
-  timer.Remove('fl_static_flush')
+  self.save_queue = nil
+  timer.Remove('fl_static_save')
 
   for _, entity in ents.Iterator() do
     if entity:GetPersistent() and self:is_whitelisted(entity:GetClass()) then
-      self:save(entity)
+      self:save_entity(entity)
     end
   end
 
-  finish_flush()
+  self:finish_save()
 end
 
---- Checks the entities of a flush that is spread over ticks until the time of this tick is used
--- up, and ends the flush once they are all checked.
-local function flush_step()
-  local queue = StaticEnts.flush_queue
+do
+  --- Checks the entities of a save that is spread over ticks until the time of this tick is used
+  -- up, and ends the save once they are all checked.
+  local function save_step()
+    local queue = StaticEnts.save_queue
 
-  if !queue then
-    timer.Remove('fl_static_flush')
+    if !queue then
+      timer.Remove('fl_static_save')
 
-    return
-  end
-
-  local position, count = StaticEnts.flush_position, #queue
-  local deadline = SysTime() + flush_budget
-
-  while position <= count do
-    local entity = queue[position]
-
-    position += 1
-
-    if IsValid(entity) and entity:GetPersistent() then
-      StaticEnts:save(entity)
+      return
     end
 
-    if SysTime() >= deadline then break end
-  end
+    local position, count = StaticEnts.save_position, #queue
+    local deadline = SysTime() + save_budget
 
-  StaticEnts.flush_position = position
+    while position <= count do
+      local entity = queue[position]
 
-  if position > count then
-    StaticEnts.flush_queue = nil
-    timer.Remove('fl_static_flush')
+      position += 1
 
-    finish_flush()
-  end
-end
+      if IsValid(entity) and entity:GetPersistent() then
+        StaticEnts:save_entity(entity)
+      end
 
---- Writes what has changed as `StaticEnts:flush` does, but checks the entities a few at a time
--- over the following ticks, about two milliseconds per tick, and writes the failed rows and the
--- constraints once all of them are checked. Does nothing while such a flush is running or until
--- the data of the server has loaded. A flush that is done all at once ends this one.
-function StaticEnts:flush_gradually()
-  if !Flux.data_loaded or self.flush_queue then return end
+      if SysTime() >= deadline then break end
+    end
 
-  local queue = {}
+    StaticEnts.save_position = position
 
-  for _, entity in ents.Iterator() do
-    if entity:GetPersistent() and self:is_whitelisted(entity:GetClass()) then
-      queue[#queue + 1] = entity
+    if position > count then
+      StaticEnts.save_queue = nil
+      timer.Remove('fl_static_save')
+
+      StaticEnts:finish_save()
     end
   end
 
-  self.flush_queue = queue
-  self.flush_position = 1
+  --- Writes what has changed as `StaticEnts:save` does, but checks the entities a few at a time
+  -- over the following ticks, about two milliseconds per tick, and writes the failed rows and the
+  -- constraints once all of them are checked. Does nothing while such a save is running or until
+  -- the data of the server has loaded. A save that is done all at once ends this one.
+  function StaticEnts:save_gradually()
+    if !Flux.data_loaded or self.save_queue then return end
 
-  timer.Create('fl_static_flush', 0, 0, flush_step)
+    local queue = {}
+
+    for _, entity in ents.Iterator() do
+      if entity:GetPersistent() and self:is_whitelisted(entity:GetClass()) then
+        queue[#queue + 1] = entity
+      end
+    end
+
+    self.save_queue = queue
+    self.save_position = 1
+
+    timer.Create('fl_static_save', 0, 0, save_step)
+  end
 end

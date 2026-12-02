@@ -10,14 +10,14 @@ if !RPCommands then
 end
 
 --- Static texts whose row has not been inserted yet, with the record that inserts it: its insert
--- is running or has failed, and `RPCommands:flush_static_texts` saves the record again. A text
+-- is running or has failed, and `RPCommands:save_static_texts` saves the record again. A text
 -- joins `RPCommands.texts` and is sent to the players once its row has been inserted; until
 -- then it counts toward the limit of its author and keeps other texts away.
 -- @return [Map static text to StaticText]
 RPCommands.pending_inserts = RPCommands.pending_inserts or {}
 
 --- The ids of the removed static texts whose rows could not be deleted, which
--- `RPCommands:flush_static_texts` deletes again.
+-- `RPCommands:save_static_texts` deletes again.
 -- @return [Map id to true]
 RPCommands.failed_deletes = RPCommands.failed_deletes or {}
 
@@ -98,11 +98,11 @@ end
 --- Sends a static text that has been added to every player, with its author to those who may
 -- see it.
 -- @param data [Map static text]
-local function send_added(data)
+function RPCommands:send_added_static_text(data)
   local staff, others = {}, {}
 
   for _, target in player.Iterator() do
-    local list = RPCommands:can_see_static_text_authors(target) ? staff : others
+    local list = self:can_see_static_text_authors(target) ? staff : others
 
     list[#list + 1] = target
   end
@@ -117,10 +117,10 @@ local function send_added(data)
 end
 
 --- Deletes the row of a removed static text. A row that could not be deleted is deleted again by
--- `RPCommands:flush_static_texts`.
+-- `RPCommands:save_static_texts`.
 -- @param id [Number id of the row]
-local function delete_row(id)
-  local failed_deletes = RPCommands.failed_deletes
+function RPCommands:delete_static_text_row(id)
+  local failed_deletes = self.failed_deletes
 
   StaticText:where('id', id):delete_all(function()
     failed_deletes[id] = nil
@@ -134,8 +134,8 @@ end
 -- players. Saving the kept record while its insert is running does not insert again, and the
 -- text joins once.
 -- @param data [Map static text without an id]
-local function insert_text(data)
-  local pending_inserts = RPCommands.pending_inserts
+function RPCommands:insert_static_text(data)
+  local pending_inserts = self.pending_inserts
   local record = pending_inserts[data]
 
   if !record then
@@ -159,15 +159,15 @@ local function insert_text(data)
 
     pending_inserts[data] = nil
     data.id = record.id
-    RPCommands.texts[data.id] = data
+    self.texts[data.id] = data
 
-    send_added(data)
+    self:send_added_static_text(data)
   end)
 end
 
 --- Adds a static text: inserts its row, after which the text gets the id of the row, joins
 -- `RPCommands.texts` and is sent to all players. A text whose insert fails is saved again by
--- `RPCommands:flush_static_texts`. The name of the author is cut to the 255 characters of its
+-- `RPCommands:save_static_texts`. The name of the author is cut to the 255 characters of its
 -- column.
 -- @param data [Map static text with pos, text, author_name and author_steam_id fields; it gets
 --   the time it was placed as created_at]
@@ -181,7 +181,7 @@ function RPCommands.add_static_text(data)
   data.author_name = isstring(data.author_name) ? utf8.sub(data.author_name, 1, 255) : nil
   data.created_at = to_datetime(os.time())
 
-  insert_text(data)
+  RPCommands:insert_static_text(data)
 
   return true
 end
@@ -195,7 +195,7 @@ function RPCommands.remove_static_text(id)
 
   RPCommands.texts[id] = nil
 
-  delete_row(id)
+  RPCommands:delete_static_text_row(id)
 
   Cable.send(nil, 'fl_static_text_remove', id)
 
@@ -228,12 +228,12 @@ end
 
 --- Saves again the static texts whose row has not been inserted and deletes again the rows that
 -- could not be deleted. Called from the `SaveData` hook.
-function RPCommands:flush_static_texts()
+function RPCommands:save_static_texts()
   for _, data in ipairs(table.GetKeys(self.pending_inserts)) do
-    insert_text(data)
+    self:insert_static_text(data)
   end
 
   for _, id in ipairs(table.GetKeys(self.failed_deletes)) do
-    delete_row(id)
+    self:delete_static_text_row(id)
   end
 end

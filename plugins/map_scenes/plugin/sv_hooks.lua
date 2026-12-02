@@ -16,7 +16,7 @@ function MapScenes:LoadData()
 end
 
 --- Writes again the mapscene points whose write has failed when the framework saves its data.
--- @see [MapScenes:flush]
+-- @see [MapScenes:save]
 function MapScenes:SaveData()
-  self:flush()
+  self:save()
 end

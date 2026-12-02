@@ -54,74 +54,6 @@ local function close_for_receivers(inventory)
   end
 end
 
---- Checks whether an item is somewhere else than in the inventory that is being emptied:
--- lying in the world, or in the slots of another inventory. Such items are left alone.
--- @param item_obj [Item]
--- @param inventory [Inventory the inventory that is being emptied, nil if it was never
---   created]
--- @return [Boolean]
-local function is_held_elsewhere(item_obj, inventory)
-  if IsValid(item_obj.entity) then
-    return true
-  end
-
-  local holder = item_obj.inventory_id and Inventories.find(item_obj.inventory_id)
-
-  return holder != nil and holder != inventory and holder:has_item_by_id(item_obj.instance_id)
-end
-
---- Removes item instances for good, along with everything that the container items among
--- them hold.
--- @param item_ids [List<Number> instance ids]
--- @param inventory [Inventory the inventory the items are in, nil if it was never created]
--- @param seen=nil [Map instance ids that have been dealt with already]
-local function destroy_items(item_ids, inventory, seen)
-  seen = seen or {}
-
-  for _, instance_id in pairs(item_ids) do
-    local item_obj = !seen[instance_id] and Item.find_instance_by_id(instance_id)
-
-    seen[instance_id] = true
-
-    if item_obj and !is_held_elsewhere(item_obj, inventory) then
-      local inner_inventory = item_obj.inventory
-
-      if inner_inventory then
-        destroy_items(inner_inventory:get_items_ids(), inner_inventory, seen)
-
-        Inventories.stored[inner_inventory.id] = nil
-      end
-
-      Item.remove(item_obj)
-    end
-  end
-end
-
---- Takes items out of a container and puts them into the world around the place where it
--- was.
--- @param origin [Vector the center of the container prop]
--- @param inventory [Inventory the inventory of the container, nil if it was never created]
--- @param item_ids [List<Number> instance ids of the items of the container]
-local function spill_items(origin, inventory, item_ids)
-  for _, instance_id in pairs(item_ids) do
-    local item_obj = Item.find_instance_by_id(instance_id)
-
-    if item_obj and !is_held_elsewhere(item_obj, inventory) then
-      if inventory then
-        inventory:take_item_table(item_obj)
-      else
-        item_obj.inventory_id = nil
-        item_obj.inventory_type = nil
-        item_obj.x = nil
-        item_obj.y = nil
-        item_obj.rotated = false
-      end
-
-      Item.spawn(origin + VectorRand() * 8, Angle(0, math.random(0, 359), 0), item_obj)
-    end
-  end
-end
-
 --- Sends what clients may know about a container to them: its custom name and whether it
 -- has a password. Called whenever either changes and after the containers are loaded.
 -- @param entity [Entity the container prop]
@@ -457,8 +389,8 @@ end
 -- @param actor [Player]
 -- @param entity [Entity the container prop]
 -- @param answer [String the entered text]
-local function submit_password(actor, entity, answer)
-  local allowed, reason = Containers:can_open(actor, entity)
+function Containers:submit_password(actor, entity, answer)
+  local allowed, reason = self:can_open(actor, entity)
 
   if !allowed then
     if reason then
@@ -468,8 +400,7 @@ local function submit_password(actor, entity, answer)
     return
   end
 
-  local correct = !Containers:has_container_password(entity)
-    or Containers:check_container_password(entity, answer)
+  local correct = !self:has_container_password(entity) or self:check_container_password(entity, answer)
 
   --- Called on the server when a player has entered the password of a container, before
   -- the container is opened or the player is told that the password is wrong.
@@ -480,7 +411,7 @@ local function submit_password(actor, entity, answer)
   hook.Run('PlayerEnteredContainerPassword', actor, entity, correct)
 
   if correct then
-    Containers:open(actor, entity)
+    self:open(actor, entity)
   else
     actor.next_container_password = CurTime() + Config.get('containers_password_delay', 3)
     actor:notify('error.container.wrong_password')
@@ -491,7 +422,7 @@ end
 -- too recently. A question that the player has not answered yet is replaced.
 -- @param actor [Player]
 -- @param entity [Entity the container prop]
-local function ask_password(actor, entity)
+function Containers:ask_password(actor, entity)
   local time_left = (actor.next_container_password or 0) - CurTime()
 
   if time_left > 0 then
@@ -519,7 +450,7 @@ local function ask_password(actor, entity)
       end
 
       if answer then
-        submit_password(target, entity, answer)
+        self:submit_password(target, entity, answer)
       end
     end,
     { max_length = password_length, timeout = password_timeout }
@@ -554,7 +485,7 @@ function Containers:request_open(actor, entity)
     -- @return [Boolean Return false to open the container for the player without the
     --   password]
     if hook.Run('ShouldAskContainerPassword', actor, entity) != false then
-      ask_password(actor, entity)
+      self:ask_password(actor, entity)
 
       return false
     end
@@ -623,49 +554,119 @@ function Containers:fill(entity, share, category)
   return added
 end
 
---- Deals with the items and the money of a container that is gone for good: a container
--- prop without a row that is removed, or a container whose static entity is deleted for good.
--- Drops the items on the ground around where the container was if the
--- `containers_spill_items` config is on and destroys them otherwise, and runs the
--- `ContainerRemoved` hook. Does nothing while the server is shutting down or changing the map,
--- or while the map is being cleaned up: the items stay saved as being in the container then, to
--- come back with it. Items that turn out to be in the world or in another inventory are left
--- alone.
---
--- The items are dropped or destroyed on the next tick. A map that is unloading never gets
--- there, so the items of the containers are safe even if the shutdown was not noticed.
--- @param container_id=nil [Number the number of the container, nil if it never had one]
--- @param origin [Vector where the container was]
--- @param inventory=nil [Inventory the inventory of the container, nil if it was never created]
--- @param item_ids [List<Number> instance ids of the items of the container]
--- @param balances=nil [Map<String, Number> the money of the container by currency id]
-function Containers:handle_removal(container_id, origin, inventory, item_ids, balances)
-  if Flux.shutting_down or self.cleaning_up then return end
+do
+  --- Checks whether an item is somewhere else than in the inventory that is being emptied:
+  -- lying in the world, or in the slots of another inventory. Such items are left alone.
+  -- @param item_obj [Item]
+  -- @param inventory [Inventory the inventory that is being emptied, nil if it was never
+  --   created]
+  -- @return [Boolean]
+  local function is_held_elsewhere(item_obj, inventory)
+    if IsValid(item_obj.entity) then
+      return true
+    end
 
-  local spilled = Config.get('containers_spill_items', false) == true
+    local holder = item_obj.inventory_id and Inventories.find(item_obj.inventory_id)
 
-  if !table.IsEmpty(item_ids) then
-    timer.Simple(0, function()
-      if spilled then
-        spill_items(origin, inventory, item_ids)
-      else
-        destroy_items(item_ids, inventory)
-      end
-    end)
+    return holder != nil and holder != inventory and holder:has_item_by_id(item_obj.instance_id)
   end
 
-  --- Called on the server when a container is gone for good: when a container prop that has
-  -- no row is removed from a running server, which happens for every removed prop with a
-  -- container model whether it held anything or not, and when the static entity of a
-  -- container is deleted for good, whose row and balances the database has deleted with it.
-  -- Its items are dropped on the ground or destroyed on the next tick. It is not run when the
-  -- map unloads or is cleaned up, nor when a container whose static entity is removed is
-  -- removed from the world: that container keeps its row, its money and its items.
-  -- @param container_id [Number The number of the container, nil if it never had one]
-  -- @param spilled [Boolean true if the items are dropped on the ground, false if they
-  --   are destroyed]
-  -- @param origin [Vector Where the container was]
-  -- @param balances [Map<String, Number> The money of the container by currency id, nil if
-  --   it has none]
-  hook.Run('ContainerRemoved', container_id, spilled, origin, balances)
+  --- Removes item instances for good, along with everything that the container items among
+  -- them hold.
+  -- @param item_ids [List<Number> instance ids]
+  -- @param inventory [Inventory the inventory the items are in, nil if it was never created]
+  -- @param seen=nil [Map instance ids that have been dealt with already]
+  local function destroy_items(item_ids, inventory, seen)
+    seen = seen or {}
+
+    for _, instance_id in pairs(item_ids) do
+      local item_obj = !seen[instance_id] and Item.find_instance_by_id(instance_id)
+
+      seen[instance_id] = true
+
+      if item_obj and !is_held_elsewhere(item_obj, inventory) then
+        local inner_inventory = item_obj.inventory
+
+        if inner_inventory then
+          destroy_items(inner_inventory:get_items_ids(), inner_inventory, seen)
+
+          Inventories.stored[inner_inventory.id] = nil
+        end
+
+        Item.remove(item_obj)
+      end
+    end
+  end
+
+  --- Takes items out of a container and puts them into the world around the place where it
+  -- was.
+  -- @param origin [Vector the center of the container prop]
+  -- @param inventory [Inventory the inventory of the container, nil if it was never created]
+  -- @param item_ids [List<Number> instance ids of the items of the container]
+  local function spill_items(origin, inventory, item_ids)
+    for _, instance_id in pairs(item_ids) do
+      local item_obj = Item.find_instance_by_id(instance_id)
+
+      if item_obj and !is_held_elsewhere(item_obj, inventory) then
+        if inventory then
+          inventory:take_item_table(item_obj)
+        else
+          item_obj.inventory_id = nil
+          item_obj.inventory_type = nil
+          item_obj.x = nil
+          item_obj.y = nil
+          item_obj.rotated = false
+        end
+
+        Item.spawn(origin + VectorRand() * 8, Angle(0, math.random(0, 359), 0), item_obj)
+      end
+    end
+  end
+
+  --- Deals with the items and the money of a container that is gone for good: a container
+  -- prop without a row that is removed, or a container whose static entity is deleted for good.
+  -- Drops the items on the ground around where the container was if the
+  -- `containers_spill_items` config is on and destroys them otherwise, and runs the
+  -- `ContainerRemoved` hook. Does nothing while the server is shutting down or changing the map,
+  -- or while the map is being cleaned up: the items stay saved as being in the container then, to
+  -- come back with it. Items that turn out to be in the world or in another inventory are left
+  -- alone.
+  --
+  -- The items are dropped or destroyed on the next tick. A map that is unloading never gets
+  -- there, so the items of the containers are safe even if the shutdown was not noticed.
+  -- @param container_id=nil [Number the number of the container, nil if it never had one]
+  -- @param origin [Vector where the container was]
+  -- @param inventory=nil [Inventory the inventory of the container, nil if it was never created]
+  -- @param item_ids [List<Number> instance ids of the items of the container]
+  -- @param balances=nil [Map<String, Number> the money of the container by currency id]
+  function Containers:handle_removal(container_id, origin, inventory, item_ids, balances)
+    if Flux.shutting_down or self.cleaning_up then return end
+
+    local spilled = Config.get('containers_spill_items', false) == true
+
+    if !table.IsEmpty(item_ids) then
+      timer.Simple(0, function()
+        if spilled then
+          spill_items(origin, inventory, item_ids)
+        else
+          destroy_items(item_ids, inventory)
+        end
+      end)
+    end
+
+    --- Called on the server when a container is gone for good: when a container prop that has
+    -- no row is removed from a running server, which happens for every removed prop with a
+    -- container model whether it held anything or not, and when the static entity of a
+    -- container is deleted for good, whose row and balances the database has deleted with it.
+    -- Its items are dropped on the ground or destroyed on the next tick. It is not run when the
+    -- map unloads or is cleaned up, nor when a container whose static entity is removed is
+    -- removed from the world: that container keeps its row, its money and its items.
+    -- @param container_id [Number The number of the container, nil if it never had one]
+    -- @param spilled [Boolean true if the items are dropped on the ground, false if they
+    --   are destroyed]
+    -- @param origin [Vector Where the container was]
+    -- @param balances [Map<String, Number> The money of the container by currency id, nil if
+    --   it has none]
+    hook.Run('ContainerRemoved', container_id, spilled, origin, balances)
+  end
 end

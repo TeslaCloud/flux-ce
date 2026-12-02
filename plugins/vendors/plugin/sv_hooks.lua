@@ -9,13 +9,13 @@ end
 
 --- Writes the vendors whose write has failed when the framework saves its data.
 function Vendors:SaveData()
-  self:flush()
+  self:save()
 end
 
 --- Writes the vendors whose write has failed before a map cleanup, and keeps their rows while
 -- the cleanup removes them.
 function Vendors:PreCleanupMap()
-  self:flush()
+  self:save()
 
   self.cleaning_up = true
 end

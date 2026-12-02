@@ -7,9 +7,9 @@ function SpawnPoints:LoadData()
 end
 
 --- Writes again the spawn points whose write has failed when the framework saves its data.
--- @see [SpawnPoints:flush]
+-- @see [SpawnPoints:save]
 function SpawnPoints:SaveData()
-  self:flush()
+  self:save()
 end
 
 --- Gives the game the spawn point of a player, in place of a spawn entity of the map. The

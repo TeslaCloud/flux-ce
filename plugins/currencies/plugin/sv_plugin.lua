@@ -7,7 +7,7 @@
 -- into the world and deleted when it is picked up or removed. The records are kept in
 -- `Currencies.dropped_money`, each with the entity it stands for in its `entity` field and
 -- the entity with its record in its `dropped_money` field; the row id is the `id` of the
--- record. A map cleanup and a restart spawn the money again from the records, and a flush
+-- record. A map cleanup and a restart spawn the money again from the records, and a save
 -- (`SaveData`, `PreCleanupMap`) writes the records of money that has moved and the writes
 -- that have failed.
 --
@@ -20,9 +20,9 @@
 -- second (`Currencies:is_throttled`).
 --
 -- No row of dropped money is written before the data of the server has loaded: a record that
--- is added or removed until then is written by the first flush, and a load that has been
+-- is added or removed until then is written by the first save, and a load that has been
 -- aborted never gets there. While the config is off, the rows that the map still has are
--- deleted by the first flush; turning the config on deletes them in the transaction that
+-- deleted by the first save; turning the config on deletes them in the transaction that
 -- inserts the money that lies in the world, so that no money is stored twice.
 
 local IsValid = IsValid
@@ -35,7 +35,7 @@ local math_abs = math.abs
 local records = Currencies.dropped_money or {}
 Currencies.dropped_money = records
 
---- How far money has to have moved from where its record says it is for a flush to write it:
+--- How far money has to have moved from where its record says it is for a save to write it:
 -- two units along an axis, or five degrees of turn, as the cosine of that angle. Money that is
 -- spawned again settles by less than that.
 const position_tolerance = 2
@@ -144,6 +144,47 @@ function Currencies:report_received(entity, currency, value, source)
   hook.Run('EntityMoneyReceived', entity, currency, value, source)
 end
 
+--- Checks an amount of money that an entity is about to part with, before anything else is
+-- asked: the amount has to be above 0 and accepted by `Currencies:is_valid_amount`, the currency
+-- has to be registered and the entity has to hold the amount. An amount that is not a whole
+-- number is refused rather than rounded, so that both sides of a transfer always change by
+-- exactly the same sum. Then runs the CanEntitySpendMoney hook. Server only.
+-- @param entity [Entity the entity that parts with the money, a player or a container]
+-- @param currency [String currency ID]
+-- @param value [Any the amount]
+-- @return [Boolean true if the amount may be spent; false and String error phrase, which
+--   a hook may leave out, otherwise]
+function Currencies:check_spend(entity, currency, value)
+  if !self:is_valid_amount(value) or value == 0 then
+    return false, 'error.invalid_amount'
+  end
+
+  if !self:find_currency(currency) then
+    return false, 'error.invalid_currency'
+  end
+
+  if !entity:has_money(currency, value) then
+    return false, 'error.not_enough_money'
+  end
+
+  --- Asks whether an entity may part with an amount of money. Called on the server by
+  -- `Entity:drop_money` and `Entity:give_money_to` once the amount is known to be a
+  -- positive whole number in a registered currency that the entity holds, and before
+  -- PlayerCanDropMoney or CanEntityGiveMoney.
+  -- @param actor [Entity the entity that drops or gives the money: a player, or a container
+  --   that money is taken out of]
+  -- @param amount [Number]
+  -- @param currency [String currency ID]
+  -- @return [Boolean return false to refuse, String error phrase for the player]
+  local allowed, err = hook.Run('CanEntitySpendMoney', entity, value, currency)
+
+  if allowed == false then
+    return false, err
+  end
+
+  return true
+end
+
 --- Prints that a write of the Currencies plugin has failed.
 -- @param what [String what could not be written]
 -- @param error_text [String]
@@ -238,12 +279,14 @@ function Currencies:save_balance(actor, currency_id)
 end
 
 --- Writes the side of one holder of money that changes hands: the balance of the active
--- character of a player, or whatever the plugin that owns another holder writes.
+-- character of a player, or whatever the plugin that owns another holder writes through the
+-- SaveEntityMoney hook. Belongs in the function of a transaction, as `Currencies:save_balance`
+-- does. Server only.
 -- @param holder [Entity a player or another entity that holds money]
 -- @param currency_id [String currency ID in lower case]
-local function save_holder(holder, currency_id)
+function Currencies:save_holder(holder, currency_id)
   if holder:IsPlayer() then
-    Currencies:save_balance(holder, currency_id)
+    self:save_balance(holder, currency_id)
 
     return
   end
@@ -312,8 +355,8 @@ function Currencies:save_transfer(giver, receiver, currency_id, paid, received, 
   end
 
   local committed = Currency:transaction(function(transaction)
-    save_holder(giver, currency_id)
-    save_holder(receiver, currency_id)
+    self:save_holder(giver, currency_id)
+    self:save_holder(receiver, currency_id)
 
     if on_commit then
       transaction:after_commit(on_commit)
@@ -325,7 +368,8 @@ function Currencies:save_transfer(giver, receiver, currency_id, paid, received, 
   return committed
 end
 
---- Creates an fl_money entity with the model that the currency has for the amount.
+--- Creates an fl_money entity with the model that the currency has for the amount, without a
+-- record. Server only.
 -- @param currency [String currency ID]
 -- @param amount [Number]
 -- @param position [Vector]
@@ -333,9 +377,9 @@ end
 -- @param normal=nil [Vector the direction to move the money in by the height of its bounds]
 -- @return [Entity the entity; nil if the currency is not registered, the amount is not a
 --   whole number above 0, the position is invalid, or the entity could not be created]
-local function create_money(currency, amount, position, angles, normal)
-  if !Currencies:find_currency(currency) then return end
-  if !Currencies:is_valid_amount(amount) or amount == 0 then return end
+function Currencies:create_money(currency, amount, position, angles, normal)
+  if !self:find_currency(currency) then return end
+  if !self:is_valid_amount(amount) or amount == 0 then return end
   if !isvector(position) then return end
 
   local money_ent = ents.Create('fl_money')
@@ -346,7 +390,7 @@ local function create_money(currency, amount, position, angles, normal)
 
   money_ent:set_currency(currency)
   money_ent:set_currency_amount(amount)
-  money_ent:SetModel(Currencies:get_money_model(currency, amount))
+  money_ent:SetModel(self:get_money_model(currency, amount))
 
   local _mins, maxs = money_ent:GetCollisionBounds()
 
@@ -394,33 +438,35 @@ local function placement_changed(record, entity)
     or (IsValid(phys_obj) and !phys_obj:IsMotionEnabled()) != record.motion_disabled
 end
 
---- Ties a record and the entity it stands for together and keeps the record in memory.
+--- Ties a record of dropped money and the entity it stands for together and keeps the record
+-- in memory. Server only.
 -- @param record [DroppedMoney]
--- @param entity [Entity]
-local function attach(record, entity)
+-- @param entity [Entity the fl_money entity]
+function Currencies:attach_dropped_money(record, entity)
   record.entity = entity
   entity.dropped_money = record
   records[record] = true
 end
 
---- Builds the record of an fl_money entity, kept in memory but not written.
--- @param entity [Entity]
+--- Builds the record of an fl_money entity, kept in memory but not written. Server only.
+-- @param entity [Entity the fl_money entity]
 -- @return [DroppedMoney]
-local function build_record(entity)
+function Currencies:build_dropped_money(entity)
   local record = DroppedMoney.new()
     record.map = game.GetMap()
     record.currency_id = entity:get_currency()
     record.amount = entity:get_currency_amount()
   copy_placement(record, entity)
-  attach(record, entity)
+  self:attach_dropped_money(record, entity)
 
   return record
 end
 
---- Writes a record, inserting its row if it has none. A failed write leaves the record dirty
--- for the next flush, and so does the data of the server not having loaded yet.
+--- Writes a record of dropped money now, inserting its row if it has none. A failed write leaves
+-- the record dirty for the next save, and so does the data of the server not having loaded yet.
+-- Server only.
 -- @param record [DroppedMoney]
-local function save_record(record)
+function Currencies:save_dropped_money_record(record)
   if !Flux.data_loaded then
     record.dirty = true
 
@@ -441,7 +487,7 @@ end
 --- Deletes the row of a record that has been picked up or removed, and forgets the record
 -- once it is gone. A record whose insert is still running is deleted once the insert has
 -- returned (`DroppedMoney:after_create`), and a record whose insert has failed has no row and
--- is forgotten at once. A failed delete is tried again by the next flush, and so is a delete
+-- is forgotten at once. A failed delete is tried again by the next save, and so is a delete
 -- before the data of the server has loaded. Server only.
 -- @param record [DroppedMoney]
 function Currencies:delete_dropped_money(record)
@@ -471,12 +517,12 @@ function Currencies:delete_dropped_money(record)
   end)
 end
 
---- Spawns the entity of a record where the record says it lies, frozen if it was, and ties
--- the two together.
+--- Spawns the entity of a record of dropped money where the record says it lies, frozen if it
+-- was, and ties the two together. Server only.
 -- @param record [DroppedMoney]
-local function spawn_record(record)
+function Currencies:spawn_dropped_money(record)
   local position = Vector(record.pos_x, record.pos_y, record.pos_z)
-  local money_ent = create_money(record.currency_id, record.amount, position,
+  local money_ent = self:create_money(record.currency_id, record.amount, position,
     Angle(record.pitch, record.yaw, record.roll))
 
   if !IsValid(money_ent) then return end
@@ -491,12 +537,13 @@ local function spawn_record(record)
     end
   end
 
-  attach(record, money_ent)
+  self:attach_dropped_money(record, money_ent)
 end
 
---- Takes an entity away whose record has been rolled back, without deleting a row.
+--- Takes the entity of a record of dropped money away and forgets the record, without deleting
+-- a row, for a record whose insert has been rolled back. Server only.
 -- @param record [DroppedMoney]
-local function discard_record(record)
+function Currencies:discard_dropped_money(record)
   local money_ent = record.entity
 
   records[record] = nil
@@ -512,7 +559,7 @@ end
 --- Puts an amount of a currency into the world as an fl_money entity, with the model that
 -- the currency has for that amount. Nobody is charged for it: `Entity:drop_money` is what
 -- takes the money out of the pocket of a player. While the `currencies_save_dropped_money`
--- config is on, the row of the money is inserted, or by the first flush if the data of the
+-- config is on, the row of the money is inserted, or by the first save if the data of the
 -- server has not loaded yet. Server only.
 -- ```
 -- local trace = actor:GetEyeTraceNoCursor()
@@ -528,10 +575,10 @@ end
 -- @return [Entity the fl_money entity; nil if the currency is not registered, the amount is
 --   not a whole number above 0, the position is invalid, or the entity could not be created]
 function Currencies:spawn_money(currency, amount, position, angles, normal)
-  local money_ent = create_money(currency, amount, position, angles, normal)
+  local money_ent = self:create_money(currency, amount, position, angles, normal)
 
   if IsValid(money_ent) and Config.get('currencies_save_dropped_money') then
-    save_record(build_record(money_ent))
+    self:save_dropped_money_record(self:build_dropped_money(money_ent))
   end
 
   return money_ent
@@ -556,7 +603,7 @@ function Currencies:drop_money(actor, currency, amount, position, normal)
     return false, 'error.data_not_loaded'
   end
 
-  local money_ent = create_money(currency, amount, position, nil, normal)
+  local money_ent = self:create_money(currency, amount, position, nil, normal)
 
   if !IsValid(money_ent) then
     return false, 'error.invalid_amount'
@@ -582,7 +629,7 @@ function Currencies:drop_money(actor, currency, amount, position, normal)
     return
   end
 
-  local record = build_record(money_ent)
+  local record = self:build_dropped_money(money_ent)
   local refund = balance_reverter(actor, currency, amount)
 
   --- Prints the failure, takes the money away again, gives it back to the player and tells
@@ -590,7 +637,7 @@ function Currencies:drop_money(actor, currency, amount, position, normal)
   -- @param error_text [String]
   local function rolled_back(error_text)
     report_failure('Dropped money of '..amount..' '..currency, error_text)
-    discard_record(record)
+    self:discard_dropped_money(record)
     refund()
     notify_failure(actor)
   end
@@ -614,7 +661,7 @@ end
 -- back, the player loses what they got and is told, and the record is tied to the money
 -- again, which has stayed where it was; if the money has been removed by then, as it is when
 -- the pickup joins a transaction that rolls back later, it is spawned again where it was
--- picked up.
+-- picked up. Server only.
 -- @param actor [Player]
 -- @param entity [Entity the fl_money entity]
 -- @param record [DroppedMoney the record of the money]
@@ -622,7 +669,7 @@ end
 -- @param on_commit [Function called once the pickup has been written]
 -- @return [Boolean true once the pickup has been written, false if it has been set back;
 --   nothing when it has joined an open transaction]
-local function save_pickup(actor, entity, record, received, on_commit)
+function Currencies:save_pickup(actor, entity, record, received, on_commit)
   local currency = record.currency_id
   local charge = balance_reverter(actor, currency, -received)
 
@@ -631,7 +678,7 @@ local function save_pickup(actor, entity, record, received, on_commit)
   record.entity = nil
 
   --- Prints the failure, takes from the player what they got, puts the money back and tells
-  -- the player. The record is written again by the next flush, since its placement has been
+  -- the player. The record is written again by the next save, since its placement has been
   -- copied from the entity.
   -- @param error_text [String]
   local function rolled_back(error_text)
@@ -640,9 +687,9 @@ local function save_pickup(actor, entity, record, received, on_commit)
     record.dirty = true
 
     if IsValid(entity) and !entity:IsMarkedForDeletion() then
-      attach(record, entity)
+      self:attach_dropped_money(record, entity)
     else
-      spawn_record(record)
+      self:spawn_dropped_money(record)
     end
 
     charge()
@@ -650,7 +697,7 @@ local function save_pickup(actor, entity, record, received, on_commit)
   end
 
   local committed = DroppedMoney:transaction(function(transaction)
-    Currencies:save_balance(actor, currency)
+    self:save_balance(actor, currency)
 
     if record.id then
       DroppedMoney:where('id', record.id):delete_all()
@@ -712,7 +759,7 @@ function Currencies:pickup_money(actor, entity)
 
   if !record then
     picked_up()
-  elseif save_pickup(actor, entity, record, received, picked_up) == false then
+  elseif self:save_pickup(actor, entity, record, received, picked_up) == false then
     return false
   end
 
@@ -743,7 +790,7 @@ function Currencies:load_dropped_money()
     for _, record in ipairs(loaded) do
       records[record] = true
 
-      spawn_record(record)
+      self:spawn_dropped_money(record)
     end
   end):on_error(function(error_text)
     Flux.abort_data_load('the dropped money could not be loaded: '..tostring(error_text))
@@ -758,84 +805,86 @@ function Currencies:respawn_dropped_money()
     if !record.removed and (!IsValid(money_ent) or money_ent:IsMarkedForDeletion()) then
       record.entity = nil
 
-      spawn_record(record)
+      self:spawn_dropped_money(record)
     end
   end
 end
 
 --- Deletes the stale rows of the dropped money of the map, and stops counting them as stale
--- once they are gone if the `currencies_save_dropped_money` config is still off.
-local function delete_stale_rows()
+-- once they are gone if the `currencies_save_dropped_money` config is still off. Server only.
+function Currencies:delete_stale_dropped_money()
   DroppedMoney:where('map', game.GetMap()):delete_all(function()
     if !Config.get('currencies_save_dropped_money') then
-      Currencies.dropped_money_stale = nil
+      self.dropped_money_stale = nil
     end
   end, function(error_text)
     report_failure('The deletion of the dropped money of the map', error_text)
   end)
 end
 
---- Leaves every record of the map that has not been removed without a row, to be inserted,
--- with the placement of its entity.
-local function reset_records()
-  for record in pairs(records) do
-    if !record.removed then
-      local money_ent = record.entity
-
-      record.id = nil
-      record.fetched = false
-      record.dirty = true
-
-      if IsValid(money_ent) then
-        copy_placement(record, money_ent)
-      end
-    end
-  end
-end
-
---- Writes the records of the map in place of every row that the map has, in one transaction:
--- the rows are deleted, and the records of the money that has not been removed are inserted
--- again. Once it has been committed the rows of the map are up to date and the removed records
--- are forgotten; if it rolls back, the records are left without rows, and the rows of the map
--- stay stale for the next flush to try again.
-local function replace_rows()
-  local map = game.GetMap()
-
-  --- Prints the failure and leaves the records to be written again.
-  -- @param error_text [String]
-  local function rolled_back(error_text)
-    report_failure('The dropped money of the map', error_text)
-
+do
+  --- Leaves every record of the map that has not been removed without a row, to be inserted,
+  -- with the placement of its entity.
+  local function reset_records()
     for record in pairs(records) do
       if !record.removed then
+        local money_ent = record.entity
+
+        record.id = nil
+        record.fetched = false
         record.dirty = true
-      end
-    end
-  end
 
-  DroppedMoney:transaction(function(transaction)
-    DroppedMoney:where('map', map):delete_all()
-    reset_records()
-
-    for record in pairs(records) do
-      if !record.removed then
-        record.dirty = nil
-        record:save()
-      end
-    end
-
-    transaction:after_commit(function()
-      Currencies.dropped_money_stale = nil
-
-      for record in pairs(records) do
-        if record.removed then
-          records[record] = nil
+        if IsValid(money_ent) then
+          copy_placement(record, money_ent)
         end
       end
-    end)
+    end
+  end
 
-    transaction:after_rollback(rolled_back)
-  end)
+  --- Writes the records of the map in place of every row that the map has, in one transaction:
+  -- the rows are deleted, and the records of the money that has not been removed are inserted
+  -- again. Once it has been committed the rows of the map are up to date and the removed records
+  -- are forgotten; if it rolls back, the records are left without rows, and the rows of the map
+  -- stay stale for the next save to try again. Server only.
+  function Currencies:replace_dropped_money()
+    local map = game.GetMap()
+
+    --- Prints the failure and leaves the records to be written again.
+    -- @param error_text [String]
+    local function rolled_back(error_text)
+      report_failure('The dropped money of the map', error_text)
+
+      for record in pairs(records) do
+        if !record.removed then
+          record.dirty = true
+        end
+      end
+    end
+
+    DroppedMoney:transaction(function(transaction)
+      DroppedMoney:where('map', map):delete_all()
+      reset_records()
+
+      for record in pairs(records) do
+        if !record.removed then
+          record.dirty = nil
+          record:save()
+        end
+      end
+
+      transaction:after_commit(function()
+        self.dropped_money_stale = nil
+
+        for record in pairs(records) do
+          if record.removed then
+            records[record] = nil
+          end
+        end
+      end)
+
+      transaction:after_rollback(rolled_back)
+    end)
+  end
 end
 
 --- Writes the records of money that has moved or been frozen or unfrozen since it was last
@@ -844,14 +893,14 @@ end
 -- `Currencies:forget_dropped_money`), it deletes them instead if the
 -- `currencies_save_dropped_money` config is off, and replaces them with the records if it is
 -- on. Does nothing before the data of the server has loaded. Server only.
-function Currencies:flush_dropped_money()
+function Currencies:save_dropped_money()
   if !Flux.data_loaded then return end
 
   if self.dropped_money_stale then
     if Config.get('currencies_save_dropped_money') then
-      replace_rows()
+      self:replace_dropped_money()
     else
-      delete_stale_rows()
+      self:delete_stale_dropped_money()
     end
 
     return
@@ -868,9 +917,9 @@ function Currencies:flush_dropped_money()
       end
     elseif IsValid(money_ent) and placement_changed(record, money_ent) then
       copy_placement(record, money_ent)
-      save_record(record)
+      self:save_dropped_money_record(record)
     elseif record.dirty then
-      save_record(record)
+      self:save_dropped_money_record(record)
     end
   end
 end
@@ -878,25 +927,25 @@ end
 --- Builds the records of the fl_money entities of the map that have none and writes them in
 -- place of the rows that the map has, which are stale, in one transaction. Called when the
 -- `currencies_save_dropped_money` config is turned on; before the data of the server has
--- loaded, the rows are left to the first flush. Server only.
+-- loaded, the rows are left to the first save. Server only.
 function Currencies:record_dropped_money()
   for _, money_ent in ipairs(ents.FindByClass('fl_money')) do
     if !money_ent.dropped_money and !money_ent:IsMarkedForDeletion() then
-      build_record(money_ent)
+      self:build_dropped_money(money_ent)
     end
   end
 
   self.dropped_money_stale = true
 
   if Flux.data_loaded then
-    replace_rows()
+    self:replace_dropped_money()
   end
 end
 
 --- Forgets the records of the dropped money of the map, leaving the money in the world, and
 -- marks the rows of the map as stale in `Currencies.dropped_money_stale`, which is kept
 -- across a code refresh. Stale rows are deleted at once once the data of the server has
--- loaded, and by every flush until that has worked, while the
+-- loaded, and by every save until that has worked, while the
 -- `currencies_save_dropped_money` config stays off; turning it on replaces them. Called when
 -- the config is turned off and when the data loads while it is off. Server only.
 function Currencies:forget_dropped_money()
@@ -915,7 +964,7 @@ function Currencies:forget_dropped_money()
   self.dropped_money_stale = true
 
   if Flux.data_loaded then
-    delete_stale_rows()
+    self:delete_stale_dropped_money()
   end
 end
 

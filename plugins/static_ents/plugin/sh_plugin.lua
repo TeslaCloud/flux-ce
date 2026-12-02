@@ -2,7 +2,7 @@
 -- and spawned again when it loads and after every map cleanup.
 -- Entities are made static or unstatic with the `static add` and `static remove` commands or
 -- with the Static Add/Remove tool, which all go through the `PlayerSetEntityStatic` hook, and
--- from code with `StaticEnts:save` and `StaticEnts:remove`; an entity that code makes
+-- from code with `StaticEnts:save_entity` and `StaticEnts:remove`; an entity that code makes
 -- persistent is made static by the next save. Only whitelisted classes can be made static:
 -- props, ragdolls, lights and lamps by default, and whatever plugins add with
 -- `StaticEnts:whitelist_ent`. The plugin turns Sandbox's own persistence off and loads and

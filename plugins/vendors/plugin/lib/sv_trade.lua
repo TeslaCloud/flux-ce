@@ -3,7 +3,7 @@
 -- inventory of the customer.
 --
 -- A trade changes memory first and then writes, in one transaction, the balance of the
--- customer, the money pool of the vendor and the stock of the item (`Vendors:save_trade`). If
+-- customer, the money pool of the vendor and the stock of the item (`Vendors:commit_trade`). If
 -- the transaction rolls back, the balance, the money pool, the stock and the item are put back
 -- and the customer is told. A trade that changes none of them writes nothing. The server waits
 -- while a transaction runs, so a player trades at most once a second. The item instance that a
@@ -32,7 +32,7 @@ const trade_interval = 1
 --   is nothing to write]
 -- @return [Boolean false if the trade has been rolled back by the time this returns, true if
 --   it has been committed, has joined a transaction that is open or had nothing to write]
-local function save_trade(actor, vendor, currency, amount, item_id, revert, on_commit)
+function Vendors:commit_trade(actor, vendor, currency, amount, item_id, revert, on_commit)
   local entry = item_id and vendor.vendor_data.sells[item_id]
 
   if amount <= 0 and !entry?.stock then
@@ -63,7 +63,7 @@ local function save_trade(actor, vendor, currency, amount, item_id, revert, on_c
       Currencies:save_balance(actor, currency)
     end
 
-    Vendors:save_trade(vendor, item_id)
+    self:save_trade(vendor, item_id)
 
     if on_commit then
       transaction:after_commit(on_commit)
@@ -80,10 +80,10 @@ end
 -- @param actor [Player]
 -- @param vendor [Entity]
 -- @return [Map the session of the player, or nil if no trade may happen right now]
-local function begin_trade(actor, vendor)
+function Vendors:begin_trade(actor, vendor)
   if !IsValid(actor) then return end
 
-  local session = Vendors:check_session(actor, vendor)
+  local session = self:check_session(actor, vendor)
 
   if !session then return end
 
@@ -114,7 +114,7 @@ end
 -- @param item_id [String]
 -- @return [Boolean whether the item has been sold]
 function Vendors:buy(actor, vendor, item_id)
-  local session = begin_trade(actor, vendor)
+  local session = self:begin_trade(actor, vendor)
 
   if !session then return false end
 
@@ -204,7 +204,7 @@ function Vendors:buy(actor, vendor, item_id)
     entry.stock -= 1
   end
 
-  local saved = save_trade(actor, vendor, currency, price, item_id, function()
+  local saved = self:commit_trade(actor, vendor, currency, price, item_id, function()
     if price > 0 then
       actor:set_money(currency, actor:get_money(currency) + price)
     end
@@ -266,7 +266,7 @@ end
 -- @return [Boolean whether the item has been bought]
 -- @see [Vendors#can_buy_item]
 function Vendors:sell(actor, vendor, instance_id)
-  local session = begin_trade(actor, vendor)
+  local session = self:begin_trade(actor, vendor)
 
   if !session or !isnumber(instance_id) then return false end
 
@@ -353,7 +353,7 @@ function Vendors:sell(actor, vendor, instance_id)
     data.money = math.max(money - paid, 0)
   end
 
-  local saved = save_trade(actor, vendor, currency, paid, nil, function()
+  local saved = self:commit_trade(actor, vendor, currency, paid, nil, function()
     if paid > 0 then
       actor:set_money(currency, actor:get_money(currency) - paid)
     end

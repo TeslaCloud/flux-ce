@@ -6,7 +6,7 @@ local pairs = pairs
 
 Cable.check_networked_string('fl_door_info')
 
---- Locks or unlocks the door and plays the latch sound. The door is written by the next flush.
+--- Locks or unlocks the door and plays the latch sound. The door is written by the next save.
 -- @param entity [Entity the door]
 -- @param lock [Boolean true to lock, false to unlock]
 function Doors:lock_door(entity, lock)

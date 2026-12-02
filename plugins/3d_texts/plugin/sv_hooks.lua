@@ -18,7 +18,7 @@ end
 
 --- Writes again the 3D texts and pictures whose write has failed when the framework saves its
 -- data.
--- @see [SurfaceText:flush]
+-- @see [SurfaceText:save]
 function SurfaceText:SaveData()
-  self:flush()
+  self:save()
 end

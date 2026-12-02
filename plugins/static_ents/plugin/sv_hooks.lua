@@ -40,7 +40,7 @@ function StaticEnts:PostCleanupMap()
   hook.Run('PersistenceLoad')
 end
 
---- Writes what has changed of the static entities all at once, see `StaticEnts:flush`. Runs
+--- Writes what has changed of the static entities all at once, see `StaticEnts:save`. Runs
 -- the PreSavePersistence hook first and the PostSavePersistence hook once the writes have been
 -- started. Does nothing until the data of the server has loaded.
 function StaticEnts:PersistenceSave()
@@ -50,7 +50,7 @@ function StaticEnts:PersistenceSave()
   -- prepare their entities for it.
   hook.Run('PreSavePersistence')
 
-  self:flush()
+  self:save()
 
   --- Called on the server right after the writes of the static entities have been started, so
   -- that plugins can undo what they did to their entities in `PreSavePersistence`.
@@ -113,7 +113,7 @@ function StaticEnts:PlayerSetEntityStatic(actor, is_static)
   end
 
   if is_static then
-    self:save(entity)
+    self:save_entity(entity)
   else
     self:remove(entity, actor)
   end
@@ -123,13 +123,13 @@ end
 
 --- Writes what has changed of the static entities whenever the framework saves its data. The
 -- periodic save checks them a few at a time over the following ticks, see
--- `StaticEnts:flush_gradually`; the save while the server shuts down or changes the map and
+-- `StaticEnts:save_gradually`; the save while the server shuts down or changes the map and
 -- the one when the last player leaves, after which the empty server stops thinking, run the
 -- PersistenceSave hook, which writes them all at once.
 -- @param reason [String why the data is saved, see the SaveData hook]
 function StaticEnts:SaveData(reason)
   if reason == 'periodic' then
-    self:flush_gradually()
+    self:save_gradually()
 
     return
   end

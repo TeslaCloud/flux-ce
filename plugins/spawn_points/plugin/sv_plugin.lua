@@ -3,13 +3,13 @@
 -- spawns at.
 
 --- Spawn points whose row has not been inserted yet, with the record that inserts it: its insert
--- is running or has failed, and `SpawnPoints:flush` saves the record again. A point joins
+-- is running or has failed, and `SpawnPoints:save` saves the record again. A point joins
 -- `SpawnPoints.points` once its row has been inserted.
 -- @return [Map point to SpawnPoint]
 SpawnPoints.pending_inserts = SpawnPoints.pending_inserts or {}
 
 --- The ids of the removed spawn points whose rows could not be deleted, which
--- `SpawnPoints:flush` deletes again.
+-- `SpawnPoints:save` deletes again.
 -- @return [Map id to true]
 SpawnPoints.failed_deletes = SpawnPoints.failed_deletes or {}
 
@@ -40,8 +40,8 @@ end
 -- the staff who edit spawn points. Saving the kept record while its insert is running does not
 -- insert again, and the point joins once.
 -- @param point [Map spawn point without an id]
-local function insert_point(point)
-  local pending_inserts = SpawnPoints.pending_inserts
+function SpawnPoints:insert_point(point)
+  local pending_inserts = self.pending_inserts
   local record = pending_inserts[point]
 
   if !record then
@@ -61,21 +61,21 @@ local function insert_point(point)
   record:save(function(success)
     if !success or point.id then return end
 
-    local points = SpawnPoints.points
+    local points = self.points
 
     pending_inserts[point] = nil
     point.id = record.id
     points[#points + 1] = point
 
-    SpawnPoints:sync()
+    self:sync()
   end)
 end
 
 --- Deletes the row of a removed spawn point. A row that could not be deleted is deleted again by
--- `SpawnPoints:flush`.
+-- `SpawnPoints:save`.
 -- @param id [Number id of the row]
-local function delete_row(id)
-  local failed_deletes = SpawnPoints.failed_deletes
+function SpawnPoints:delete_row(id)
+  local failed_deletes = self.failed_deletes
 
   SpawnPoint:where('id', id):delete_all(function()
     failed_deletes[id] = nil
@@ -86,13 +86,13 @@ end
 
 --- Saves again the spawn points whose row has not been inserted and deletes again the rows that
 -- could not be deleted. Called from the `SaveData` hook.
-function SpawnPoints:flush()
+function SpawnPoints:save()
   for _, point in ipairs(table.GetKeys(self.pending_inserts)) do
-    insert_point(point)
+    self:insert_point(point)
   end
 
   for _, id in ipairs(table.GetKeys(self.failed_deletes)) do
-    delete_row(id)
+    self:delete_row(id)
   end
 end
 
@@ -149,7 +149,7 @@ function SpawnPoints:add_point(pos, ang, group)
     group = group
   }
 
-  insert_point(point)
+  self:insert_point(point)
 
   return point
 end
@@ -169,7 +169,7 @@ function SpawnPoints:remove_point(id)
     if point.id == id then
       table.remove(points, index)
 
-      delete_row(id)
+      self:delete_row(id)
       self:sync()
 
       return point

@@ -5,13 +5,13 @@
 local cable_send = Cable.send
 
 --- Mapscene points whose row has not been inserted yet, with the record that inserts it: its
--- insert is running or has failed, and `MapScenes:flush` saves the record again. A point joins
+-- insert is running or has failed, and `MapScenes:save` saves the record again. A point joins
 -- `MapScenes.points` and is sent to the clients once its row has been inserted.
 -- @return [Map point to MapScenePoint]
 MapScenes.pending_inserts = MapScenes.pending_inserts or {}
 
 --- The IDs of the removed mapscene points whose rows could not be deleted, which
--- `MapScenes:flush` deletes again.
+-- `MapScenes:save` deletes again.
 -- @return [Map ID to true]
 MapScenes.failed_deletes = MapScenes.failed_deletes or {}
 
@@ -41,8 +41,8 @@ end
 -- clients. Saving the kept record while its insert is running does not insert again, and the
 -- point joins once.
 -- @param point [Map mapscene point without an ID]
-local function insert_point(point)
-  local pending_inserts = MapScenes.pending_inserts
+function MapScenes:insert_point(point)
+  local pending_inserts = self.pending_inserts
   local record = pending_inserts[point]
 
   if !record then
@@ -66,17 +66,17 @@ local function insert_point(point)
     pending_inserts[point] = nil
     point.id = record.id
 
-    table.insert(MapScenes.points, point)
+    table.insert(self.points, point)
 
     cable_send(nil, 'fl_mapscene_add', point)
   end)
 end
 
 --- Deletes the row of a removed mapscene point. A row that could not be deleted is deleted again
--- by `MapScenes:flush`.
+-- by `MapScenes:save`.
 -- @param id [Number ID of the point]
-local function delete_row(id)
-  local failed_deletes = MapScenes.failed_deletes
+function MapScenes:delete_row(id)
+  local failed_deletes = self.failed_deletes
 
   MapScenePoint:where('id', id):delete_all(function()
     failed_deletes[id] = nil
@@ -87,13 +87,13 @@ end
 
 --- Saves again the mapscene points whose row has not been inserted and deletes again the rows
 -- that could not be deleted. Serverside only.
-function MapScenes:flush()
+function MapScenes:save()
   for _, point in ipairs(table.GetKeys(self.pending_inserts)) do
-    insert_point(point)
+    self:insert_point(point)
   end
 
   for _, id in ipairs(table.GetKeys(self.failed_deletes)) do
-    delete_row(id)
+    self:delete_row(id)
   end
 end
 
@@ -112,7 +112,7 @@ function MapScenes:add_point(pos, ang)
     ang = Angle(ang.p, ang.y, ang.r)
   }
 
-  insert_point(point)
+  self:insert_point(point)
 
   return point
 end
@@ -130,7 +130,7 @@ function MapScenes:remove_point(id)
 
   table.remove(self.points, index)
 
-  delete_row(id)
+  self:delete_row(id)
 
   cable_send(nil, 'fl_mapscene_delete', id)
 

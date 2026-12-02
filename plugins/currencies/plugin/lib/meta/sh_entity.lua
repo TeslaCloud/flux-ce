@@ -60,47 +60,6 @@ do
   end
 
   if SERVER then
-    --- Checks an amount of money that an entity is about to part with, before anything else
-    -- is asked: the amount has to be above 0 and accepted by `Currencies:is_valid_amount`, the
-    -- currency has to be registered and the entity has to hold the amount. An amount that is not a whole number
-    -- is refused rather than rounded, so that both sides of a transfer always change by
-    -- exactly the same sum. Then runs the CanEntitySpendMoney hook.
-    -- @param entity [Entity the entity that parts with the money, a player or a container]
-    -- @param currency [String currency ID]
-    -- @param value [Any the amount]
-    -- @return [Boolean true if the amount may be spent; false and String error phrase, which
-    --   a hook may leave out, otherwise]
-    local function check_spend(entity, currency, value)
-      if !Currencies:is_valid_amount(value) or value == 0 then
-        return false, 'error.invalid_amount'
-      end
-
-      if !Currencies:find_currency(currency) then
-        return false, 'error.invalid_currency'
-      end
-
-      if !entity:has_money(currency, value) then
-        return false, 'error.not_enough_money'
-      end
-
-      --- Asks whether an entity may part with an amount of money. Called on the server by
-      -- `Entity:drop_money` and `Entity:give_money_to` once the amount is known to be a
-      -- positive whole number in a registered currency that the entity holds, and before
-      -- PlayerCanDropMoney or CanEntityGiveMoney.
-      -- @param actor [Entity the entity that drops or gives the money: a player, or a container
-      --   that money is taken out of]
-      -- @param amount [Number]
-      -- @param currency [String currency ID]
-      -- @return [Boolean return false to refuse, String error phrase for the player]
-      local allowed, err = hook.Run('CanEntitySpendMoney', entity, value, currency)
-
-      if allowed == false then
-        return false, err
-      end
-
-      return true
-    end
-
     --- Sets the networked balances of an entity. The balances of a player stay private to
     -- the recipients they have, which are the player alone until others are added.
     -- @param entity [Entity]
@@ -258,7 +217,7 @@ do
         return false, 'error.wait'
       end
 
-      local allowed, reason = check_spend(self, currency, value)
+      local allowed, reason = Currencies:check_spend(self, currency, value)
 
       if !allowed then
         return false, reason
@@ -337,7 +296,7 @@ do
         target = trace.Entity
       end
 
-      local allowed, reason = check_spend(self, currency, value)
+      local allowed, reason = Currencies:check_spend(self, currency, value)
 
       if !allowed then
         return false, reason

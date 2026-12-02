@@ -14,8 +14,8 @@
 -- `Vendors:move` and a drop from the physics gun write where the vendor stands
 -- (`Vendors:save_position`), a trade writes its money and stock (`Vendors:save_trade`), and a
 -- vendor that is removed, but not by a map cleanup or the shutdown of the server, has its row
--- deleted. A write that fails is printed and the vendor is written in full by the next flush
--- (`Vendors:flush`), which also writes where a vendor stands if it has been moved otherwise.
+-- deleted. A write that fails is printed and the vendor is written in full by the next save
+-- (`Vendors:save`), which also writes where a vendor stands if it has been moved otherwise.
 
 if !Vendors then
   PLUGIN:set_global('Vendors')
@@ -56,158 +56,160 @@ local function copy_columns(record, vendor)
   record.vendor_data = data
 end
 
---- Builds the item rows of vendor settings, by item ID.
--- @param vendor_id [Number]
--- @param data [Map vendor settings]
--- @return [Map item ID to the column values of its row]
-local function item_rows(vendor_id, data)
-  local null = ActiveRecord.null
-  local rows = {}
+do
+  --- Builds the item rows of vendor settings, by item ID.
+  -- @param vendor_id [Number]
+  -- @param data [Map vendor settings]
+  -- @return [Map item ID to the column values of its row]
+  local function item_rows(vendor_id, data)
+    local null = ActiveRecord.null
+    local rows = {}
 
-  for template_id, entry in pairs(data.sells) do
-    rows[template_id] = {
-      vendor_id = vendor_id,
-      template_id = template_id,
-      sells = true,
-      sell_price = entry.price or null,
-      stock = entry.stock or null,
-      buys = false,
-      buy_price = null
-    }
-  end
-
-  for template_id, entry in pairs(data.buys) do
-    local row = rows[template_id] or {
-      vendor_id = vendor_id,
-      template_id = template_id,
-      sells = false,
-      sell_price = null,
-      stock = null
-    }
-
-    row.buys = true
-    row.buy_price = entry.price or null
-    rows[template_id] = row
-  end
-
-  return rows
-end
-
---- Builds the faction rows of vendor settings, by faction ID.
--- @param vendor_id [Number]
--- @param data [Map vendor settings]
--- @return [Map faction ID to the column values of its row]
-local function faction_rows(vendor_id, data)
-  local rows = {}
-
-  for faction_id in pairs(data.factions) do
-    rows[faction_id] = { vendor_id = vendor_id, faction_id = faction_id }
-  end
-
-  return rows
-end
-
---- Checks whether two rows have the same column values.
--- @param row [Map]
--- @param other=nil [Map]
--- @return [Boolean]
-local function same_row(row, other)
-  if !other then return false end
-
-  for column, value in pairs(row) do
-    if other[column] != value then return false end
-  end
-
-  return true
-end
-
---- Writes the item or faction rows of a vendor: the rows that differ from those of the settings
--- it had are upserted and the rows that it does not have anymore deleted. Without the settings
--- it had, every row is upserted and every other row of the vendor deleted.
--- @param model [ActiveRecord::Base VendorItem or VendorFaction]
--- @param key [String the column that tells the rows of a vendor apart]
--- @param vendor_id [Number]
--- @param rows [Map the rows of the settings of the vendor, by key]
--- @param old_rows=nil [Map the rows of the settings it had, by key]
-local function write_rows(model, key, vendor_id, rows, old_rows)
-  local upserts = {}
-
-  for _, row in SortedPairs(rows) do
-    if !old_rows or !same_row(row, old_rows[row[key]]) then
-      upserts[#upserts + 1] = row
+    for template_id, entry in pairs(data.sells) do
+      rows[template_id] = {
+        vendor_id = vendor_id,
+        template_id = template_id,
+        sells = true,
+        sell_price = entry.price or null,
+        stock = entry.stock or null,
+        buys = false,
+        buy_price = null
+      }
     end
+
+    for template_id, entry in pairs(data.buys) do
+      local row = rows[template_id] or {
+        vendor_id = vendor_id,
+        template_id = template_id,
+        sells = false,
+        sell_price = null,
+        stock = null
+      }
+
+      row.buys = true
+      row.buy_price = entry.price or null
+      rows[template_id] = row
+    end
+
+    return rows
   end
 
-  if old_rows then
-    local removed = {}
+  --- Builds the faction rows of vendor settings, by faction ID.
+  -- @param vendor_id [Number]
+  -- @param data [Map vendor settings]
+  -- @return [Map faction ID to the column values of its row]
+  local function faction_rows(vendor_id, data)
+    local rows = {}
 
-    for old_key in pairs(old_rows) do
-      if !rows[old_key] then
-        removed[#removed + 1] = old_key
+    for faction_id in pairs(data.factions) do
+      rows[faction_id] = { vendor_id = vendor_id, faction_id = faction_id }
+    end
+
+    return rows
+  end
+
+  --- Checks whether two rows have the same column values.
+  -- @param row [Map]
+  -- @param other=nil [Map]
+  -- @return [Boolean]
+  local function same_row(row, other)
+    if !other then return false end
+
+    for column, value in pairs(row) do
+      if other[column] != value then return false end
+    end
+
+    return true
+  end
+
+  --- Writes the item or faction rows of a vendor: the rows that differ from those of the settings
+  -- it had are upserted and the rows that it does not have anymore deleted. Without the settings
+  -- it had, every row is upserted and every other row of the vendor deleted.
+  -- @param model [ActiveRecord::Base VendorItem or VendorFaction]
+  -- @param key [String the column that tells the rows of a vendor apart]
+  -- @param vendor_id [Number]
+  -- @param rows [Map the rows of the settings of the vendor, by key]
+  -- @param old_rows=nil [Map the rows of the settings it had, by key]
+  local function write_rows(model, key, vendor_id, rows, old_rows)
+    local upserts = {}
+
+    for _, row in SortedPairs(rows) do
+      if !old_rows or !same_row(row, old_rows[row[key]]) then
+        upserts[#upserts + 1] = row
       end
     end
 
-    if #removed > 0 then
-      model:where({ vendor_id = vendor_id, [key] = removed }):delete_all()
-    end
-  else
-    model:where('vendor_id', vendor_id):where_not(key, table.GetKeys(rows)):delete_all()
-  end
+    if old_rows then
+      local removed = {}
 
-  if #upserts > 0 then
-    model:upsert_all(upserts, { unique_by = { 'vendor_id', key } })
-  end
-end
+      for old_key in pairs(old_rows) do
+        if !rows[old_key] then
+          removed[#removed + 1] = old_key
+        end
+      end
 
---- Writes a vendor in one transaction: inserts or updates its row and writes its item and
--- faction rows, those that differ from the settings it had or, without them, all of them. A
--- vendor whose last write has failed or that has no row yet is written in full. The
--- transaction rolls back if the row has no ID once it is saved. If the transaction rolls back,
--- the failure is printed and the vendor is written in full by the next flush. Does nothing for
--- a vendor that has no record.
--- @param vendor [Entity]
--- @param old_data=nil [Map the settings that the vendor had before the change to write]
-function Vendors:save_vendor(vendor, old_data)
-  local record = vendor.vendor_record
-
-  if !record then return end
-
-  if record.dirty or !record.fetched then
-    old_data = nil
-  end
-
-  copy_columns(record, vendor)
-
-  record.dirty = true
-
-  Vendor:transaction(function(transaction)
-    record:save()
-
-    local id = record.id
-
-    if !id then
-      error('the row has no ID to write the items and factions with')
+      if #removed > 0 then
+        model:where({ vendor_id = vendor_id, [key] = removed }):delete_all()
+      end
+    else
+      model:where('vendor_id', vendor_id):where_not(key, table.GetKeys(rows)):delete_all()
     end
 
-    local data = record.vendor_data
+    if #upserts > 0 then
+      model:upsert_all(upserts, { unique_by = { 'vendor_id', key } })
+    end
+  end
 
-    write_rows(VendorItem, 'template_id', id, item_rows(id, data), old_data and item_rows(id, old_data))
-    write_rows(VendorFaction, 'faction_id', id, faction_rows(id, data), old_data and faction_rows(id, old_data))
+  --- Writes a vendor in one transaction: inserts or updates its row and writes its item and
+  -- faction rows, those that differ from the settings it had or, without them, all of them. A
+  -- vendor whose last write has failed or that has no row yet is written in full. The
+  -- transaction rolls back if the row has no ID once it is saved. If the transaction rolls back,
+  -- the failure is printed and the vendor is written in full by the next save. Does nothing for
+  -- a vendor that has no record.
+  -- @param vendor [Entity]
+  -- @param old_data=nil [Map the settings that the vendor had before the change to write]
+  function Vendors:save_vendor(vendor, old_data)
+    local record = vendor.vendor_record
 
-    transaction:after_commit(function()
-      record.dirty = nil
+    if !record then return end
+
+    if record.dirty or !record.fetched then
+      old_data = nil
+    end
+
+    copy_columns(record, vendor)
+
+    record.dirty = true
+
+    Vendor:transaction(function(transaction)
+      record:save()
+
+      local id = record.id
+
+      if !id then
+        error('the row has no ID to write the items and factions with')
+      end
+
+      local data = record.vendor_data
+
+      write_rows(VendorItem, 'template_id', id, item_rows(id, data), old_data and item_rows(id, old_data))
+      write_rows(VendorFaction, 'faction_id', id, faction_rows(id, data), old_data and faction_rows(id, old_data))
+
+      transaction:after_commit(function()
+        record.dirty = nil
+      end)
+
+      transaction:after_rollback(function(error_text)
+        report_failure('Vendor '..record.name, error_text)
+      end)
     end)
-
-    transaction:after_rollback(function(error_text)
-      report_failure('Vendor '..record.name, error_text)
-    end)
-  end)
+  end
 end
 
 --- Writes what a trade changes on the side of a vendor: its money pool, unless it has
 -- unlimited money, and the stock of an item, if one is given and its stock is limited. Issues
 -- its statements in the transaction that is open, which writes the other side of the trade. A
--- vendor that has no row yet is marked to be written in full by the next flush instead.
+-- vendor that has no row yet is marked to be written in full by the next save instead.
 -- @param vendor [Entity]
 -- @param item_id=nil [String ID of the item whose stock has changed]
 function Vendors:save_trade(vendor, item_id)
@@ -239,8 +241,8 @@ end
 -- @param position [Vector]
 -- @param angles [Angle]
 -- @return [Entity the vendor, or nil if the entity could not be created]
-local function spawn_vendor(record, position, angles)
-  local vendor = ents.Create(Vendors.entity_class)
+function Vendors:spawn_vendor(record, position, angles)
+  local vendor = ents.Create(self.entity_class)
 
   if !IsValid(vendor) then return end
 
@@ -259,10 +261,13 @@ local function spawn_vendor(record, position, angles)
   return vendor
 end
 
---- Spawns the entity of a record that has been loaded or that a map cleanup has removed.
+--- Spawns the entity of a record that has been loaded or that a map cleanup has removed, where
+-- the record says it stands.
 -- @param record [Vendor]
-local function spawn_record(record)
-  spawn_vendor(record, Vector(record.pos_x, record.pos_y, record.pos_z), Angle(record.pitch, record.yaw, record.roll))
+function Vendors:spawn_record(record)
+  local position = Vector(record.pos_x, record.pos_y, record.pos_z)
+
+  self:spawn_vendor(record, position, Angle(record.pitch, record.yaw, record.roll))
 end
 
 --- Creates a vendor and inserts its row with its items and factions.
@@ -285,7 +290,7 @@ function Vendors:create(position, angles, data)
     record.vendor_factions = nil
     record.vendor_data = self:sanitize(data)
 
-  local vendor = spawn_vendor(record, position, angles or Angle(0, 0, 0))
+  local vendor = self:spawn_vendor(record, position, angles or Angle(0, 0, 0))
 
   if !IsValid(vendor) then return end
 
@@ -340,8 +345,8 @@ function Vendors:move(vendor, position, angles)
 end
 
 --- Writes the row of a vendor with the place where it stands, unless it has none yet, in which
--- case the next flush writes the vendor in full. A failed write is printed and the vendor is
--- written in full by the next flush.
+-- case the next save writes the vendor in full. A failed write is printed and the vendor is
+-- written in full by the next save.
 -- @param vendor [Entity]
 function Vendors:save_position(vendor)
   local record = vendor.vendor_record
@@ -397,10 +402,10 @@ function Vendors:remove(vendor)
   return true
 end
 
---- Deletes the row of a vendor record and forgets the record once it is gone. A record that has
--- no row is forgotten at once, and a failed delete is tried again by the next flush.
+--- Deletes the row of a vendor record now and forgets the record once it is gone. A record that
+-- has no row is forgotten at once, and a failed delete is tried again by the next save.
 -- @param record [Vendor]
-local function delete_record(record)
+function Vendors:delete_record(record)
   record.removed = true
   record.dirty = nil
 
@@ -431,7 +436,7 @@ function Vendors:vendor_removed(vendor)
 
   if Flux.shutting_down or self.cleaning_up then return end
 
-  delete_record(record)
+  self:delete_record(record)
 end
 
 --- Builds the settings of a vendor out of its loaded row and its items and factions, in the form
@@ -487,7 +492,7 @@ function Vendors:load()
       record.vendor_factions = nil
       records[record] = true
 
-      spawn_record(record)
+      self:spawn_record(record)
     end
   end):on_error(function(error_text)
     Flux.abort_data_load('the vendors could not be loaded: '..tostring(error_text))
@@ -502,7 +507,7 @@ function Vendors:respawn()
     if !record.removed and (!IsValid(vendor) or vendor:IsMarkedForDeletion()) then
       record.entity = nil
 
-      spawn_record(record)
+      self:spawn_record(record)
     end
   end
 end
@@ -510,13 +515,13 @@ end
 --- Writes the vendors whose last write has failed, in full, deletes again the rows whose
 -- deletion has failed, and writes where the vendors stand that have been moved without
 -- `Vendors:move`.
-function Vendors:flush()
+function Vendors:save()
   for record in pairs(records) do
     local vendor = record.entity
 
     if record.dirty then
       if record.removed then
-        delete_record(record)
+        self:delete_record(record)
       elseif IsValid(vendor) then
         self:save_vendor(vendor)
       end

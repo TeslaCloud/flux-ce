@@ -1,7 +1,7 @@
 --- Migration that creates the `static_entities` table, which holds the static entities of every
 -- map: one row per entity, with its class, model, position and angles in columns and the rest of
 -- its duplicator copy as JSON. A removed entity keeps its row, marked with the time it was removed
--- and who removed it, until it is deleted for good. See `StaticEnts:save`.
+-- and who removed it, until it is deleted for good. See `StaticEnts:save_entity`.
 
 local CreateStaticEntities = ActiveRecord.Migration.new()
 

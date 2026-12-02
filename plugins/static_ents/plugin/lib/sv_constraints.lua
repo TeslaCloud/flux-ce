@@ -8,7 +8,7 @@
 -- `StaticConstraint`, whose `members` field lists the row ids of the entities it holds), and
 -- created again whenever all of their entities are spawned.
 --
--- A flush inserts a row for every live constraint between static entities beyond the rows of
+-- A save inserts a row for every live constraint between static entities beyond the rows of
 -- its fingerprint and deletes the rows beyond the live constraints of theirs, as long as all of
 -- their entities are in the world and none of them is removed: the rows of a constraint that
 -- holds a removed entity wait for it to be restored.
@@ -19,7 +19,6 @@ end
 
 local pairs = pairs
 local ipairs = ipairs
-local IsValid = IsValid
 
 local constraints = StaticEnts.constraints or {}
 local constraints_inserting = StaticEnts.constraints_inserting or {}
@@ -105,72 +104,25 @@ function StaticEnts:create_constraints(created)
   end
 end
 
---- Copies a constraint the way its row stores it, with the row ids of its entities in place of
--- their indexes and without the references to entities.
--- @param con [Map table of the constraint from `constraint.GetTable`]
--- @return [Map the storable copy, List<Number> the row ids of its entities; nothing if one of
---   them is not a static entity]
-local function copy_constraint(con)
-  local data = {}
-  local entries = {}
-  local members, seen = {}, {}
-
-  for key, value in pairs(con) do
-    if key != 'Constraint' and key != 'Entity' and value != false then
-      data[key] = value
-    end
-  end
-
-  for i, entry in pairs(con.Entity) do
-    local copied = {
-      Bone = entry.Bone,
-      LPos = entry.LPos,
-      WPos = entry.WPos,
-      Length = entry.Length,
-      World = entry.World or nil
-    }
-
-    if !entry.World then
-      local member = entry.Entity
-      local id = IsValid(member) and member:GetPersistent() and StaticEnts:get_static_id(member)
-
-      if !id then return end
-
-      copied.Index = id
-
-      if !seen[id] then
-        seen[id] = true
-        members[#members + 1] = id
-      end
-    end
-
-    entries[i] = copied
-  end
-
-  data.Entity = entries
-
-  return StaticEnts:storable(data), members
-end
-
 --- Returns the live constraints whose entities are all static, by fingerprint, with the amount
 -- of equal ones.
 -- @return [Map<String, Map> constraint_type, data, members and count of each constraint]
-local function collect_live()
+function StaticEnts:get_live_constraints()
   local live = {}
   local seen = {}
 
-  for id, entity in pairs(StaticEnts.entities) do
-    if StaticEnts:is_present(entity) and entity.static_id == id then
+  for id, entity in pairs(self.entities) do
+    if self:is_present(entity) and entity.static_id == id then
       for _, con in ipairs(constraint.GetTable(entity)) do
         local handle = con.Constraint
 
         if !seen[handle] and isstring(con.Type) and istable(con.Entity) then
           seen[handle] = true
 
-          local data, members = copy_constraint(con)
+          local data, members = self:copy_constraint(con)
 
           if data then
-            local fingerprint = StaticEnts:fingerprint({ con.Type, data })
+            local fingerprint = self:fingerprint({ con.Type, data })
             local entry = live[fingerprint]
 
             if entry then
@@ -192,13 +144,13 @@ end
 -- them is removed.
 -- @param record [StaticConstraint]
 -- @return [Boolean]
-local function is_gone(record)
-  local records, entities = StaticEnts.records, StaticEnts.entities
+function StaticEnts:is_constraint_gone(record)
+  local records, entities = self.records, self.entities
 
   for _, member in ipairs(record.members) do
     local member_record = records[member]
 
-    if !member_record or member_record.deleted_at != nil or !StaticEnts:is_present(entities[member]) then
+    if !member_record or member_record.deleted_at != nil or !self:is_present(entities[member]) then
       return false
     end
   end
@@ -206,10 +158,9 @@ local function is_gone(record)
   return true
 end
 
---- Deletes the row of a constraint that is gone. A delete that fails is done again by the next
--- flush.
+--- Deletes the row of a constraint now. A delete that fails is done again by the next save.
 -- @param record [StaticConstraint]
-local function destroy(record)
+function StaticEnts:destroy_constraint(record)
   local id = record.id
 
   constraints[id] = nil
@@ -226,10 +177,10 @@ end
 
 --- Inserts the row of a live constraint and then the rows of its members, counting it in
 -- `StaticEnts.constraints_inserting` until it is done. A constraint whose members cannot be
--- written is deleted again; the next flush inserts it once more.
+-- written is deleted again; the next save inserts it once more.
 -- @param fingerprint [String]
 -- @param entry [Map constraint_type, data and members of the constraint]
-local function insert(fingerprint, entry)
+function StaticEnts:insert_constraint(fingerprint, entry)
   local record = StaticConstraint.new()
 
   record.map = game.GetMap()
@@ -284,18 +235,18 @@ end
 
 --- Writes the constraints between static entities: inserts the live constraints that have no
 -- row and deletes the rows that no live constraint matches, see the file's description.
-function StaticEnts:flush_constraints()
-  local live = collect_live()
+function StaticEnts:save_constraints()
+  local live = self:get_live_constraints()
   local stored = {}
 
   for _, record in pairs(constraints) do
     local fingerprint = record.fingerprint
     local count = stored[fingerprint] or 0
 
-    if count < (live[fingerprint]?.count or 0) or !is_gone(record) then
+    if count < (live[fingerprint]?.count or 0) or !self:is_constraint_gone(record) then
       stored[fingerprint] = count + 1
     else
-      destroy(record)
+      self:destroy_constraint(record)
     end
   end
 
@@ -303,7 +254,7 @@ function StaticEnts:flush_constraints()
     local missing = entry.count - (stored[fingerprint] or 0) - (constraints_inserting[fingerprint] or 0)
 
     for _ = 1, missing do
-      insert(fingerprint, entry)
+      self:insert_constraint(fingerprint, entry)
     end
   end
 end

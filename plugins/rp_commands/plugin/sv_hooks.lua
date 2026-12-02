@@ -125,9 +125,9 @@ end
 
 --- Writes again the static texts whose write has failed when the rest of the server data is
 -- saved.
--- @see [RPCommands:flush_static_texts]
+-- @see [RPCommands:save_static_texts]
 function RPCommands:SaveData()
-  self:flush_static_texts()
+  self:save_static_texts()
 end
 
 --- Sends all static texts to a player once they have loaded in.

@@ -150,10 +150,10 @@ end
 -- none.
 -- @param actor [Player]
 -- @return [Number row id, nil if there is none]
-local function find_aimed(actor)
+function StaticEnts:find_aimed_removed(actor)
   local id = viewers[actor] and actor.static_aimed_id
 
-  if id and StaticEnts.records[id]?.deleted_at != nil then
+  if id and self.records[id]?.deleted_at != nil then
     return id
   end
 
@@ -172,7 +172,7 @@ function StaticEnts:request_restore(actor)
 
   if !Flux.check_data_loaded(actor) then return end
 
-  local id = find_aimed(actor)
+  local id = self:find_aimed_removed(actor)
 
   if id and self:restore(id) then
     actor:notify('notification.static.restored')
@@ -191,7 +191,7 @@ function StaticEnts:request_delete(actor)
 
   if !Flux.check_data_loaded(actor) then return end
 
-  local id = find_aimed(actor)
+  local id = self:find_aimed_removed(actor)
 
   if !id then return end
 

@@ -14,7 +14,7 @@
 --
 -- `Doors:save_door` writes the row of a door now, `Doors:save_access` one access row of a main
 -- door and `Doors:save_accesses` all of them. A door whose lock has changed is marked dirty with
--- `Doors:mark_dirty`, and `Doors:flush` writes it with the writes that have failed. After a
+-- `Doors:mark_dirty`, and `Doors:save` writes it with the writes that have failed. After a
 -- failed write, a door whose insert the database has applied takes the row over, a door whose
 -- owner has been deleted by another server of the database is released, and a character that
 -- has been deleted that way is taken off the access list.
@@ -43,7 +43,7 @@ end
 -- record, and an owner or a character on the access list whose character has been deleted is
 -- released or taken off the list, which is written. Runs after a failed write.
 -- @param record [Door]
-local function recover(record)
+function Doors:recover_record(record)
   if !record.fetched then
     Door:where({ map = record.map, map_creation_id = record.map_creation_id }):get(function(rows)
       local row = rows[1]
@@ -85,9 +85,9 @@ local function recover(record)
     if !state or !state.owner then return end
 
     if missing[state.owner.id] then
-      Doors:clear_owner(door)
-      Doors:save_door(door)
-      Doors:save_accesses(door)
+      self:clear_owner(door)
+      self:save_door(door)
+      self:save_accesses(door)
 
       return
     end
@@ -96,14 +96,14 @@ local function recover(record)
 
     for character_id in pairs(state.access or {}) do
       if missing[character_id] then
-        Doors:set_access(door, character_id, DOOR_ACCESS_NONE)
+        self:set_access(door, character_id, DOOR_ACCESS_NONE)
 
         changed = true
       end
     end
 
     if changed then
-      Doors:save_accesses(door)
+      self:save_accesses(door)
     end
   end):fetch()
 end
@@ -131,13 +131,14 @@ function Doors:find_record(entity)
 end
 
 --- Copies the state of a door into its record: the values of the properties, the conditions,
--- the main door it is linked to and, for a main door, its ownership and access list.
+-- the main door it is linked to and, for a main door, its ownership and access list. Nothing is
+-- written.
 -- @param record [Door]
 -- @param entity [Entity the door]
-local function copy_state(record, entity)
+function Doors:copy_state(record, entity)
   local values = {}
 
-  for property_id, property in pairs(Doors.properties) do
+  for property_id, property in pairs(self.properties) do
     if property.get_save_data then
       local value = property.get_save_data(entity)
 
@@ -165,7 +166,7 @@ local function copy_state(record, entity)
 end
 
 --- Writes the row of a door now, inserting it if the door has none, and returns its record.
--- A failed write is printed and the door is written again by the next flush.
+-- A failed write is printed and the door is written again by the next save.
 -- @param entity [Entity the door]
 -- @return [Door the record, nil if the entity is not a door that the map has created]
 function Doors:save_door(entity)
@@ -175,7 +176,7 @@ function Doors:save_door(entity)
 
   if !record then return end
 
-  copy_state(record, entity)
+  self:copy_state(record, entity)
 
   record.dirty = nil
 
@@ -184,14 +185,14 @@ function Doors:save_door(entity)
       record.dirty = true
 
       report_failure('Door '..record.map_creation_id, error_text)
-      recover(record)
+      self:recover_record(record)
     end
   end)
 
   return record
 end
 
---- Marks a door to be written by the next flush, for changes that happen all the time, such as
+--- Marks a door to be written by the next save, for changes that happen all the time, such as
 -- its lock.
 -- @param entity [Entity the door]
 function Doors:mark_dirty(entity)
@@ -207,9 +208,9 @@ end
 -- @param entity [Entity a door of the group]
 -- @return [Door the record of the main door, nil if the map has not created it, Map the access
 --   list, nil if the group has no owner]
-local function access_record(entity)
-  local root = Doors:get_root(entity)
-  local record = Doors:find_record(root)
+function Doors:find_access_record(entity)
+  local root = self:get_root(entity)
+  local record = self:find_record(root)
   local state = root.door_state
   local access = state?.owner and state.access or nil
 
@@ -222,11 +223,11 @@ end
 
 --- Writes the access of one character to an owned door now, as the access list of its group
 -- has it: its row is written, or deleted if the character has no access. A failed write is
--- printed, and the next flush writes every access row of the door.
+-- printed, and the next save writes every access row of the door.
 -- @param entity [Entity a door of the group]
 -- @param character_id [Number ID of the character]
 function Doors:save_access(entity, character_id)
-  local record, access = access_record(entity)
+  local record, access = self:find_access_record(entity)
 
   if !record then return end
 
@@ -240,7 +241,7 @@ function Doors:save_access(entity, character_id)
     record.accesses_dirty = true
 
     report_failure('The access of character '..character_id..' to door '..record.map_creation_id, error_text)
-    recover(record)
+    self:recover_record(record)
   end
 
   local entry = access?.[character_id]
@@ -255,11 +256,11 @@ end
 
 --- Replaces the access rows of the main door of a group with the access list of the group, in
 -- one transaction when there are rows to write, and deletes them all if the list is empty or
--- the group has no owner. A failed write is printed and done again by the next flush. Joins
+-- the group has no owner. A failed write is printed and done again by the next save. Joins
 -- the transaction that is open, if any.
 -- @param entity [Entity a door of the group]
 function Doors:save_accesses(entity)
-  local record, access = access_record(entity)
+  local record, access = self:find_access_record(entity)
 
   if !record then return end
 
@@ -273,11 +274,11 @@ function Doors:save_accesses(entity)
     rows[#rows + 1] = { door_id = record.id, character_id = character_id, level = entry.level }
   end
 
-  --- Prints the failure; the accesses stay marked for the next flush.
+  --- Prints the failure; the accesses stay marked for the next save.
   -- @param error_text [String]
   local function failed(error_text)
     report_failure('The accesses of door '..record.map_creation_id, error_text)
-    recover(record)
+    self:recover_record(record)
   end
 
   if #rows == 0 then
@@ -302,7 +303,7 @@ end
 
 --- Writes the doors that are marked dirty and the writes of doors and access rows that have
 -- failed.
-function Doors:flush()
+function Doors:save()
   for map_creation_id, record in pairs(records) do
     if record.dirty or record.accesses_dirty then
       local door = ents.GetMapCreatedEntity(map_creation_id)
@@ -322,12 +323,13 @@ end
 
 --- Applies a record to a door: the values of the properties, the conditions and the ownership of
 -- a main door, or the main door that the door is linked to, which `Doors:restore_links` links.
+-- Nothing is written.
 -- @param door [Entity]
 -- @param record [Door]
-local function apply_record(door, record)
+function Doors:apply_record(door, record)
   local values = record.properties or {}
 
-  for property_id, property in pairs(Doors.properties) do
+  for property_id, property in pairs(self.properties) do
     if property.on_load then
       property.on_load(door, property.column ? record[property.column] : values[property_id])
     end
@@ -343,7 +345,7 @@ local function apply_record(door, record)
 
   if !record.character_id then return end
 
-  local state = Doors:get_state(door)
+  local state = self:get_state(door)
 
   state.owner = {
     id = record.character_id,
@@ -364,7 +366,7 @@ function Doors:apply_records()
     local door = ents.GetMapCreatedEntity(map_creation_id)
 
     if IsValid(door) and door:is_door() then
-      apply_record(door, record)
+      self:apply_record(door, record)
 
       doors[#doors + 1] = door
     end
@@ -400,8 +402,8 @@ local function take_loaded(record)
 end
 
 --- Runs the InitialDoorsLoad hook on a map that has no stored door yet and inserts a row for
--- every door of the map.
-local function set_up_doors()
+-- every door of the map. Called by `Doors:load`.
+function Doors:set_up_doors()
   --- Called on the server once per map: when the doors are loaded and the map has no stored
   -- door yet. Lets a schema set the doors of the map up for the first time; the Doors plugin
   -- then inserts the row of every door of the map. Not called when the data load has failed.
@@ -409,10 +411,10 @@ local function set_up_doors()
 
   for _, entity in ents.Iterator() do
     if entity:is_door() then
-      local record = Doors:find_record(entity)
+      local record = self:find_record(entity)
 
       if record and !record.fetched then
-        Doors:save_door(entity)
+        self:save_door(entity)
       end
     end
   end
@@ -427,7 +429,7 @@ function Doors:load()
 
   Door:where('map', game.GetMap()):preload('door_accesses'):get(function(loaded)
     if #loaded == 0 then
-      set_up_doors()
+      self:set_up_doors()
 
       return
     end
