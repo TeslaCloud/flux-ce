@@ -2,7 +2,7 @@
 -- `ActiveRecord::Database` for one table and one type; its methods collect conditions,
 -- values, ordering and column definitions, and `execute` builds the SQL in the dialect of
 -- the current adapter and hands it over to be run. The methods return nothing, so calls
--- are not chained. Values given to `where`, `insert` and `update` are sent to the
+-- are not chained. Values given to `where`, `insert`, `upsert` and `update` are sent to the
 -- database as bind parameters, apart from the SQL, and need no escaping.
 --
 -- 'create' and 'change' queries also get a method for every column type of the adapter
@@ -25,13 +25,13 @@ local queries_with_create = {
 }
 
 local queries_with_bindings = {
-  select = true, insert = true, update = true, delete = true
+  select = true, insert = true, update = true, delete = true, upsert = true
 }
 
 --- Creates an empty query. Queries are normally created through ActiveRecord::Database.
 -- @param table_name [String]
--- @param query_type [String 'select', 'insert', 'update', 'delete', 'drop', 'truncate',
---   'create' or 'change']
+-- @param query_type [String 'select', 'insert', 'upsert', 'update', 'delete', 'drop',
+--   'truncate', 'create' or 'change']
 function ActiveRecord.Query:init(table_name, query_type)
   self.query_type = query_type
   self.table_name = table_name
@@ -279,6 +279,27 @@ function ActiveRecord.Query:update(key, value)
   update_list[#update_list + 1] = { key, value }
 end
 
+--- Sets the rows of an 'upsert' query and what it does with a row that hits a unique index:
+-- update columns of the row that is there, or leave it alone. PostgreSQL and SQLite name the
+-- unique index in an ON CONFLICT clause, MySQL takes whichever one is hit.
+-- @param columns [List<String> the columns that are written]
+-- @param rows [List<List> the values of every row, in the order of the columns, nil for NULL]
+-- @param conflict [Map skip (Boolean leave the row that is there alone), target (List<String>
+--   columns of the unique index, nil for any unique index; ignored by MySQL), where (String
+--   condition of a partial index), update (List<String> columns that take the value of the row
+--   being written), sql (String SQL of the assignments, in place of update), touch (List<String>
+--   timestamp columns that are set to touch_value when an updated column changes value),
+--   touch_value (Any) and text_columns (Map columns that PostgreSQL compares as text, as it has
+--   no equality for 'json' columns)]
+-- @param returning=nil [List<String>/String columns, or the SQL of a list, that the query
+--   returns of the rows it has written]
+function ActiveRecord.Query:upsert(columns, rows, conflict, returning)
+  self.upsert_columns = columns
+  self.upsert_rows = rows
+  self.conflict = conflict
+  self.returning = returning
+end
+
 --- Adds a column definition to a 'create' or 'change' query.
 -- @param key [String column name]
 -- @param value [String SQL definition of the column, e.g. 'varchar(255) NOT NULL']
@@ -433,6 +454,129 @@ local function build_insert_query(query_obj)
   end
 
   return 'INSERT INTO '..quoted_table..' ('..concat(key_list, ', ')..') VALUES ('..concat(value_list, ', ')..')'
+end
+
+local function quote_list(query_obj, columns)
+  local quoted = {}
+
+  for i, column in ipairs(columns) do
+    quoted[i] = query_obj:quote_column(column)
+  end
+
+  return quoted
+end
+
+--- Builds the assignments of an 'upsert' query for a row that hits a unique index: the
+-- timestamps to touch first, since MySQL assigns from left to right and compares the columns
+-- with the values they have by then, and then the columns that take the value written.
+local function build_conflict_update(query_obj, quoted_table, conflict)
+  if conflict.sql then
+    return conflict.sql
+  end
+
+  local adapter = ActiveRecord.adapter
+  local mysql = adapter:is_mysql()
+  local postgres = adapter:is_postgres()
+  local text_columns = conflict.text_columns or {}
+  local assignments = {}
+  local comparisons = {}
+
+  for i, column in ipairs(conflict.update) do
+    local quoted = query_obj:quote_column(column)
+    local current = quoted_table..'.'..quoted
+    local incoming = mysql ? 'VALUES('..quoted..')' : 'excluded.'..quoted
+
+    if mysql then
+      comparisons[i] = current..' <=> '..incoming
+    elseif !postgres then
+      comparisons[i] = current..' IS '..incoming
+    elseif text_columns[column] then
+      comparisons[i] = current..'::text IS NOT DISTINCT FROM '..incoming..'::text'
+    else
+      comparisons[i] = current..' IS NOT DISTINCT FROM '..incoming
+    end
+
+    assignments[i] = quoted..' = '..incoming
+  end
+
+  local touches = {}
+  local unchanged = concat(comparisons, ' AND ')
+
+  for i, column in ipairs(conflict.touch or {}) do
+    local quoted = query_obj:quote_column(column)
+
+    touches[i] = quoted..' = (CASE WHEN ('..unchanged..') THEN '..quoted_table..'.'..quoted..' ELSE '
+      ..query_obj:bind(conflict.touch_value)..' END)'
+  end
+
+  for _, assignment in ipairs(assignments) do
+    touches[#touches + 1] = assignment
+  end
+
+  return concat(touches, ', ')
+end
+
+local function build_upsert_query(query_obj)
+  if !isstring(query_obj.table_name) then
+    error_with_traceback('ActiveRecord - No table name specified!')
+    return
+  end
+
+  local columns = query_obj.upsert_columns
+  local conflict = query_obj.conflict
+  local quoted_table = query_obj:quote_column(query_obj.table_name)
+  local quoted_columns = quote_list(query_obj, columns)
+  local row_list = {}
+
+  for r, row in ipairs(query_obj.upsert_rows) do
+    local values = {}
+
+    for i = 1, #columns do
+      values[i] = query_obj:bind(row[i])
+    end
+
+    row_list[r] = '('..concat(values, ', ')..')'
+  end
+
+  local query_string = {
+    'INSERT INTO ', quoted_table, ' (', concat(quoted_columns, ', '), ') VALUES ', concat(row_list, ', ')
+  }
+
+  if ActiveRecord.adapter:is_mysql() then
+    query_string[#query_string + 1] = ' ON DUPLICATE KEY UPDATE '
+
+    if conflict.skip then
+      query_string[#query_string + 1] = quoted_columns[1]..' = '..quoted_columns[1]
+    else
+      query_string[#query_string + 1] = build_conflict_update(query_obj, quoted_table, conflict)
+    end
+  else
+    query_string[#query_string + 1] = ' ON CONFLICT'
+
+    if conflict.target then
+      query_string[#query_string + 1] = ' ('..concat(quote_list(query_obj, conflict.target), ', ')..')'
+
+      if conflict.where then
+        query_string[#query_string + 1] = ' WHERE '..conflict.where
+      end
+    end
+
+    if conflict.skip then
+      query_string[#query_string + 1] = ' DO NOTHING'
+    else
+      query_string[#query_string + 1] = ' DO UPDATE SET '..build_conflict_update(query_obj, quoted_table, conflict)
+    end
+  end
+
+  local returning = query_obj.returning
+
+  if istable(returning) then
+    query_string[#query_string + 1] = ' RETURNING '..concat(quote_list(query_obj, returning), ', ')
+  elseif isstring(returning) then
+    query_string[#query_string + 1] = ' RETURNING '..returning
+  end
+
+  return concat(query_string)
 end
 
 local function build_update_query(query_obj)
@@ -638,6 +782,8 @@ function ActiveRecord.Query:execute(queue_query)
     query_string = build_select_query(self)
   elseif query_type == 'insert' then
     query_string = build_insert_query(self)
+  elseif query_type == 'upsert' then
+    query_string = build_upsert_query(self)
   elseif query_type == 'update' then
     query_string = build_update_query(self)
   elseif query_type == 'delete' then

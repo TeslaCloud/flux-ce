@@ -55,6 +55,8 @@ es:
       not_a_table: ¡El valor de este ajuste tiene que ser una lista!
       not_a_color: ¡El valor de este ajuste tiene que ser un color!
       no_default: ¡Este ajuste no tiene valor por defecto!
+      not_loaded: "¡Los ajustes cambiados en el juego aún no se han cargado de la base de datos!"
+    data_not_loaded: "El servidor aún está cargando sus datos, inténtalo de nuevo en un momento."
     invalid_time: "¡'{time}' no se ha podido interpretar como tiempo!"
     invalid_value: "¡Has indicado un valor de argumento no válido!"
     invalid_amount: ¡Has indicado una cantidad no válida!

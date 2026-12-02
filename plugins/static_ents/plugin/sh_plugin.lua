@@ -7,7 +7,7 @@
 -- persistence off and saves and loads through the `PersistenceSave` and `PersistenceLoad`
 -- hooks instead. The `fl_persistence_backup` console command, open to the console and to the
 -- players with the 'static' permission, writes a copy of all persistent entities to the plugin
--- data of the current schema and map, under 'static_backups/<timestamp>'; a player can run it
+-- data of the current map, under 'static_backups/<timestamp>'; a player can run it
 -- once every 30 seconds.
 
 PLUGIN:set_global('StaticEnts')

@@ -51,6 +51,18 @@ function ActiveRecord.Adapters.Pg:supports_ddl_transactions()
   return true
 end
 
+--- PostgreSQL inserts can return columns of the rows they have written.
+-- @return [Boolean always true]
+function ActiveRecord.Adapters.Pg:supports_insert_returning()
+  return true
+end
+
+--- PostgreSQL inserts can name the unique index whose conflicts they resolve.
+-- @return [Boolean always true]
+function ActiveRecord.Adapters.Pg:supports_insert_conflict_target()
+  return true
+end
+
 --- Sends the statements of a transaction without waiting for them outside of sync mode: the
 -- 'pg' module runs the queries of a connection one after another in the order they were run,
 -- and PostgreSQL fails every statement after a failed one and answers COMMIT by rolling back.

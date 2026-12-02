@@ -1,5 +1,5 @@
 --- Map Cleaner strips a map of the entities that get in the way of roleplay.
--- Once the map has loaded, and again after every map cleanup, the plugin removes the
+-- When the framework loads its data, and again after every map cleanup, the plugin removes the
 -- entities created by the map whose class matches one of the patterns of the
 -- 'map_cleaner_classes' config: health and suit chargers, weapons, ammo, health kits and
 -- batteries by default. A pattern is an entity class in which `*` stands for any number of

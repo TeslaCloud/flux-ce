@@ -1,9 +1,10 @@
---- Stores tables as JSON files on disk, for data that does not belong in the database. On the
--- server the files go to `settings/flux/` in the game folder, on the client to the `flux`
--- folder inside the `data` folder of the game. `Data.save`, `Data.load` and `Data.delete` take
--- a key that is the name of the file inside that folder. The `_schema` variants keep the data
--- apart for every schema and map, and the `_plugin` variants build on those for the data of
--- plugins, which is usually loaded in a `LoadData` handler and saved in a `SaveData` handler:
+--- Stores tables under string keys, for data that has no table of its own in the database. On the
+-- server the tables are rows of the `data_entries` table of the database (the `DataEntry`
+-- model), on the client JSON files in the `flux` folder inside the `data` folder of the game.
+-- `Data.save`, `Data.load` and `Data.delete` take a key that is shared by every map; the `_map`
+-- variants keep the data apart for every map, and the `_plugin` variants build on those for the
+-- data of plugins, which is usually loaded in a `LoadData` handler and saved in a `SaveData`
+-- handler:
 -- ```
 -- function PLUGIN:LoadData()
 --   self.texts = Data.load_plugin('3d_texts', {})
@@ -13,48 +14,90 @@
 --   Data.save_plugin('3d_texts', self.texts)
 -- end
 -- ```
+-- The server loads the entries of every map and of the current map once, when the database has
+-- started up (`Data.load_entries`), and keeps them in memory: `Data.load` reads that copy and
+-- `Data.save` and `Data.delete` change it and write the one row that changed at once. Entries
+-- without a map are shared by every server of the database and are read when a server starts,
+-- so a value that another server saves afterward is seen at the next start.
 
 mod 'Data'
 
 local isstring = isstring
-
-local function schema_key(key)
-  return 'schemas/'..Flux.schema..'/'..game.GetMap()..'/'..key
-end
-
-local function with_extension(key, extension)
-  if !File.ext(key) then
-    return key..extension
-  end
-
-  return key
-end
+local istable = istable
 
 if SERVER then
-  --- Saves a table to 'settings/flux/' in the game folder as JSON. The '.json' extension
-  -- is added if the key does not have one. Does nothing unless the value is a table.
-  -- @param key [String name of the file, can include folders]
-  -- @param value [Map data to save]
-  function Data.save(key, value)
-    if !isstring(key) or !istable(value) then return end
+  --- Copies of the tables loaded from the database and saved since, by map and key, the entries of
+  -- every map under ''.
+  -- @return [Map map name to a Map of key to table]
+  Data.entries = Data.entries or {}
 
-    File.write('settings/flux/'..with_extension(key, '.json'), util.TableToJSON(value))
+  --- The keys of the entries whose last write to the database has failed, by map, which
+  -- `Data.flush` writes again.
+  -- @return [Map map name to a Map of key to true]
+  Data.failed_keys = Data.failed_keys or {}
+
+  --- Returns the entries of a map.
+  -- @param map [String map name, '' for the entries of every map]
+  -- @return [Map key to table]
+  local function entries_of(map)
+    local entries = Data.entries[map]
+
+    if !entries then
+      entries = {}
+      Data.entries[map] = entries
+    end
+
+    return entries
   end
 
-  --- Loads a table saved with Data.save from 'settings/flux/'. Prints an error in development
-  -- mode if the file does not exist and no default is specified.
-  -- @param key [String name of the file, '.json' is added if it has no extension]
-  -- @param default=nil [Any returned if the file does not exist or does not hold valid JSON]
-  -- @return [Map the loaded data, or the default]
-  function Data.load(key, default)
+  --- Writes the row of an entry as the memory holds it, with an upsert on its map and key, or
+  -- deletes the row when the memory has no table for it. A write that fails is done again by
+  -- `Data.flush`.
+  -- @param map [String map name, '' for the entries of every map]
+  -- @param key [String]
+  local function write_entry(map, key)
+    local failed_keys = Data.failed_keys[map]
+
+    if !failed_keys then
+      failed_keys = {}
+      Data.failed_keys[map] = failed_keys
+    end
+
+    local function written()
+      failed_keys[key] = nil
+    end
+
+    local function failed()
+      failed_keys[key] = true
+    end
+
+    local value = entries_of(map)[key]
+
+    if value == nil then
+      DataEntry:where({ map = map, data_key = key }):delete_all(written, failed)
+
+      return
+    end
+
+    DataEntry:upsert({ map = map, data_key = key, value = value },
+      { unique_by = { 'map', 'data_key' }, returning = false }, written, failed)
+  end
+
+  local function save_entry(map, key, value)
+    if !isstring(key) or !istable(value) then return end
+
+    entries_of(map)[key] = table.Copy(value)
+
+    write_entry(map, key)
+  end
+
+  local function load_entry(map, key, default)
     if !isstring(key) then return end
 
-    key = with_extension(key, '.json')
+    local value = entries_of(map)[key]
 
-    local path = 'settings/flux/'..key
-
-    if file.Exists(path, 'GAME') then
-      return util.JSONToTable(File.read(path) or '') ?? default
+    if value != nil then
+      return istable(value) ? table.Copy(value) : value
     elseif default != nil then
       return default
     elseif Flux.development then
@@ -62,18 +105,100 @@ if SERVER then
     end
   end
 
-  --- Deletes a file saved with Data.save from 'settings/flux/', if it exists.
-  -- @param key [String name of the file, '.json' is added if it has no extension]
-  function Data.delete(key)
+  local function delete_entry(map, key)
     if !isstring(key) then return end
 
-    local path = 'settings/flux/'..with_extension(key, '.json')
+    entries_of(map)[key] = nil
 
-    if file.Exists(path, 'GAME') then
-      File.delete(path)
+    write_entry(map, key)
+  end
+
+  --- Loads the entries of every map and of the current map from the database. Flow calls it in
+  -- its `ActiveRecordReady` handler, while the adapter is in sync mode. Serverside only.
+  -- @param on_error=nil [Function called with the error text if the entries could not be read;
+  --   they stay unloaded then]
+  function Data.load_entries(on_error)
+    local map = game.GetMap()
+
+    DataEntry:where({ map = { '', map } }):get(function(records)
+      local entries = { [''] = {}, [map] = {} }
+
+      for _, record in ipairs(records) do
+        entries[record.map][record.data_key] = record.value
+      end
+
+      Data.entries = entries
+    end):on_error(on_error):fetch()
+  end
+
+  --- Writes again the entries whose last write has failed. Called by `Flux.save_data`.
+  -- Serverside only.
+  function Data.flush()
+    for map, failed_keys in pairs(Data.failed_keys) do
+      for _, key in ipairs(table.GetKeys(failed_keys)) do
+        write_entry(map, key)
+      end
     end
   end
+
+  --- Saves a table under a key shared by every map, in memory and in its row of the database,
+  -- which is written at once. Does nothing unless the value is a table.
+  -- @param key [String]
+  -- @param value [Map data to save, copied]
+  function Data.save(key, value)
+    save_entry('', key, value)
+  end
+
+  --- Loads a table saved with Data.save. Prints an error in development mode if nothing is saved
+  -- under the key and no default is specified.
+  -- @param key [String]
+  -- @param default=nil [Any returned if nothing is saved under the key]
+  -- @return [Map a copy of the saved data, or the default]
+  function Data.load(key, default)
+    return load_entry('', key, default)
+  end
+
+  --- Deletes the table saved under a key with Data.save, if there is one.
+  -- @param key [String]
+  function Data.delete(key)
+    delete_entry('', key)
+  end
+
+  --- Saves a table under a key of the current map.
+  -- @param key [String]
+  -- @param value [Map data to save, copied]
+  -- @see [Data.save]
+  function Data.save_map(key, value)
+    save_entry(game.GetMap(), key, value)
+  end
+
+  --- Loads a table saved under a key of the current map.
+  -- @param key [String]
+  -- @param default=nil [Any returned if nothing is saved under the key]
+  -- @return [Map a copy of the saved data, or the default]
+  -- @see [Data.load]
+  function Data.load_map(key, default)
+    return load_entry(game.GetMap(), key, default)
+  end
+
+  --- Deletes the table saved under a key of the current map, if there is one.
+  -- @param key [String]
+  function Data.delete_map(key)
+    delete_entry(game.GetMap(), key)
+  end
 else
+  local function with_extension(key)
+    if !File.ext(key) then
+      return key..'.dat'
+    end
+
+    return key
+  end
+
+  local function map_key(key)
+    return 'schemas/'..Flux.schema..'/'..game.GetMap()..'/'..key
+  end
+
   --- Saves a table to the 'flux' folder inside the client's 'data' folder as JSON. The '.dat'
   -- extension is added if the key does not have one. Does nothing unless the value is a table.
   -- @param key [String name of the file, can include folders]
@@ -81,7 +206,7 @@ else
   function Data.save(key, value)
     if !isstring(key) or !istable(value) then return end
 
-    file.Write('flux/'..with_extension(key, '.dat'), util.TableToJSON(value))
+    file.Write('flux/'..with_extension(key), util.TableToJSON(value))
   end
 
   --- Loads a table saved with Data.save from the 'flux' data folder. Prints an error
@@ -92,7 +217,7 @@ else
   function Data.load(key, default)
     if !isstring(key) then return end
 
-    key = with_extension(key, '.dat')
+    key = with_extension(key)
 
     local path = 'flux/'..key
 
@@ -119,59 +244,59 @@ else
   function Data.delete(key)
     if !isstring(key) then return end
 
-    local path = 'flux/'..with_extension(key, '.dat')
+    local path = 'flux/'..with_extension(key)
 
     if file.Exists(path, 'DATA') then
       file.Delete(path)
     end
   end
+
+  --- Saves a table to the data folder of the current schema and map. Clientside variant.
+  -- @param key [String]
+  -- @param value [Map data to save]
+  -- @see [Data.save]
+  function Data.save_map(key, value)
+    Data.save(map_key(key), value)
+  end
+
+  --- Loads a table from the data folder of the current schema and map. Clientside variant.
+  -- @param key [String]
+  -- @param default=nil [Any returned if the file does not exist]
+  -- @return [Map the loaded data, or the default]
+  -- @see [Data.load]
+  function Data.load_map(key, default)
+    return Data.load(map_key(key), default)
+  end
+
+  --- Deletes a file from the data folder of the current schema and map. Clientside variant.
+  -- @param key [String]
+  function Data.delete_map(key)
+    Data.delete(map_key(key))
+  end
 end
 
---- Saves a table to the data folder of the current schema and map.
+--- Saves plugin data. It is stored separately for every map.
 -- @param key [String]
 -- @param value [Map data to save]
--- @see [Data.save]
-function Data.save_schema(key, value)
-  Data.save(schema_key(key), value)
-end
-
---- Loads a table from the data folder of the current schema and map.
--- @param key [String]
--- @param default=nil [Any returned if the file does not exist]
--- @return [Map the loaded data, or the default]
--- @see [Data.load]
-function Data.load_schema(key, default)
-  return Data.load(schema_key(key), default)
-end
-
---- Deletes a file from the data folder of the current schema and map.
--- @param key [String]
-function Data.delete_schema(key)
-  Data.delete(schema_key(key))
-end
-
---- Saves plugin data. It is stored separately for every schema and map.
--- @param key [String]
--- @param value [Map data to save]
--- @see [Data.save]
+-- @see [Data.save_map]
 function Data.save_plugin(key, value)
-  Data.save_schema('plugins/'..key, value)
+  Data.save_map('plugins/'..key, value)
 end
 
---- Loads plugin data saved with Data.save_plugin for the current schema and map.
+--- Loads plugin data saved with Data.save_plugin for the current map.
 -- ```
 -- local loaded = Data.load_plugin('3d_texts', {})
 -- ```
 -- @param key [String]
 -- @param default=nil [Any returned if nothing has been saved yet]
 -- @return [Map the loaded data, or the default]
--- @see [Data.load]
+-- @see [Data.load_map]
 function Data.load_plugin(key, default)
-  return Data.load_schema('plugins/'..key, default)
+  return Data.load_map('plugins/'..key, default)
 end
 
---- Deletes plugin data saved with Data.save_plugin for the current schema and map.
+--- Deletes plugin data saved with Data.save_plugin for the current map.
 -- @param key [String]
 function Data.delete_plugin(key)
-  Data.delete_schema('plugins/'..key)
+  Data.delete_map('plugins/'..key)
 end

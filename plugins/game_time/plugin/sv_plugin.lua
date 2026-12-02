@@ -2,16 +2,13 @@
 -- the 'game_time_start' config, networks it, keeps it on the real time of the server when
 -- the 'game_time_real_time' config asks for that, follows the changes of its configs, sets it
 -- on request and saves it.
--- The game time is saved for the schema as a whole rather than for every map, so that the
--- calendar carries on when the map changes.
+-- The game time is saved under the 'game_time' key of `Data`, which every map shares, so that
+-- the calendar carries on when the map changes; servers that share a database share it too,
+-- and the last one to save it wins.
 
 local default_start = '2020-01-01 08:00'
 local default_minute_length = 60
 local real_time_tolerance = 2
-
-local function data_key()
-  return 'schemas/'..Flux.get_schema_folder()..'/game_time'
-end
 
 --- Converts the length of a game minute to the speed of the game clock.
 -- @param minute_length [Number real seconds a game minute lasts, as set in the
@@ -137,7 +134,7 @@ function GameTime:set(timestamp)
   return true
 end
 
---- Writes the current game time to the data of the schema, as a date and a time of day.
+--- Writes the current game time to the 'game_time' data entry, as a date and a time of day.
 -- Nothing is written while the clock follows the real time of the server, so the game time
 -- that was saved before stays there for when the 'game_time_real_time' config is turned off
 -- again.
@@ -148,7 +145,7 @@ function GameTime:save()
 
   local date = self:get_date()
 
-  Data.save(data_key(), {
+  Data.save('game_time', {
     year = date.year,
     month = date.month,
     day = date.day,
@@ -158,11 +155,11 @@ function GameTime:save()
   })
 end
 
---- Reads the game time that `GameTime:save` has written for the schema.
+--- Reads the game time that `GameTime:save` has written.
 -- @return [Number game seconds since midnight of 1 January 1970, or nil if nothing has been
 --   saved yet or the saved date cannot be read]
 function GameTime:load()
-  local saved = Data.load(data_key(), {})
+  local saved = Data.load('game_time', {})
 
   if !istable(saved) then return end
 

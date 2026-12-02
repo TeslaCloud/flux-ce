@@ -1,8 +1,10 @@
 --- Config stores the settings of the server under string keys and shares them with clients.
 -- The server owns the values: `Config.set` changes one, runs the ConfigChanged hook and sends
 -- the new value to every player who may see it, and `Config.get` reads one on either side.
--- `Config.save` and `Config.load` keep the values changed in game in the 'config' data file,
--- and `Config.import` sets them from a YAML file. `Config.read` reads config definitions
+-- The values changed in game are rows of the `config_entries` table of the database (the
+-- `ConfigEntry` model): `Config.load` reads them when the database has started up, and
+-- `Config.change` and `Config.reset` write the row of the config they change at once.
+-- `Config.import` sets values from a YAML file. `Config.read` reads config definitions
 -- (default values, names, descriptions and editor types) from YAML, out of which the client
 -- builds the categories of the config menu.
 --
@@ -16,7 +18,7 @@
 -- Besides `hidden` (the value is never sent to clients) a definition can carry three flags:
 --
 -- * `static`: the config cannot be changed in game. Its value comes from the YAML files and
---   from the code only, a value saved in the data file is ignored.
+--   from the code only, a value stored in the database is ignored.
 -- * `private`: the value is only sent to the players who may edit configs (see
 --   `Config.can_manage`) and `Config.display_value` masks it. The default value is part of
 --   the definition and stays public.
@@ -200,8 +202,7 @@ end
 
 --- Checks whether a config is private. The value of a private config is only sent to the
 -- players who may edit configs and is masked by `Config.display_value`.
--- A config that has no definition in this session, for instance because it was loaded from
--- the data file while its plugin is disabled, is judged by the flag that was saved with it.
+-- A config that has no definition is judged by the flag of its stored data.
 -- @param key [String config key]
 -- @return [Boolean]
 function Config.is_private(key)
@@ -464,10 +465,10 @@ if SERVER then
     end
   end
 
-  --- Gives a value read from the data file the shape of the value it replaces. Colors lose
-  -- their metatable when they are saved as JSON, this turns them back into colors.
+  --- Gives a value read from the database the shape of the value it replaces. Colors lose
+  -- their metatable when they are stored as JSON, this turns them back into colors.
   -- @param current [Any value the config has before loading]
-  -- @param loaded [Any value read from the data file]
+  -- @param loaded [Any value read from the database]
   -- @return [Any the loaded value, as a Color if the current value is one]
   local function restore_value(current, loaded)
     if IsColor(current) and istable(loaded) and !IsColor(loaded) then
@@ -479,75 +480,121 @@ if SERVER then
     return loaded
   end
 
-  --- Loads the configs changed in game from the 'config' data file and puts them over the
-  -- stored ones. Serverside only. This is where the pending value of a config that needs a
-  -- restart takes effect. A saved value is skipped if it was neither changed with
-  -- `Config.change` nor is pending, if the config is static, or if it does not pass
-  -- `Config.validate`, so that the files and the definition decide every other value. A saved
-  -- config that is not stored at all, such as one of a plugin that is not loaded, is added the
-  -- way it was saved and is saved again.
-  -- @return [Map all stored configs]
-  function Config.load()
-    local loaded = Data.load('config', {})
+  --- Whether the configs changed in game have been loaded from the database, see `Config.load`.
+  -- Serverside only.
+  -- @return [Boolean]
+  Config.loaded = Config.loaded == true
 
-    if !istable(loaded) then
-      return stored
+  --- The keys of the configs whose last write to the database has failed, which `Config.flush`
+  -- writes again. Serverside only.
+  -- @return [Map config key to true]
+  Config.failed_keys = Config.failed_keys or {}
+
+  --- Writes the row of a config as it stands, with an upsert on its key: its value if it has been
+  -- changed in game and its pending value if it has one. A config that has neither has its row
+  -- deleted. A write that fails is done again by `Config.flush`.
+  -- @param key [String config key]
+  local function write_entry(key)
+    local failed_keys = Config.failed_keys
+    local entry = stored[key]
+
+    local function written()
+      failed_keys[key] = nil
     end
 
-    for key, saved in pairs(loaded) do
-      if !istable(saved) or !(saved.changed or saved.pending) then continue end
-
-      local entry = stored[key]
-      local value = saved.value
-
-      if saved.pending then
-        value = saved.pending_value
-      end
-
-      if !entry then
-        saved.value = value
-        saved.pending = nil
-        saved.pending_value = nil
-
-        stored[key] = saved
-        cache[key] = value
-
-        Plugin.call('ConfigChanged', key, nil, value)
-      elseif !Config.is_static(key) then
-        local valid, converted = Config.validate(key, value)
-
-        if valid then
-          local old_value = entry.value
-
-          value = restore_value(old_value, converted)
-
-          entry.value = value
-          entry.changed = saved.changed
-          entry.pending = nil
-          entry.pending_value = nil
-
-          cache[key] = value
-
-          Plugin.call('ConfigChanged', key, old_value, value)
-        end
-      end
+    local function failed()
+      failed_keys[key] = true
     end
 
-    return stored
+    if !entry or !(entry.changed or entry.pending) then
+      ConfigEntry:where('config_key', key):delete_all(written, failed)
+
+      return
+    end
+
+    local value, pending_value = ActiveRecord.null, ActiveRecord.null
+
+    if entry.changed and entry.value != nil then
+      value = entry.value
+    end
+
+    if entry.pending and entry.pending_value != nil then
+      pending_value = entry.pending_value
+    end
+
+    ConfigEntry:upsert({
+      config_key = key,
+      value = value,
+      pending = entry.pending == true,
+      pending_value = pending_value
+    }, { unique_by = 'config_key', returning = false }, written, failed)
   end
 
-  --- Writes the configs that have been changed in game or have a pending value to the 'config'
-  -- data file. Serverside only.
-  function Config.save()
-    local changed = {}
+  --- Puts the value of a loaded row over a stored config, unless the config is static or the
+  -- value does not pass `Config.validate`. A pending value takes the place of the value.
+  -- @param key [String config key]
+  -- @param record [ConfigEntry]
+  local function apply_entry(key, record)
+    local entry = stored[key]
 
-    for key, entry in pairs(stored) do
-      if entry.changed or entry.pending then
-        changed[key] = entry
-      end
+    if !entry or Config.is_static(key) then return end
+
+    local value = record.value
+
+    if record.pending then
+      value = record.pending_value
     end
 
-    Data.save('config', changed)
+    local valid, converted = Config.validate(key, value)
+
+    if !valid then return end
+
+    local old_value = entry.value
+
+    value = restore_value(old_value, converted)
+
+    entry.value = value
+    entry.changed = record.value != nil or nil
+    entry.pending = nil
+    entry.pending_value = nil
+
+    cache[key] = value
+
+    Plugin.call('ConfigChanged', key, old_value, value)
+  end
+
+  --- Loads the configs changed in game from the database and puts them over the stored ones.
+  -- Serverside only. Flow calls it in its `ActiveRecordReady` handler, while the adapter is in
+  -- sync mode. This is where the pending value of a config that needs a restart takes effect,
+  -- after which its row is written again without it. A row is skipped if its config is static
+  -- or its value does not pass `Config.validate`, so that the files and the definition decide
+  -- the value; the row of a config that is not stored at all, such as one of a plugin that is
+  -- not loaded, is left as it is. `Config.change` and `Config.reset` refuse to change a config
+  -- until the rows have loaded, since the load would overwrite its row.
+  -- @param on_error=nil [Function called with the error text if the rows could not be read;
+  --   the configs stay unloaded then]
+  function Config.load(on_error)
+    ConfigEntry:all():get(function(records)
+      Config.loaded = true
+
+      for _, record in ipairs(records) do
+        local key = record.config_key
+
+        apply_entry(key, record)
+
+        if record.pending and stored[key] then
+          write_entry(key)
+        end
+      end
+    end):on_error(on_error):fetch()
+  end
+
+  --- Writes again the configs whose last write has failed. Called by `Flux.save_data`.
+  -- Serverside only.
+  function Config.flush()
+    for _, key in ipairs(table.GetKeys(Config.failed_keys)) do
+      write_entry(key)
+    end
   end
 
   --- Checks whether a player may be sent the value of a config.
@@ -662,8 +709,9 @@ if SERVER then
   -- checking that the player may edit configs (see `Config.can_manage`). Unlike `Config.set`
   -- it refuses unknown and static configs, runs the value through `Config.validate` and
   -- honors the needs_restart flag: the value of such a config is not applied but stored as
-  -- pending, saved to the data file at once and applied by `Config.load` the next time the
-  -- server starts or changes the map.
+  -- pending and applied by `Config.load` the next time the server starts or changes the map.
+  -- The row of the config in the database is written at once. A change is refused until the
+  -- configs changed in game have been loaded (see `Config.load`).
   -- ```
   -- local success, result, pending = Config.change(key, value)
   --
@@ -687,6 +735,10 @@ if SERVER then
       return false, 'error.config.static'
     end
 
+    if !Config.loaded then
+      return false, 'error.config.not_loaded'
+    end
+
     local valid, result = Config.validate(key, value)
 
     if !valid then
@@ -700,8 +752,7 @@ if SERVER then
       entry.pending_value = result
 
       send_pending(nil, key)
-
-      Config.save()
+      write_entry(key)
 
       return true, result, true
     end
@@ -712,11 +763,10 @@ if SERVER then
     entry.pending_value = nil
 
     Config.set(key, result)
+    write_entry(key)
 
     if had_pending then
       send_pending(nil, key)
-
-      Config.save()
     end
 
     return true, result, false
@@ -725,10 +775,11 @@ if SERVER then
   --- Puts a config back into the state of one that was never changed in game. Serverside only.
   -- The config takes the value its files give it, the one `Config.import` last set from
   -- `settings.yml` or the schema's .yml file, else the default of its definition, and loses its
-  -- changed mark, so the next `Config.save` leaves it out and it follows its files and its
-  -- definition from then on. Static configs are refused. For a config that needs a restart that
-  -- value becomes pending and takes effect the next time the server starts; otherwise it is set
-  -- at once, which tells the players and runs ConfigChanged like a change does.
+  -- changed mark and its row in the database, so it follows its files and its definition from
+  -- then on. Static configs are refused, and so is every config until the configs changed in
+  -- game have been loaded. For a config that needs a restart that value becomes pending, kept in
+  -- the row, and takes effect the next time the server starts; otherwise it is set at once,
+  -- which tells the players and runs ConfigChanged like a change does.
   -- @param key [String config key]
   -- @return [Boolean whether the config was reset, Any the value it takes or the language
   --   phrase of the error, Boolean true if the value is pending and takes effect after a
@@ -743,6 +794,10 @@ if SERVER then
 
     if Config.is_static(key) then
       return false, 'error.config.static'
+    end
+
+    if !Config.loaded then
+      return false, 'error.config.not_loaded'
     end
 
     local definition = definitions[key]
@@ -765,8 +820,7 @@ if SERVER then
       entry.pending_value = value
 
       send_pending(nil, key)
-
-      Config.save()
+      write_entry(key)
 
       return true, value, true
     end
@@ -775,11 +829,10 @@ if SERVER then
     entry.pending_value = nil
 
     Config.set(key, value)
+    write_entry(key)
 
     if had_pending then
       send_pending(nil, key)
-
-      Config.save()
     end
 
     return true, value, false

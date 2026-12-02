@@ -122,7 +122,7 @@ function MapCleaner:should_remove(entity, matched)
   end
 
   --- Called on the server for every entity created by the map while the map is being
-  -- cleaned, which happens once the map has loaded and after every map cleanup, to decide
+  -- cleaned, which happens when the framework loads its data and after every map cleanup, to decide
   -- whether the entity is removed. It is not called for entities that were not created by
   -- the map nor for weapons carried by a player: those are never removed.
   -- @param entity [Entity The entity of the map that is being looked at]
@@ -141,7 +141,7 @@ end
 
 --- Removes the unwanted entities of the map: every entity created by the map for which
 -- `MapCleaner:should_remove` says so. Runs the MapCleaned hook when done. Serverside only.
--- The plugin calls this once the map has loaded and after every map cleanup.
+-- The plugin calls this when the framework loads its data and after every map cleanup.
 -- @return [Number how many entities have been removed]
 function MapCleaner:clean()
   local patterns = self:get_patterns()
@@ -171,7 +171,7 @@ function MapCleaner:clean()
 
   Flux.dev_print('Map Cleaner: removed '..count..' map entities.')
 
-  --- Called on the server after the map has been cleaned, that is once the map has loaded
+  --- Called on the server after the map has been cleaned, that is when the framework loads its data
   -- and after every map cleanup. The removed entities are still being deleted by the engine
   -- at this point and are gone on the next tick. A schema can use it to put its own
   -- entities in place of what was removed.

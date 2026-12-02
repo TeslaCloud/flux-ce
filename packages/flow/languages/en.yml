@@ -55,6 +55,8 @@ en:
       not_a_table: The value of this config has to be a list!
       not_a_color: The value of this config has to be a color!
       no_default: This config has no default value!
+      not_loaded: "The configs changed in game have not been loaded from the database yet!"
+    data_not_loaded: "The server is still loading its data, please try again in a moment."
     invalid_time: "'{time}' could not be interpreted as time!"
     invalid_value: "You specified an invalid argument value!"
     invalid_amount: You specified an invalid amount!

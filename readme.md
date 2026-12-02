@@ -43,7 +43,7 @@ docker stop flux
 docker start -ai flux
 ```
 
-The SQLite database is kept in the `flux-sqlite` volume, which outlives the container. **Everything else that the server stores, such as the data files of Flux in `garrysmod/settings/flux`, is stored inside the container.** Removing the container (`docker rm flux`) deletes it, so use `docker start` rather than a second `docker run` to bring your server back up.
+The SQLite database is kept in the `flux-sqlite` volume, which outlives the container. **Everything else that the server stores, such as its logs and Workshop downloads, is stored inside the container.** Removing the container (`docker rm flux`) deletes it, so use `docker start` rather than a second `docker run` to bring your server back up.
 
 The image always starts its schema. Anything you put after the image name replaces the other startup options, `+map gm_construct +maxplayers 64 -tickrate 30` (see [Starting the server](#starting-the-server)):
 

@@ -23,8 +23,9 @@
 -- `ActiveRecordReady` hook is run when startup is complete, with `ActiveRecord.up_to_date`
 -- telling whether the migrations were installed and run. `ActiveRecord.transaction` writes
 -- the statements of several models together or not at all, and `ActiveRecord.drain` waits for
--- the asynchronous statements that are still running. The library only exists on the server;
--- the client gets a stub of `ActiveRecord::Base`.
+-- the asynchronous statements that are still running. `ActiveRecord.null` stands for NULL among
+-- the values of a map. The library only exists on the server; the client gets a stub of
+-- `ActiveRecord::Base`.
 -- @module [ActiveRecord]
 
 local PACKAGE = PACKAGE
@@ -43,6 +44,16 @@ ActiveRecord.metadata     = ActiveRecord.metadata or {
 -- see ActiveRecord.on_connected. False until the database has connected.
 -- @return [Boolean]
 ActiveRecord.up_to_date = ActiveRecord.up_to_date == true
+
+--- Stands for NULL among the column values of a map, where nil cannot be stored: a column given
+-- it is written as NULL by `upsert`, `upsert_all` and `update_all`, and `where` matches the rows
+-- in which the column is NULL.
+-- ```
+-- ConfigEntry:upsert({ config_key = key, pending = false, pending_value = ActiveRecord.null },
+--   { unique_by = 'config_key' })
+-- ```
+-- @return [Map]
+ActiveRecord.null = ActiveRecord.null or setmetatable({}, { __tostring = || -> 'NULL' })
 
 include 'inflector/inflector.lua'
 include 'inflector/inflections.lua'

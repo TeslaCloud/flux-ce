@@ -214,15 +214,17 @@ do
     integer = true, bigint = true, float = true, decimal = true, primary_key = true
   }
 
+  local null = ActiveRecord.null
+
   --- Converts a Lua value to the form in which it is written to the database.
   -- @param val [Any]
   -- @param type [String abstract column type]
   -- @return [Number/String 0 or 1 for 'boolean' columns, the JSON text of the value for 'json'
   --   columns, a number as it is for numeric columns and in its exact text form (see
   --   ActiveRecord.number_to_sql) for the others, otherwise the value converted to a string;
-  --   nil if the value is nil]
+  --   nil if the value is nil or ActiveRecord.null]
   function ActiveRecord.type_to_db(val, type)
-    if val == nil then return end
+    if val == nil or val == null then return end
 
     local conv = reverse_converters[type]
 

@@ -19,8 +19,8 @@
 -- and the client ones are in the `sv_` and `cl_` hook files.
 
 --- Removes unused sandbox hooks and, on the server, imports the configuration from the
--- settings, loads the config, connects to the database and registers the Discord webhooks.
--- Runs the PostInitialize hook when done.
+-- settings, connects to the database and registers the Discord webhooks. Runs the
+-- PostInitialize hook when done.
 function GM:Initialize()
   hook.Remove('PostDrawEffects', 'RenderWidgets')
   hook.Remove('PlayerTick', 'TickWidgets')
@@ -39,8 +39,6 @@ function GM:Initialize()
       Config.import(config_data, CONFIG_FLUX)
     end
 
-    Config.load()
-
     ActiveRecord.establish_connection(ActiveRecord.db_settings)
 
     if istable(webhooks) then
@@ -58,8 +56,12 @@ function GM:Initialize()
 
   --- Called at the end of the gamemode's `Initialize` handler, on both realms. Plugins
   -- implement this rather than `Initialize`, whose plugin handlers run before the gamemode's.
-  -- On the server the config has been loaded, the connection to the database has been
-  -- started and the Discord webhooks from the settings have been registered by then.
+  -- On the server the configuration of the settings has been imported, the connection to the
+  -- database has been started and the Discord webhooks from the settings have been registered
+  -- by then. The configs changed in game are loaded once the database has started up (see
+  -- `Config.load`), which on SQLite and PostgreSQL happens before this hook and on MySQL
+  -- usually after it, so a handler that reads a config that can be changed in game belongs in
+  -- `LoadData` or later.
   hook.Run('PostInitialize')
 end
 

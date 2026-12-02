@@ -12,12 +12,11 @@
 -- level has earned minus the points already spent, never less than zero.
 --
 -- The server level grows with the real time since the plugin first ran on the server, which
--- the server keeps together with the last server level it has seen in the
--- 'schemas/<schema folder>/levels' data file (see `Data.save`), shared by every map of the
--- schema so that a map change keeps the server level. The server networks the time of that
--- first run and the server level to every player in the public 'levels_first_boot' and
--- 'levels_server_level' networked globals. The client takes the server level from there and
--- works out how far it is into it with its own clock.
+-- the server keeps together with the last server level it has seen in the 'levels' data entry
+-- (see `Data.save`), shared by every map so that a map change keeps the server level. The
+-- server networks the time of that first run and the server level to every player in the
+-- public 'levels_first_boot' and 'levels_server_level' networked globals. The client takes the
+-- server level from there and works out how far it is into it with its own clock.
 --
 -- This file is included before sh_plugin.lua, which is why it is the one that makes the
 -- plugin available as the `Levels` global.
@@ -537,24 +536,17 @@ if SERVER then
     return true
   end
 
-  --- Returns the key of the data file of the server level: 'schemas/<schema folder>/levels',
-  -- the same for every map of the schema.
-  -- @return [String key for `Data.save` and `Data.load`]
-  local function get_data_key()
-    return 'schemas/'..Flux.get_schema_folder()..'/levels'
-  end
-
   --- Loads the saved data of the server level of the schema.
   -- @return [Map first_boot (Number unix time) and level (Number last server level seen);
   --   empty if nothing was saved yet]
   local function read_server_data()
-    local data = Data.load(get_data_key(), {})
+    local data = Data.load('levels', {})
 
     return istable(data) and data or {}
   end
 
   local function save_server_data()
-    Data.save(get_data_key(), {
+    Data.save('levels', {
       first_boot = Levels.first_boot,
       level = Levels.last_server_level
     })

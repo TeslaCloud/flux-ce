@@ -1,7 +1,8 @@
 --- Server side of the gamemode hooks: the `GM` handlers that set players up when they join
 -- and spawn, decide their model, fall damage and respawn time, check the sandbox spawn
--- menu and physics gun against the Flux permissions, save the data periodically and when
--- the server shuts down, pass chat commands to the command interpreter and write the files
+-- menu and physics gun against the Flux permissions, load the data once the map and the
+-- database are ready, save it periodically, when the last player leaves and when the server
+-- shuts down, pass chat commands to the command interpreter and write the files
 -- that are sent to clients, and the `fl_save_pers` console command.
 -- Most of Flux's server-side hooks are run from here, including `PostPlayerSpawn`,
 -- `PlayerThink`, `PlayerOneSecond`, `GetPlayerFallDamage`, `PlayerCanTakeDamage` and the
@@ -44,19 +45,28 @@ function GM:CanPlayerSuicide(_actor)
   return false
 end
 
---- Registers the Flux tools with the tool gun and runs the LoadData and PostInitPostEntity hooks.
+--- Registers the Flux tools with the tool gun, loads the data of the server if the database
+-- has started up already (see `Flux.load_data`) and runs the PostInitPostEntity hook.
 function GM:InitPostEntity()
   self:SynchronizeTools()
 
-  --- Called once the map's entities have been created, for plugins to load their saved
-  -- data. Runs on both realms, from the server-side and from the client-side
-  -- `InitPostEntity` handler of the gamemode. The counterpart of `SaveData`, which only
-  -- runs on the server.
-  hook.Run('LoadData')
-  --- Called at the end of the gamemode's `InitPostEntity` handler, right after `LoadData`,
-  -- on both realms. The Flux tools have been registered with the tool gun by then, and on
-  -- the client the `PLAYER` global has been set. Gamemode (`GM`) handlers are not called.
+  Flux.entities_created = true
+  Flux.load_data()
+
+  --- Called at the end of the gamemode's `InitPostEntity` handler, on both realms. The Flux
+  -- tools have been registered with the tool gun by then, and on the client the `PLAYER`
+  -- global has been set. On the client it follows `LoadData`; on the server `LoadData` waits
+  -- for the database as well, so the data may not have loaded yet (see `Flux.data_loaded`).
+  -- Gamemode (`GM`) handlers are not called.
   Plugin.call('PostInitPostEntity')
+end
+
+--- Loads the data of the server once the database has started up, if the map's entities have
+-- been created already (see `Flux.load_data`). Runs after the handlers of the plugins, so that
+-- the load handlers can rely on what those have done.
+function GM:DatabaseConnected()
+  Flux.database_started = true
+  Flux.load_data()
 end
 
 --- Sets up a newly connected player: assigns the flux_player class, restores their saved
@@ -223,7 +233,9 @@ function GM:PlayerDeathThink(actor)
 end
 
 --- Saves the data of the player unless their should_save_data field is false, tells all
--- clients about the disconnect and logs it, naming the player by their Steam name.
+-- clients about the disconnect and logs it, naming the player by their Steam name. When the
+-- last player leaves, saves the data with Flux.save_data and waits until the database has
+-- written it, since an empty server stops running its timers and the callbacks of its queries.
 -- @param actor [Player]
 function GM:PlayerDisconnected(actor)
   if actor.should_save_data != false then
@@ -233,6 +245,11 @@ function GM:PlayerDisconnected(actor)
   Cable.send(nil, 'fl_player_disconnected', actor:EntIndex())
 
   Log:notify('notification.player_disconnected', { player = actor:steam_name(), action = 'player_events' })
+
+  if player.GetCount() <= 1 then
+    Flux.save_data()
+    ActiveRecord.drain()
+  end
 end
 
 --- Clears the networked variables of the removed entity before passing the event on to the
@@ -547,15 +564,16 @@ end
 --- Writes the files that get sent to clients again after a Lua refresh.
 hook.Add('OnReloaded', 'WriteClientFiles', Flux.write_client_files)
 
---- Saves everything when the server shuts down or changes the map: runs Flux.save_data
--- and saves the data of every player, with the database adapter in sync mode, so that the
--- queries are done before the map unloads. Flux.shutting_down is true from the start, so
--- that the save handlers and the code which runs while the map unloads (an entity's
--- OnRemove, for example) can tell.
+--- Saves everything when the server shuts down or changes the map: waits for the queries
+-- that are still running, then runs Flux.save_data and saves the data of every player with
+-- the database adapter in sync mode, so that the queries are done before the map unloads.
+-- Flux.shutting_down is true from the start, so that the save handlers and the code which
+-- runs while the map unloads (an entity's OnRemove, for example) can tell.
 function GM:ShutDown()
   Flux.shutting_down = true
 
   if ActiveRecord.adapter then
+    ActiveRecord.drain()
     ActiveRecord.adapter:sync(true)
   end
 

@@ -1,5 +1,5 @@
 --- Entry point of the query builder. Each of its methods starts an `ActiveRecord::Query`
--- of one type (select, insert, update, delete, create, change, drop or truncate) on a
+-- of one type (select, insert, upsert, update, delete, create, change, drop or truncate) on a
 -- table; the query is then set up through its own methods and run with
 -- `ActiveRecord::Query#execute`. Models and the schema statements are built on top of it,
 -- so it is only needed directly for tables that have no model. The class is used as it
@@ -42,6 +42,14 @@ end
 -- @return [ActiveRecord::Query]
 function ActiveRecord.Database:insert(table_name)
   return ActiveRecord.Query.new(table_name, 'insert')
+end
+
+--- Starts an INSERT query on a table that updates the rows that hit a unique index, or leaves
+-- them alone, as ActiveRecord::Query#upsert sets it up.
+-- @param table_name [String]
+-- @return [ActiveRecord::Query]
+function ActiveRecord.Database:upsert(table_name)
+  return ActiveRecord.Query.new(table_name, 'upsert')
 end
 
 --- Starts an UPDATE query on a table.

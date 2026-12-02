@@ -120,7 +120,8 @@ local function run_queued(adapter, body, on_commit, on_rollback)
 end
 
 --- Runs a function whose statements are committed together, or rolled back together. The
--- function issues its statements at once (model saves and destroys, `update_all`, `delete_all`)
+-- function issues its statements at once (model saves and destroys, `upsert`, `upsert_all`,
+-- `update_all`, `delete_all`)
 -- and does not wait for their results. No statement of other code is sent inside the
 -- transaction, and none of the function's is sent outside of it. An error raised by the
 -- function rolls the transaction back; a transaction started inside the function raises an
@@ -135,7 +136,10 @@ end
 --
 -- A statement that needs the result of another one (the id of an insert) does not belong in
 -- the same transaction, and neither does saving a record with loaded children or a model with
--- a 'uniqueness' validation, which query before they write.
+-- a 'uniqueness' validation, which query before they write. `find_or_create_by` and
+-- `create_or_find_by` query before they write as well: they work in the transactions that run
+-- while the server waits and raise an error in one that PostgreSQL runs without waiting. A row
+-- found by a unique key is written with `upsert`, which needs no id.
 -- ```
 -- ActiveRecord.transaction(function()
 --   buyer_record:save()

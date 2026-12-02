@@ -74,6 +74,19 @@ function ActiveRecord.Adapters.Abstract:supports_ddl_transactions()
   return false
 end
 
+--- Checks whether an insert can return columns of the rows it has written (RETURNING).
+-- @return [Boolean false, unless overridden by the adapter]
+function ActiveRecord.Adapters.Abstract:supports_insert_returning()
+  return false
+end
+
+--- Checks whether an insert can name the unique index whose conflicts it resolves (ON
+-- CONFLICT with columns).
+-- @return [Boolean false, unless overridden by the adapter]
+function ActiveRecord.Adapters.Abstract:supports_insert_conflict_target()
+  return false
+end
+
 --- Starts a transaction.
 -- @param callback=nil [Function called once the database has started it]
 -- @param error_callback=nil [Function called with the error text if it could not be started]
@@ -321,6 +334,23 @@ end
 --- Stops watching the queries that #raw_query is given, see #watch_queries.
 function ActiveRecord.Adapters.Abstract:stop_watching_queries()
   self._watch = nil
+end
+
+--- Runs a function whose queries the current watch leaves out (see #watch_queries), so that a
+-- failure that the function expects and handles does not fail the transaction.
+-- @param callback [Function]
+function ActiveRecord.Adapters.Abstract:unwatched(callback)
+  local watch = self._watch
+
+  self._watch = nil
+
+  local success, exception = pcall(callback)
+
+  self._watch = watch
+
+  if !success then
+    error(exception, 0)
+  end
 end
 
 --- Counts the asynchronous queries that the adapter has started and that have not reported

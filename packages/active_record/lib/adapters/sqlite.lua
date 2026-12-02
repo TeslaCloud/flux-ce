@@ -27,12 +27,18 @@ ActiveRecord.Adapters.Sqlite.types = {
 
 ActiveRecord.Adapters.Sqlite._sql_syntax = 'sqlite'
 
---- Turns on the enforcement of foreign keys and calls the callback right away, since the
--- SQLite database built into Garry's Mod needs no connection. Rows that broke a foreign key
+--- Reads the version of SQLite, turns on the enforcement of foreign keys and calls the callback
+-- right away, since the SQLite database built into Garry's Mod needs no connection. Rows that broke a foreign key
 -- before stay as they are; only the rows written from then on are checked.
 -- @param _settings [Map database settings; unused]
 -- @param on_connected=nil [Function called with the adapter]
 function ActiveRecord.Adapters.Sqlite:connect(_settings, on_connected)
+  local major, minor = tostring(sql.QueryValue('SELECT sqlite_version()')):match('^(%d+)%.(%d+)')
+
+  major, minor = tonumber(major) or 0, tonumber(minor) or 0
+
+  self._insert_returning = major > 3 or (major == 3 and minor >= 35)
+
   self:enable_foreign_keys()
 
   if isfunction(on_connected) then on_connected(self) end
@@ -145,6 +151,19 @@ end
 --- Checks whether the adapter talks to an SQLite database.
 -- @return [Boolean always true]
 function ActiveRecord.Adapters.Sqlite:is_sqlite()
+  return true
+end
+
+--- Checks whether an insert can return columns of the rows it has written, which SQLite can
+-- from version 3.35 on, as the version read when the adapter connected tells.
+-- @return [Boolean]
+function ActiveRecord.Adapters.Sqlite:supports_insert_returning()
+  return self._insert_returning == true
+end
+
+--- SQLite inserts can name the unique index whose conflicts they resolve.
+-- @return [Boolean always true]
+function ActiveRecord.Adapters.Sqlite:supports_insert_conflict_target()
   return true
 end
 

@@ -31,8 +31,8 @@
 -- `levels_server_days_per_level` config (7 days), and every level from there on the
 -- `levels_server_ramp_days` config (1 day) more than the one before, so level 4 takes 8 days
 -- and level 5 9 days; it never goes past `levels_max_level`. The time of the first run is
--- kept in a data file of the schema, the same for all of its maps, so a map change keeps the
--- server level.
+-- kept in the 'levels' data entry, the same for all maps, so a map change keeps the server
+-- level.
 -- `Levels.get_server_level` and the `serverlevel get` command show the level, the
 -- `serverlevel set` command and `Levels.set_server_level` change it, and `ServerLevelChanged` reports every
 -- change. Experience cannot take a character past the level cap, the server level plus the

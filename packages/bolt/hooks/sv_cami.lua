@@ -6,7 +6,8 @@
 local hooks = {}
 
 --- Applies the mode of `bolt_external_admin` with `Bolt:setup_cami`, once the configs of
--- the server, the schema and the data file are loaded.
+-- the server and the schema are imported. The config is static, so the database holds no
+-- value for it.
 function hooks:PostInitialize()
   Bolt:setup_cami()
 end

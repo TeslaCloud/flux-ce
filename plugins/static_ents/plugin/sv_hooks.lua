@@ -17,10 +17,10 @@ local whitelisted_ents = StaticEnts.whitelisted_ents or {
 }
 StaticEnts.whitelisted_ents = whitelisted_ents
 
---- Runs the PersistenceLoad hook once the map's entities have been created.
-function StaticEnts:InitPostEntity()
-  --- Sandbox's `PersistenceLoad` hook, run by the plugin in place of Sandbox once the map's
-  -- entities have been created and again after a map cleanup.
+--- Runs the PersistenceLoad hook when the framework loads its data.
+function StaticEnts:LoadData()
+  --- Sandbox's `PersistenceLoad` hook, run by the plugin in place of Sandbox when the
+  -- framework loads its data (`LoadData`) and again after a map cleanup.
   -- Handlers spawn what they have saved; the plugin's own handler loads the static entities.
   hook.Run('PersistenceLoad')
 end

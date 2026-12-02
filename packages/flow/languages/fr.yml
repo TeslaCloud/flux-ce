@@ -55,6 +55,8 @@ fr:
       not_a_table: "La valeur de ce paramètre doit être une liste !"
       not_a_color: "La valeur de ce paramètre doit être une couleur !"
       no_default: "Ce paramètre n'a pas de valeur par défaut !"
+      not_loaded: "Les paramètres modifiés en jeu n'ont pas encore été chargés depuis la base de données !"
+    data_not_loaded: "Le serveur charge encore ses données, réessayez dans un instant."
     invalid_time: "« {time} » n'a pas pu être interprété comme une durée !"
     invalid_value: "Vous avez indiqué une valeur d'argument invalide !"
     invalid_amount: "Vous avez indiqué une quantité invalide !"

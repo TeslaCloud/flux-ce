@@ -21,7 +21,7 @@ ActiveRecord.Adapters.Mysqloo.types = {
   date = 'date',
   binary = 'blob',
   boolean = 'tinyint(1)',
-  json = 'longtext',
+  json = 'json',
   bigint = 'bigint(20)'
 }
 
@@ -68,6 +68,27 @@ function ActiveRecord.Adapters.Mysqloo:is_mysql()
   return true
 end
 
+--- Works out from the version of the server whether an insert can return columns of the rows
+-- it has written, which MariaDB can from version 10.5 on and MySQL cannot.
+-- @param info [String version of the server, as MySQLOO reports it]
+-- @return [Boolean]
+local function returns_inserts(info)
+  if !info:find('MariaDB', 1, true) then return false end
+
+  local major, minor = info:match('^(%d+)%.(%d+)')
+
+  major, minor = tonumber(major) or 0, tonumber(minor) or 0
+
+  return major > 10 or (major == 10 and minor >= 5)
+end
+
+--- Checks whether an insert can return columns of the rows it has written, as the version of
+-- the server read when the connection was made tells.
+-- @return [Boolean false while there is no connection]
+function ActiveRecord.Adapters.Mysqloo:supports_insert_returning()
+  return self._insert_returning == true
+end
+
 --- Connects to a MySQL server through MySQLOO and pings it every 30 seconds to keep
 -- the connection alive. Reports a failed connection with #connection_failed. The queries in
 -- flight are counted from zero again, since those started on a connection that has failed
@@ -94,6 +115,7 @@ function ActiveRecord.Adapters.Mysqloo:connect(config, on_connected, on_failed)
 
     self._last_query = nil
     self._in_flight = 0
+    self._insert_returning = nil
 
     if !isstring(socket) then
       self.connection = mysqloo.connect(host, user, password, database, port)
@@ -104,6 +126,8 @@ function ActiveRecord.Adapters.Mysqloo:connect(config, on_connected, on_failed)
     self.connection.onConnected = function(connection)
       local success, error_message = connection:setCharacterSet(character_set())
 
+      self._insert_returning = returns_inserts(tostring(connection:serverInfo()))
+
       if !success then
         ErrorNoHalt('ActiveRecord - Failed to set the MySQL character set to '..character_set()..'!\n')
         error_with_traceback(error_message)
@@ -113,6 +137,8 @@ function ActiveRecord.Adapters.Mysqloo:connect(config, on_connected, on_failed)
     end
 
     self.connection.onConnectionFailed = function(_database, error_text)
+      self._insert_returning = nil
+
       self:connection_failed(error_text, on_failed)
     end
 
@@ -183,6 +209,7 @@ function ActiveRecord.Adapters.Mysqloo:disconnect()
 
   self.connection = nil
   self._last_query = nil
+  self._insert_returning = nil
 end
 
 --- Escapes a string using the MySQL connection. Requires an established connection.
