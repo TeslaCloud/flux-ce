@@ -7,11 +7,11 @@
 -- handler:
 -- ```
 -- function PLUGIN:LoadData()
---   self.texts = Data.load_plugin('3d_texts', {})
+--   self.settings = Data.load_plugin('my_plugin', {})
 -- end
 --
 -- function PLUGIN:SaveData()
---   Data.save_plugin('3d_texts', self.texts)
+--   Data.save_plugin('my_plugin', self.settings)
 -- end
 -- ```
 -- The server loads the entries of every map and of the current map once, when the database has
@@ -285,7 +285,7 @@ end
 
 --- Loads plugin data saved with Data.save_plugin for the current map.
 -- ```
--- local loaded = Data.load_plugin('3d_texts', {})
+-- local loaded = Data.load_plugin('my_plugin', {})
 -- ```
 -- @param key [String]
 -- @param default=nil [Any returned if nothing has been saved yet]

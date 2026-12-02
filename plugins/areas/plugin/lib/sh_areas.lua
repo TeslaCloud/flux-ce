@@ -175,17 +175,19 @@ end
 
 --- Finishes the current polygon if it has more than two vertices and registers the area.
 -- A registered builder becomes the stored area, without its methods, and is not used again.
--- @return [Map the registered area, or nil if it has no polygon]
+-- @return [Map the registered area, or nil if it was refused, String the phrase that says why
+--   it was refused]
+-- @see [Areas.register]
 function builder:register()
   if #self.verts > 2 then self:finish_poly() end
 
-  local area = Areas.register(self.id, setmetatable(self, nil))
+  local area, reason = Areas.register(self.id, setmetatable(self, nil))
 
   if !area then
     setmetatable(self, builder)
   end
 
-  return area
+  return area, reason
 end
 
 --- Creates an area builder: a new area, or a copy of the already registered area with that id.
@@ -244,20 +246,43 @@ function Areas.create(id, height, data)
   return setmetatable(area, builder)
 end
 
+--- The longest area id in bytes, which is what the `area_id` column holds on every database.
+Areas.max_id_length = 255
+
+--- Returns why an area cannot be registered, or nil if it can.
+-- @param id [String]
+-- @param data [Map]
+-- @return [String the phrase that says why, nil if the area can be registered]
+local function refusal(id, data)
+  if !istable(data.polys) or #data.polys < 1 then
+    return 'error.area.too_few_points'
+  elseif #tostring(id) > Areas.max_id_length then
+    return 'error.area.id_too_long'
+  elseif !math.is_finite((data.height ?? 0) + (data.minh ?? 0) + (data.maxh ?? 0)) then
+    return 'error.area.invalid_height'
+  elseif SERVER and !Flux.data_loaded then
+    return 'error.data_not_loaded'
+  end
+end
+
 --- Stores the area under the given id, stripping any functions from it.
--- When called on the server the area is also sent to all clients and its row is written.
+-- When called on the server the area is also sent to all clients and its row is written. An
+-- area without a polygon, with an id longer than `Areas.max_id_length` or with a height that is
+-- not a finite number is refused, and so is any area on the server before its data has loaded.
 -- @param id [String unique area id]
 -- @param data [Map area table as built by Areas.create; needs at least one polygon]
--- @return [Map the stored area, or nil if an argument is missing or the area has no
---   polygons]
+-- @return [Map the stored area, or nil if an argument is missing or the area was refused,
+--   String the phrase that says why it was refused]
 -- @see [Areas.create]
 function Areas.register(id, data)
   if !id or !data then return end
 
-  if !istable(data.polys) or #data.polys < 1 then
-    Flux.dev_print("Area '"..tostring(id).."' has no polygon with three vertices and is not registered.")
+  local reason = refusal(id, data)
 
-    return
+  if reason then
+    Flux.dev_print("Area '"..tostring(id).."' is not registered ("..reason..').')
+
+    return nil, reason
   end
 
   data = table.remove_functions(data)
@@ -277,9 +302,12 @@ end
 
 --- Removes the area with the given id.
 -- When called on the server, the players inside of the area leave it first, then the removal
--- is sent to all clients and the row of the area is deleted.
+-- is sent to all clients and the row of the area is deleted. Does nothing on the server before
+-- its data has loaded.
 -- @param id [String area id]
 function Areas.remove(id)
+  if SERVER and !Flux.data_loaded then return end
+
   if SERVER and stored[id] then
     Areas.leave_area(id, stored[id])
   end

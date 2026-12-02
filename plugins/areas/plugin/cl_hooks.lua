@@ -1,5 +1,5 @@
---- Client side of the Areas API plugin: draws the areas of the Area Tool's selected mode and
--- shows the texts of text areas on the HUD.
+--- Client hooks of the Areas API plugin: they draw the areas of the Area Tool's selected mode and
+-- show the texts of text areas on the HUD.
 
 local text_area_color = Color(255, 255, 255)
 

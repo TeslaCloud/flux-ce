@@ -13,6 +13,8 @@ ru:
   error:
     area:
       too_few_points: Зоне нужны как минимум три точки.
+      id_too_long: "ID зоны может быть не длиннее {max} символов."
+      invalid_height: Высота зоны должна быть конечным числом.
   permission:
     manage_areas:
       name: Управление зонами

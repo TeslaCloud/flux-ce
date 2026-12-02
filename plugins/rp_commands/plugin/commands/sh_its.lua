@@ -40,12 +40,10 @@ function CMD:on_run(actor, text)
 
   text = text:spelling()
 
-  for _, text_data in pairs(RPCommands.texts) do
-    if text_data.pos:DistToSqr(pos) <= 2500 then
-      actor:notify('error.its_too_close')
+  if RPCommands:is_static_text_near(pos, 50) then
+    actor:notify('error.its_too_close')
 
-      return
-    end
+    return
   end
 
   local data = {
@@ -55,7 +53,7 @@ function CMD:on_run(actor, text)
     author_steam_id = actor:SteamID()
   }
 
-  RPCommands.add_static_text(data)
+  if !RPCommands.add_static_text(data) then return end
 
   actor.next_its = cur_time + 5
   actor:notify('notification.static_text.added')

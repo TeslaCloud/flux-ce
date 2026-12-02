@@ -13,6 +13,7 @@ MapScenes.points = MapScenes.points or {}
 
 require_relative 'cl_hooks'
 require_relative 'sv_plugin'
+require_relative 'sv_hooks'
 
 --- Registers the 'manage_map_scenes' permission.
 function MapScenes:RegisterPermissions()

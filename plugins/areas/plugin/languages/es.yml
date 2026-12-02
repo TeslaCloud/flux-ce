@@ -13,6 +13,8 @@ es:
   error:
     area:
       too_few_points: Un área necesita al menos tres puntos.
+      id_too_long: "El ID de un área puede tener como máximo {max} caracteres."
+      invalid_height: La altura de un área tiene que ser un número finito.
   permission:
     manage_areas:
       name: Gestionar áreas

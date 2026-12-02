@@ -19,8 +19,9 @@ local nearest_radius = 48
 -- the ground below them when they are in the air.
 -- @param _trace [Map trace result of the tool owner's aim]
 -- @return [Boolean true if the point was added (always true clientside), false if the
---   selected group does not exist or there is no room for a point, nil if the owner is not
---   valid or lacks the 'manage_spawn_points' permission]
+--   selected group does not exist, there is no room for a point or the point was refused, nil
+--   if the owner is not valid or lacks the 'manage_spawn_points' permission]
+-- @see [SpawnPoints:add_point]
 function TOOL:LeftClick(_trace)
   if CLIENT then return true end
 
@@ -44,7 +45,7 @@ function TOOL:LeftClick(_trace)
     return false
   end
 
-  SpawnPoints:add_point(pos, owner:EyeAngles(), group)
+  if !SpawnPoints:add_point(pos, owner:EyeAngles(), group) then return false end
 
   owner:notify('notification.spawn_points.added', { group = SpawnPoints:get_group_name(group) })
 

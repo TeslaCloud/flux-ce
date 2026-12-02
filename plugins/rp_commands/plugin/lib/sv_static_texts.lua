@@ -9,10 +9,12 @@ if !RPCommands then
   PLUGIN:set_global('RPCommands')
 end
 
---- Static texts whose insert has failed, which `RPCommands:flush_static_texts` inserts again. A
--- text joins `RPCommands.texts` and is sent to the players once its row has been inserted.
--- @return [Map static text to true]
-RPCommands.failed_inserts = RPCommands.failed_inserts or {}
+--- Static texts whose row has not been inserted yet, with the record that inserts it: its insert
+-- is running or has failed, and `RPCommands:flush_static_texts` saves the record again. A text
+-- joins `RPCommands.texts` and is sent to the players once its row has been inserted; until
+-- then it counts toward the limit of its author and keeps other texts away.
+-- @return [Map static text to StaticText]
+RPCommands.pending_inserts = RPCommands.pending_inserts or {}
 
 --- The ids of the removed static texts whose rows could not be deleted, which
 -- `RPCommands:flush_static_texts` deletes again.
@@ -34,7 +36,8 @@ function RPCommands:can_see_static_text_authors(target)
   return target:is_assistant()
 end
 
---- Counts the static texts that a player has placed.
+--- Counts the static texts that a player has placed, those whose row has not been inserted yet
+-- included.
 -- @param steam_id [String SteamID of the player]
 -- @return [Number]
 function RPCommands:count_static_texts(steam_id)
@@ -46,7 +49,32 @@ function RPCommands:count_static_texts(steam_id)
     end
   end
 
+  for text_data in pairs(self.pending_inserts) do
+    if text_data.author_steam_id == steam_id then
+      count += 1
+    end
+  end
+
   return count
+end
+
+--- Checks whether a static text stands within a distance of a position, those whose row has not
+-- been inserted yet included.
+-- @param pos [Vector]
+-- @param distance [Number]
+-- @return [Boolean]
+function RPCommands:is_static_text_near(pos, distance)
+  local distance_sqr = distance * distance
+
+  for _, text_data in pairs(self.texts) do
+    if text_data.pos:DistToSqr(pos) <= distance_sqr then return true end
+  end
+
+  for text_data in pairs(self.pending_inserts) do
+    if text_data.pos:DistToSqr(pos) <= distance_sqr then return true end
+  end
+
+  return false
 end
 
 --- Sends every static text to a player, with or without their authors.
@@ -101,35 +129,35 @@ local function delete_row(id)
   end)
 end
 
---- Adds a static text: inserts its row, after which the text gets the id of the row, joins
--- `RPCommands.texts` and is sent to all players. A text whose insert fails is inserted again by
--- `RPCommands:flush_static_texts`.
--- @param data [Map static text with pos, text, author_name and author_steam_id fields; it gets
---   the time it was placed as created_at]
-function RPCommands.add_static_text(data)
-  local record = StaticText.new()
-  local pos = data.pos
+--- Inserts the row of a static text, keeping its record in `RPCommands.pending_inserts` until the
+-- row exists; the text then gets the id of the row, joins `RPCommands.texts` and is sent to all
+-- players. Saving the kept record while its insert is running does not insert again, and the
+-- text joins once.
+-- @param data [Map static text without an id]
+local function insert_text(data)
+  local pending_inserts = RPCommands.pending_inserts
+  local record = pending_inserts[data]
 
-  record.map = game.GetMap()
-  record.text = data.text
-  record.author_name = data.author_name
-  record.author_steam_id = data.author_steam_id
-  record.pos_x = pos.x
-  record.pos_y = pos.y
-  record.pos_z = pos.z
+  if !record then
+    local pos = data.pos
 
-  data.created_at = to_datetime(os.time())
+    record = StaticText.new()
+    record.map = game.GetMap()
+    record.text = data.text
+    record.author_name = data.author_name
+    record.author_steam_id = data.author_steam_id
+    record.pos_x = pos.x
+    record.pos_y = pos.y
+    record.pos_z = pos.z
+    record.created_at = data.created_at
+
+    pending_inserts[data] = record
+  end
 
   record:save(function(success)
-    local failed_inserts = RPCommands.failed_inserts
+    if !success or data.id then return end
 
-    if !success then
-      failed_inserts[data] = true
-
-      return
-    end
-
-    failed_inserts[data] = nil
+    pending_inserts[data] = nil
     data.id = record.id
     RPCommands.texts[data.id] = data
 
@@ -137,11 +165,33 @@ function RPCommands.add_static_text(data)
   end)
 end
 
---- Removes a static text, deletes its row and removes it for all players.
+--- Adds a static text: inserts its row, after which the text gets the id of the row, joins
+-- `RPCommands.texts` and is sent to all players. A text whose insert fails is saved again by
+-- `RPCommands:flush_static_texts`. The name of the author is cut to the 255 characters of its
+-- column.
+-- @param data [Map static text with pos, text, author_name and author_steam_id fields; it gets
+--   the time it was placed as created_at]
+-- @return [Boolean false if the position has a number that is not finite or the data of the
+--   server has not loaded, true otherwise]
+function RPCommands.add_static_text(data)
+  local pos = data.pos
+
+  if !Flux.data_loaded or !math.is_finite(pos.x + pos.y + pos.z) then return false end
+
+  data.author_name = isstring(data.author_name) ? utf8.sub(data.author_name, 1, 255) : nil
+  data.created_at = to_datetime(os.time())
+
+  insert_text(data)
+
+  return true
+end
+
+--- Removes a static text, deletes its row and removes it for all players. Does nothing before
+-- the data of the server has loaded.
 -- @param id [Number id of the static text, the id of its row]
 -- @return [Boolean true if there was a static text with that id]
 function RPCommands.remove_static_text(id)
-  if !RPCommands.texts[id] then return false end
+  if !Flux.data_loaded or !RPCommands.texts[id] then return false end
 
   RPCommands.texts[id] = nil
 
@@ -176,11 +226,11 @@ function RPCommands:load_static_texts()
   end):fetch()
 end
 
---- Inserts again the static texts whose insert has failed and deletes again the rows that could
--- not be deleted. Called from the `SaveData` hook.
+--- Saves again the static texts whose row has not been inserted and deletes again the rows that
+-- could not be deleted. Called from the `SaveData` hook.
 function RPCommands:flush_static_texts()
-  for _, data in ipairs(table.GetKeys(self.failed_inserts)) do
-    RPCommands.add_static_text(data)
+  for _, data in ipairs(table.GetKeys(self.pending_inserts)) do
+    insert_text(data)
   end
 
   for _, id in ipairs(table.GetKeys(self.failed_deletes)) do

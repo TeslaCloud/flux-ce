@@ -2,10 +2,11 @@
 -- them with one row each, sends them to the staff who edit them and picks the point a player
 -- spawns at.
 
---- Spawn points whose insert has failed, which `SpawnPoints:flush` inserts again. A point joins
+--- Spawn points whose row has not been inserted yet, with the record that inserts it: its insert
+-- is running or has failed, and `SpawnPoints:flush` saves the record again. A point joins
 -- `SpawnPoints.points` once its row has been inserted.
--- @return [Map point to true]
-SpawnPoints.failed_inserts = SpawnPoints.failed_inserts or {}
+-- @return [Map point to SpawnPoint]
+SpawnPoints.pending_inserts = SpawnPoints.pending_inserts or {}
 
 --- The ids of the removed spawn points whose rows could not be deleted, which
 -- `SpawnPoints:flush` deletes again.
@@ -34,33 +35,35 @@ function SpawnPoints:load()
   end):fetch()
 end
 
---- Inserts the row of a spawn point. Once it has been inserted, the point gets the id of the row
--- and joins `SpawnPoints.points`, which is sent to the staff who edit spawn points; a point whose
--- insert fails is inserted again by `SpawnPoints:flush`.
+--- Inserts the row of a spawn point, keeping its record in `SpawnPoints.pending_inserts` until
+-- the row exists; the point then gets its id and joins `SpawnPoints.points`, which is sent to
+-- the staff who edit spawn points. Saving the kept record while its insert is running does not
+-- insert again, and the point joins once.
 -- @param point [Map spawn point without an id]
 local function insert_point(point)
-  local record = SpawnPoint.new()
-  local pos = point.pos
+  local pending_inserts = SpawnPoints.pending_inserts
+  local record = pending_inserts[point]
 
-  record.map = game.GetMap()
-  record.spawn_group = point.group
-  record.pos_x = pos.x
-  record.pos_y = pos.y
-  record.pos_z = pos.z
-  record.yaw = point.ang.y
+  if !record then
+    local pos = point.pos
+
+    record = SpawnPoint.new()
+    record.map = game.GetMap()
+    record.spawn_group = point.group
+    record.pos_x = pos.x
+    record.pos_y = pos.y
+    record.pos_z = pos.z
+    record.yaw = point.ang.y
+
+    pending_inserts[point] = record
+  end
 
   record:save(function(success)
-    local failed_inserts = SpawnPoints.failed_inserts
-
-    if !success then
-      failed_inserts[point] = true
-
-      return
-    end
+    if !success or point.id then return end
 
     local points = SpawnPoints.points
 
-    failed_inserts[point] = nil
+    pending_inserts[point] = nil
     point.id = record.id
     points[#points + 1] = point
 
@@ -81,10 +84,10 @@ local function delete_row(id)
   end)
 end
 
---- Inserts again the spawn points whose insert has failed and deletes again the rows that could
--- not be deleted. Called from the `SaveData` hook.
+--- Saves again the spawn points whose row has not been inserted and deletes again the rows that
+-- could not be deleted. Called from the `SaveData` hook.
 function SpawnPoints:flush()
-  for _, point in ipairs(table.GetKeys(self.failed_inserts)) do
+  for _, point in ipairs(table.GetKeys(self.pending_inserts)) do
     insert_point(point)
   end
 
@@ -126,16 +129,24 @@ end
 -- ```
 -- @param pos [Vector where the feet of a spawning player are put]
 -- @param ang=nil [Angle the direction a spawning player faces; only the yaw is kept]
--- @param group='default' [String group the point is for, see `SpawnPoints:make_group`]
+-- @param group='default' [String group the point is for, see `SpawnPoints:make_group`; at most
+--   255 bytes, the length of its column]
 -- @return [Map the new point with its pos, ang and group, and its id once its row has been
---   inserted; nil if the position is not a vector]
+--   inserted; nil if the position is not a vector, the position or the yaw has a number that is
+--   not finite, the group is too long or the data of the server has not loaded]
 function SpawnPoints:add_point(pos, ang, group)
-  if !isvector(pos) then return end
+  if !Flux.data_loaded or !isvector(pos) then return end
+
+  local yaw = isangle(ang) ? ang.y : 0
+
+  group = isstring(group) and group != '' and group or 'default'
+
+  if #group > 255 or !math.is_finite(pos.x + pos.y + pos.z + yaw) then return end
 
   local point = {
     pos = Vector(pos.x, pos.y, pos.z),
-    ang = Angle(0, isangle(ang) and ang.y or 0, 0),
-    group = isstring(group) and group != '' and group or 'default'
+    ang = Angle(0, yaw, 0),
+    group = group
   }
 
   insert_point(point)
@@ -144,10 +155,12 @@ function SpawnPoints:add_point(pos, ang, group)
 end
 
 --- Removes the spawn point with an id, deletes its row and sends the list to the staff who edit
--- spawn points.
+-- spawn points. Does nothing before the data of the server has loaded.
 -- @param id [Number id of the point, the id of its row]
 -- @return [Map the removed point, or nil if there is no point with that id]
 function SpawnPoints:remove_point(id)
+  if !Flux.data_loaded then return end
+
   local points = self.points
 
   for index = 1, #points do

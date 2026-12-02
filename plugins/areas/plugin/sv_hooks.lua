@@ -1,6 +1,6 @@
---- Server side of the Areas API plugin: loads the areas of the map, writes again the areas whose
--- write has failed, sends the areas to players, checks every second which players have entered
--- or left an area, and makes a player who disconnects leave the areas they are in.
+--- Server hooks of the Areas API plugin: they load the areas of the map, write again the areas whose
+-- write has failed, send the areas to players, check every second which players have entered
+-- or left an area, and make a player who disconnects leave the areas they are in.
 
 --- Sends all stored areas to the player who has just initialized.
 -- @param actor [Player]

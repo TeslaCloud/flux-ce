@@ -12,8 +12,8 @@
 
 PLUGIN:set_global('Area')
 
-require_relative 'cl_plugin'
-require_relative 'sv_plugin'
+require_relative 'cl_hooks'
+require_relative 'sv_hooks'
 
 --- Registers the 'manage_areas' level design permission.
 function Area:RegisterPermissions()
@@ -77,17 +77,18 @@ Area.tool_modes = {
   end
 }
 
---- Registers the area that the area tool is building and forgets it. An area that does not
--- have a polygon of three vertices is dropped, and the tool's owner is told so.
+--- Registers the area that the area tool is building and forgets it. An area that is refused,
+-- such as one without a polygon of three vertices, is dropped, and the tool's owner is told why.
 -- @param tool [Tool the area tool]
--- @return [Map the registered area, or nil if it has no polygon]
+-- @return [Map the registered area, or nil if it was refused]
+-- @see [Areas.register]
 function Area:register_tool_area(tool)
-  local area = tool.area:register()
+  local area, reason = tool.area:register()
 
   tool.area = nil
 
   if !area and SERVER then
-    tool:GetOwner():notify('error.area.too_few_points')
+    tool:GetOwner():notify(reason or 'error.area.too_few_points', { max = Areas.max_id_length })
   end
 
   return area

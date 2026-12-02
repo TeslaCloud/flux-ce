@@ -10,8 +10,9 @@ TOOL.permission = 'manage_map_scenes'
 
 --- Adds a mapscene point at the owner's eye position, facing where they are looking.
 -- @param _trace [Map trace result of the tool owner's aim]
--- @return [Boolean true if the point was added (always true clientside), nil if the owner
---   is not valid or lacks the 'manage_map_scenes' permission]
+-- @return [Boolean true if the point was added (always true clientside), false if the point
+--   was refused, nil if the owner is not valid or lacks the 'manage_map_scenes' permission]
+-- @see [MapScenes:add_point]
 function TOOL:LeftClick(_trace)
   if CLIENT then return true end
 
@@ -19,7 +20,7 @@ function TOOL:LeftClick(_trace)
 
   if !IsValid(owner) or !owner:can('manage_map_scenes') then return end
 
-  MapScenes:add_point(owner:EyePos(), owner:EyeAngles())
+  if !MapScenes:add_point(owner:EyePos(), owner:EyeAngles()) then return false end
 
   owner:notify('notification.mapscene.point_added')
 

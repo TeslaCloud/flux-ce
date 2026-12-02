@@ -12,10 +12,11 @@ local default_extra_color = Color(255, 0, 0, 100)
 -- and remove one on the clients. Keyed by the name of the list in `SurfaceText`.
 local kinds = {}
 
---- Texts and pictures whose insert has failed, which `SurfaceText:flush` inserts again. An entry
+--- Texts and pictures whose row has not been inserted yet, with the record that inserts it: its
+-- insert is running or has failed, and `SurfaceText:flush` saves the record again. An entry
 -- joins its list and is sent to the clients once its row has been inserted.
--- @return [Map entry to the name of its list, 'texts' or 'pictures']
-SurfaceText.failed_inserts = SurfaceText.failed_inserts or {}
+-- @return [Map the name of the list, 'texts' or 'pictures', to a Map of entry to record]
+SurfaceText.pending_inserts = SurfaceText.pending_inserts or { texts = {}, pictures = {} }
 
 --- The IDs of the removed texts and pictures whose rows could not be deleted, which
 -- `SurfaceText:flush` deletes again.
@@ -133,29 +134,31 @@ local function load_list(list_name)
   end):fetch()
 end
 
---- Inserts the row of a text or picture. Once it has been inserted, the entry gets the id of the
--- row, joins its list and is sent to all clients; an entry whose insert fails is inserted again
--- by `SurfaceText:flush`.
+--- Inserts the row of a text or picture, keeping its record in `SurfaceText.pending_inserts`
+-- until the row exists; the entry then gets the id of the row, joins its list and is sent to all
+-- clients. Saving the kept record while its insert is running does not insert again, and the
+-- entry joins once.
 -- @param list_name [String 'texts' or 'pictures']
 -- @param entry [Map text or picture without an ID]
 local function insert_entry(list_name, entry)
   local kind = kinds[list_name]
-  local record = kind.model.new()
+  local pending_inserts = SurfaceText.pending_inserts[list_name]
+  local record = pending_inserts[entry]
 
-  for column, value in pairs(kind.row(entry)) do
-    record[column] = value
+  if !record then
+    record = kind.model.new()
+
+    for column, value in pairs(kind.row(entry)) do
+      record[column] = value
+    end
+
+    pending_inserts[entry] = record
   end
 
   record:save(function(success)
-    local failed_inserts = SurfaceText.failed_inserts
+    if !success or entry.id then return end
 
-    if !success then
-      failed_inserts[entry] = list_name
-
-      return
-    end
-
-    failed_inserts[entry] = nil
+    pending_inserts[entry] = nil
     entry.id = record.id
 
     insert(SurfaceText[list_name], entry)
@@ -179,10 +182,13 @@ local function delete_row(list_name, id)
 end
 
 --- Removes the text or picture with an ID from its list, deletes its row and tells all clients.
+-- Does nothing before the data of the server has loaded.
 -- @param list_name [String 'texts' or 'pictures']
 -- @param id [Number ID of the text or picture]
 -- @return [Boolean true if there was an entry with that ID]
 local function remove_entry(list_name, id)
+  if !Flux.data_loaded then return false end
+
   local list = SurfaceText[list_name]
   local index = SurfaceText:find_index(list, id)
 
@@ -205,13 +211,13 @@ function SurfaceText:load()
   load_list('pictures')
 end
 
---- Inserts again the texts and pictures whose insert has failed and deletes again the rows that
--- could not be deleted. Serverside only.
+--- Saves again the texts and pictures whose row has not been inserted and deletes again the rows
+-- that could not be deleted. Serverside only.
 function SurfaceText:flush()
-  local failed_inserts = self.failed_inserts
-
-  for _, entry in ipairs(table.GetKeys(failed_inserts)) do
-    insert_entry(failed_inserts[entry], entry)
+  for list_name, pending_inserts in pairs(self.pending_inserts) do
+    for _, entry in ipairs(table.GetKeys(pending_inserts)) do
+      insert_entry(list_name, entry)
+    end
   end
 
   for list_name, failed_deletes in pairs(self.failed_deletes) do
@@ -234,6 +240,20 @@ local function clamp_number(value, min, max, fallback)
   if !value or value != value then return fallback end
 
   return math.Clamp(value, min, max)
+end
+
+--- Checks whether the placement of a text or picture can be stored: a position and a normal
+-- that are vectors and angles, all with finite numbers, on a server whose data has loaded.
+-- @param data [Map]
+-- @return [Boolean]
+local function can_place(data)
+  local pos, normal, angle = data.pos, data.normal, data.angle
+
+  if !Flux.data_loaded or !isvector(pos) or !isvector(normal) or !isangle(angle) then
+    return false
+  end
+
+  return math.is_finite(pos.x + pos.y + pos.z + normal.x + normal.y + normal.z + angle.p + angle.y + angle.r)
 end
 
 --- Adds a 3D text: inserts its row, after which the text gets the ID of the row, joins
@@ -261,10 +281,10 @@ end
 -- @param data [Map text data: text, pos, normal, angle and the optional style=1, scale=1,
 --   color=white, extra_color=Color(255, 0, 0, 100) and fade_offset=0]
 -- @return [Map the text, which has its `id` once its row has been inserted, or nil if a
---   required field is missing]
+--   required field is missing, the placement has a number that is not finite or the data of the
+--   server has not loaded]
 function SurfaceText:add_text(data)
-  if !istable(data) or !isstring(data.text) or data.text == '' then return end
-  if !isvector(data.pos) or !isvector(data.normal) or !isangle(data.angle) then return end
+  if !istable(data) or !isstring(data.text) or data.text == '' or !can_place(data) then return end
 
   local limits = self.limits
 
@@ -299,11 +319,11 @@ end
 -- @param data [Map picture data: url, pos, normal, angle and the optional width=512,
 --   height=512 and fade_offset=0]
 -- @return [Map the picture, which has its `id` once its row has been inserted, or nil if a
---   required field is missing or the URL is not allowed]
+--   required field is missing, the URL is not allowed, the placement has a number that is not
+--   finite or the data of the server has not loaded]
 -- @see [SurfaceText:is_picture_url]
 function SurfaceText:add_picture(data)
-  if !istable(data) or !self:is_picture_url(data.url) then return end
-  if !isvector(data.pos) or !isvector(data.normal) or !isangle(data.angle) then return end
+  if !istable(data) or !self:is_picture_url(data.url) or !can_place(data) then return end
 
   local limits = self.limits
 
@@ -316,14 +336,16 @@ function SurfaceText:add_picture(data)
   return data
 end
 
---- Removes the 3D text with an ID, deletes its row and tells all clients. Serverside only.
+--- Removes the 3D text with an ID, deletes its row and tells all clients. Does nothing before
+-- the data of the server has loaded. Serverside only.
 -- @param id [Number ID of the text, the id of its row]
 -- @return [Boolean true if there was a text with that ID]
 function SurfaceText:delete_text(id)
   return remove_entry('texts', id)
 end
 
---- Removes the 3D picture with an ID, deletes its row and tells all clients. Serverside only.
+--- Removes the 3D picture with an ID, deletes its row and tells all clients. Does nothing
+-- before the data of the server has loaded. Serverside only.
 -- @param id [Number ID of the picture, the id of its row]
 -- @return [Boolean true if there was a picture with that ID]
 function SurfaceText:delete_picture(id)

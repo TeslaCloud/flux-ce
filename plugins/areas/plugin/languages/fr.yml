@@ -13,6 +13,8 @@ fr:
   error:
     area:
       too_few_points: "Une zone a besoin d'au moins trois points."
+      id_too_long: "L'identifiant d'une zone peut compter au plus {max} caractères."
+      invalid_height: "La hauteur d'une zone doit être un nombre fini."
   permission:
     manage_areas:
       name: "Gérer les zones"

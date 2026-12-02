@@ -1,35 +1,19 @@
 --- Server side of the MapScenes plugin: loads the mapscene points of the map, adds and removes
--- them with one row each, the id of the row being the ID a point is removed by, and sends them
--- and their changes to the clients.
+-- them with one row each, the id of the row being the ID a point is removed by, and sends their
+-- changes to the clients.
 
 local cable_send = Cable.send
 
---- Mapscene points whose insert has failed, which `MapScenes:flush` inserts again. A point joins
+--- Mapscene points whose row has not been inserted yet, with the record that inserts it: its
+-- insert is running or has failed, and `MapScenes:flush` saves the record again. A point joins
 -- `MapScenes.points` and is sent to the clients once its row has been inserted.
--- @return [Map point to true]
-MapScenes.failed_inserts = MapScenes.failed_inserts or {}
+-- @return [Map point to MapScenePoint]
+MapScenes.pending_inserts = MapScenes.pending_inserts or {}
 
 --- The IDs of the removed mapscene points whose rows could not be deleted, which
 -- `MapScenes:flush` deletes again.
 -- @return [Map ID to true]
 MapScenes.failed_deletes = MapScenes.failed_deletes or {}
-
---- Sends all mapscene points to a player who has finished loading.
--- @param actor [Player]
-function MapScenes:PlayerInitialized(actor)
-  cable_send(actor, 'fl_mapscene_load', self.points)
-end
-
---- Loads the mapscene points of the map when the framework loads its data.
-function MapScenes:LoadData()
-  self:load()
-end
-
---- Writes again the mapscene points whose write has failed when the framework saves its data.
--- @see [MapScenes:flush]
-function MapScenes:SaveData()
-  self:flush()
-end
 
 --- Reads the mapscene points of the map from the database, replacing the current list. Does not
 -- send them to clients. Called from the `LoadData` hook while the adapter is in sync mode; a
@@ -52,32 +36,34 @@ function MapScenes:load()
   end):fetch()
 end
 
---- Inserts the row of a mapscene point. Once it has been inserted, the point gets the id of the
--- row, joins `MapScenes.points` and is sent to all clients; a point whose insert fails is
--- inserted again by `MapScenes:flush`.
+--- Inserts the row of a mapscene point, keeping its record in `MapScenes.pending_inserts` until
+-- the row exists; the point then gets its id, joins `MapScenes.points` and is sent to all
+-- clients. Saving the kept record while its insert is running does not insert again, and the
+-- point joins once.
 -- @param point [Map mapscene point without an ID]
 local function insert_point(point)
-  local record = MapScenePoint.new()
-  local pos, ang = point.pos, point.ang
+  local pending_inserts = MapScenes.pending_inserts
+  local record = pending_inserts[point]
 
-  record.map = game.GetMap()
-  record.pos_x = pos.x
-  record.pos_y = pos.y
-  record.pos_z = pos.z
-  record.pitch = ang.p
-  record.yaw = ang.y
-  record.roll = ang.r
+  if !record then
+    local pos, ang = point.pos, point.ang
+
+    record = MapScenePoint.new()
+    record.map = game.GetMap()
+    record.pos_x = pos.x
+    record.pos_y = pos.y
+    record.pos_z = pos.z
+    record.pitch = ang.p
+    record.yaw = ang.y
+    record.roll = ang.r
+
+    pending_inserts[point] = record
+  end
 
   record:save(function(success)
-    local failed_inserts = MapScenes.failed_inserts
+    if !success or point.id then return end
 
-    if !success then
-      failed_inserts[point] = true
-
-      return
-    end
-
-    failed_inserts[point] = nil
+    pending_inserts[point] = nil
     point.id = record.id
 
     table.insert(MapScenes.points, point)
@@ -99,10 +85,10 @@ local function delete_row(id)
   end)
 end
 
---- Inserts again the mapscene points whose insert has failed and deletes again the rows that
--- could not be deleted. Serverside only.
+--- Saves again the mapscene points whose row has not been inserted and deletes again the rows
+-- that could not be deleted. Serverside only.
 function MapScenes:flush()
-  for _, point in ipairs(table.GetKeys(self.failed_inserts)) do
+  for _, point in ipairs(table.GetKeys(self.pending_inserts)) do
     insert_point(point)
   end
 
@@ -115,8 +101,12 @@ end
 -- joins `MapScenes.points` and is sent to all clients. Serverside only.
 -- @param pos [Vector camera position]
 -- @param ang [Angle camera angles]
--- @return [Map the point, which has its `id` once its row has been inserted]
+-- @return [Map the point, which has its `id` once its row has been inserted; nil if the position
+--   or the angles have a number that is not finite or the data of the server has not loaded]
 function MapScenes:add_point(pos, ang)
+  if !Flux.data_loaded or !isvector(pos) or !isangle(ang) then return end
+  if !math.is_finite(pos.x + pos.y + pos.z + ang.p + ang.y + ang.r) then return end
+
   local point = {
     pos = Vector(pos.x, pos.y, pos.z),
     ang = Angle(ang.p, ang.y, ang.r)
@@ -127,11 +117,13 @@ function MapScenes:add_point(pos, ang)
   return point
 end
 
---- Removes the mapscene point with an ID, deletes its row and tells all clients.
--- Serverside only.
+--- Removes the mapscene point with an ID, deletes its row and tells all clients. Does nothing
+-- before the data of the server has loaded. Serverside only.
 -- @param id [Number ID of the point, the id of its row]
 -- @return [Boolean true if there was a point with that ID]
 function MapScenes:remove_point(id)
+  if !Flux.data_loaded then return false end
+
   local index = self:find_point_index(id)
 
   if !index then return false end
