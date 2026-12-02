@@ -33,27 +33,6 @@ local function comparison_key(name)
   return Characters.normalize_name(name):utf8lower()
 end
 
---- Returns the part of the generic data of a character that its owner receives: the keys
--- registered with `Characters.network_data`.
--- @param character [Character]
--- @return [Map]
-local function get_networked_data(character)
-  local networked = {}
-  local custom_data = character.custom_data
-
-  if istable(custom_data) then
-    local networked_keys = Characters.networked_data
-
-    for key, value in pairs(custom_data) do
-      if networked_keys[key] == true then
-        networked[key] = value
-      end
-    end
-  end
-
-  return networked
-end
-
 --- Returns the player a character belongs to, if they are on the server. A character whose
 -- user record has no connected player belongs to the connected player who has it as their
 -- active character, if there is one. Server only.
@@ -485,28 +464,51 @@ function Characters.all_to_networkable(target)
   return ret
 end
 
---- Builds the table of character fields that is sent to the owning client: id, user_id,
--- steam_id, name, species, gender, phys_desc, model, skin, banned and custom_data, which holds
--- the keys of the generic data registered with `Characters.network_data`. Server only.
--- @param target [Player owner of the character]
--- @param char [Character]
--- @return [Map character data, or nil if the player or the character is not valid]
-function Characters.to_networkable(target, char)
-  if !IsValid(target) or !char then return end
+do
+  --- Returns the part of the generic data of a character that its owner receives: the keys
+  -- registered with `Characters.network_data`.
+  -- @param character [Character]
+  -- @return [Map]
+  local function get_networked_data(character)
+    local networked = {}
+    local custom_data = character.custom_data
 
-  return {
-    id = tonumber(char.id),
-    user_id = char.user_id,
-    steam_id = target:SteamID(),
-    name = char.name,
-    species = char.species or Characters.default_species,
-    gender = char.gender,
-    phys_desc = char.phys_desc or t('ui.char_desc.none', nil, Flux.Lang:get_player_lang(target)),
-    model = char.model or Characters.default_model,
-    skin = char.skin or 0,
-    banned = tobool(char.banned),
-    custom_data = get_networked_data(char)
-  }
+    if istable(custom_data) then
+      local networked_keys = Characters.networked_data
+
+      for key, value in pairs(custom_data) do
+        if networked_keys[key] == true then
+          networked[key] = value
+        end
+      end
+    end
+
+    return networked
+  end
+
+  --- Builds the table of character fields that is sent to the owning client: id, user_id,
+  -- steam_id, name, species, gender, phys_desc, model, skin, banned and custom_data, which holds
+  -- the keys of the generic data registered with `Characters.network_data`. Server only.
+  -- @param target [Player owner of the character]
+  -- @param char [Character]
+  -- @return [Map character data, or nil if the player or the character is not valid]
+  function Characters.to_networkable(target, char)
+    if !IsValid(target) or !char then return end
+
+    return {
+      id = tonumber(char.id),
+      user_id = char.user_id,
+      steam_id = target:SteamID(),
+      name = char.name,
+      species = char.species or Characters.default_species,
+      gender = char.gender,
+      phys_desc = char.phys_desc or t('ui.char_desc.none', nil, Flux.Lang:get_player_lang(target)),
+      model = char.model or Characters.default_model,
+      skin = char.skin or 0,
+      banned = tobool(char.banned),
+      custom_data = get_networked_data(char)
+    }
+  end
 end
 
 --- Runs the SaveCharacterData hook, saves the player's record to the database and runs the

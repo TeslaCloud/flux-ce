@@ -19,28 +19,6 @@ Cable.check_networked_string('fl_faction_creation_refused')
 -- the faction and the rank.
 const pending_kit_key = 'faction_kit'
 
---- Forgets the membership of a player: undoes the feelings of NPCs, forgets the rank model and
--- that the items of the character have been loaded, clears the networked faction and rank,
--- puts the player into the unassigned team and then calls the on_player_leave callback of the
--- faction they were in. PlayerFactionChanged is not run.
--- @param target [Player]
-local function forget_membership(target)
-  local faction_table = target:get_faction()
-
-  Factions.reset_npc_relations(target)
-
-  target.faction_model = nil
-  target.faction_items_character = nil
-
-  target:set_nv('faction', nil)
-  target:set_nv('rank', nil)
-  target:SetTeam(TEAM_UNASSIGNED)
-
-  if faction_table then
-    faction_table:on_player_leave(target)
-  end
-end
-
 --- Returns the rank that a new member of a faction holds once they wear its kit: the highest
 -- rank that the faction_rank fields of the kit items that grant the faction name, the
 -- default rank of the faction for an item without one or when no kit item grants it.
@@ -121,7 +99,7 @@ end
 -- @param owner [Player]
 -- @param _character [Character]
 function Factions:PreLoadCharacter(owner, _character)
-  forget_membership(owner)
+  self.forget_membership(owner)
 
   self.refresh_membership(owner)
 end
@@ -212,7 +190,7 @@ end
 -- @param owner [Player]
 -- @param _character [Character the character that is being dropped]
 function Factions:ActiveCharacterCleared(owner, _character)
-  forget_membership(owner)
+  self.forget_membership(owner)
 end
 
 --- Takes the faction a character starts in from the creation option the player has chosen,
@@ -349,7 +327,7 @@ end
 -- is not run.
 -- @param actor [Player]
 function Factions:PlayerDisconnected(actor)
-  forget_membership(actor)
+  self.forget_membership(actor)
 end
 
 --- Makes a newly created NPC feel about the players the way their factions say. This is done

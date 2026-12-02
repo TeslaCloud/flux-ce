@@ -7,7 +7,6 @@
 local IsValid = IsValid
 local request_limit = 64
 local request_cooldown = 1
-local action_delay = 0.1
 
 Cable.receive('fl_items_abort_hold_start', function(actor)
   local ent = actor:get_nv('hold_entity')
@@ -57,11 +56,7 @@ end)
 Cable.receive('fl_items_menu_action', function(actor, instance_id, action, ...)
   if !isstring(action) then return end
 
-  local cur_time = CurTime()
-
-  if (actor.fl_next_item_action or 0) > cur_time then return end
-
-  actor.fl_next_item_action = cur_time + action_delay
+  if Items:is_throttled(actor) then return end
 
   local item_obj = Item.find_instance_by_id(instance_id)
 

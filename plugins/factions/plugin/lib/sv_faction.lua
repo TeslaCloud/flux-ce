@@ -19,27 +19,6 @@ local function set_model(target, model)
   end
 end
 
---- Makes an NPC feel about a player in a given way, remembering how it felt before so
--- that `Factions.reset_npc_relations` can undo it.
--- @param target [Player]
--- @param npc [NPC]
--- @param disposition [Number D_* value]
-local function set_npc_relation(target, npc, disposition)
-  local previous = target.faction_npc_relations
-
-  if !previous then
-    previous = setmetatable({}, { __mode = 'k' })
-
-    target.faction_npc_relations = previous
-  end
-
-  if previous[npc] == nil then
-    previous[npc] = npc:Disposition(target)
-  end
-
-  npc:AddEntityRelationship(target, disposition, relation_priority)
-end
-
 --- Checks whether a player may be given the starter kit of a faction: asks the
 -- `Faction:can_transfer` callback of that faction, then the PlayerCanTransferFaction hook. The
 -- SetFaction command uses it; `Factions.give_kit` gives the kit without asking. Server only.
@@ -282,6 +261,27 @@ function Factions.reset_npc_relations(target)
   target.faction_npc_relations = nil
 end
 
+--- Makes an NPC feel about a player in a given way, remembering how it felt before so
+-- that `Factions.reset_npc_relations` can undo it. Server only.
+-- @param target [Player]
+-- @param npc [NPC]
+-- @param disposition [Number D_* value]
+function Factions.set_npc_relation(target, npc, disposition)
+  local previous = target.faction_npc_relations
+
+  if !previous then
+    previous = setmetatable({}, { __mode = 'k' })
+
+    target.faction_npc_relations = previous
+  end
+
+  if previous[npc] == nil then
+    previous[npc] = npc:Disposition(target)
+  end
+
+  npc:AddEntityRelationship(target, disposition, relation_priority)
+end
+
 --- Makes the NPCs that exist feel about a player the way the npc_relations field of the
 -- faction of the player says, after undoing what an earlier faction has changed. The
 -- plugin calls it when a character is loaded and when the faction of a player changes.
@@ -301,7 +301,7 @@ function Factions.apply_npc_relations(target)
     if disposition then
       for _, npc in ipairs(ents.FindByClass(npc_class)) do
         if npc:IsNPC() then
-          set_npc_relation(target, npc, disposition)
+          Factions.set_npc_relation(target, npc, disposition)
         end
       end
     end
@@ -322,7 +322,7 @@ function Factions.setup_npc(npc)
     local disposition = faction_table and faction_table:get_npc_disposition(npc_class)
 
     if disposition then
-      set_npc_relation(client, npc, disposition)
+      Factions.set_npc_relation(client, npc, disposition)
     end
   end
 end

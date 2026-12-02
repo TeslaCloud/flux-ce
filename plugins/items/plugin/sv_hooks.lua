@@ -15,6 +15,7 @@ local IsValid = IsValid
 
 local drop_near_distance_sqr = 80 * 80
 local min_aim_dot = math.pi * 0.125
+local action_delay = 0.1
 
 Cable.check_networked_string('fl_inventories_clear')
 
@@ -52,6 +53,21 @@ function Items:load_map_items()
   self.map_items_loaded = true
 
   Item.load_map()
+end
+
+--- Checks whether a player has acted on items less than a tenth of a second ago, and starts
+-- their wait for the next action when they have not. The move and drop requests of the
+-- inventory panels and the menu actions of items share the wait.
+-- @param actor [Player]
+-- @return [Boolean true if the player has to wait]
+function Items:is_throttled(actor)
+  local cur_time = CurTime()
+
+  if (actor.fl_next_item_action or 0) > cur_time then return true end
+
+  actor.fl_next_item_action = cur_time + action_delay
+
+  return false
 end
 
 --- Reserves the first block of item instance ids and loads the items of the map, if the
@@ -380,7 +396,9 @@ function Items:DoPlayerDeath(victim, _attacker, _damage_info)
   end
 end
 
-local function give_loadout(actor)
+--- Calls the on_loadout callback of every item that a player has.
+-- @param actor [Player]
+function Items:give_loadout(actor)
   for _, item_obj in pairs(actor:get_items()) do
     if item_obj.on_loadout then
       item_obj:on_loadout(actor)
@@ -401,7 +419,7 @@ function Items:PostPlayerSpawn(actor)
     if IsValid(actor) and actor.loadout_pending and !actor.loading_items then
       actor.loadout_pending = nil
 
-      give_loadout(actor)
+      self:give_loadout(actor)
     end
   end)
 end
@@ -415,7 +433,7 @@ function Items:CharacterItemsLoaded(owner, _character, _items)
   if owner.loadout_pending and owner:Alive() then
     owner.loadout_pending = nil
 
-    give_loadout(owner)
+    self:give_loadout(owner)
   end
 end
 

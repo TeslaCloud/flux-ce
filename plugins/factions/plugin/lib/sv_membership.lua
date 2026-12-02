@@ -8,10 +8,11 @@
 -- `Factions.queue_refresh`). A refresh that changes the faction calls the on_player_leave
 -- callback of the old faction and the on_player_join callback of the new one, then runs
 -- PlayerFactionChanged. The plugin forgets the membership of a player before a character is
--- applied, when the active character is dropped and when the player disconnects: that calls the
--- on_player_leave callback of their faction and runs no hook, so every applied character that
--- is in a faction gets on_player_join and `PlayerFactionChanged(target, faction, nil)` from its
--- first resolution, and on_player_leave when it stops being active.
+-- applied, when the active character is dropped and when the player disconnects (see
+-- `Factions.forget_membership`): that calls the on_player_leave callback of their faction and
+-- runs no hook, so every applied character that is in a faction gets on_player_join and
+-- `PlayerFactionChanged(target, faction, nil)` from its first resolution, and on_player_leave
+-- when it stops being active.
 --
 -- Until the items of a character have been loaded, its membership is provisional: it is the
 -- membership resolved last for that character, which is kept in its generic character data
@@ -161,11 +162,13 @@ local function stored_membership(target, species_id)
   return faction_table, rank
 end
 
---- Keeps a membership in the data of a character, unless it is kept there already.
+--- Keeps a membership in the data of a character, unless it is kept there already, as the
+-- one the character has until its items have been loaded (see
+-- `Factions.resolve_membership`). Server only.
 -- @param character [Character]
 -- @param faction_table [Faction the faction, nil for none]
 -- @param rank [Number rank index, nil for none]
-local function store_membership(character, faction_table, rank)
+function Factions.store_membership(character, faction_table, rank)
   local kept = Characters.get_custom_data(character, membership_key)
   local faction_id = faction_table and faction_table.faction_id
 
@@ -183,7 +186,7 @@ end
 -- @param faction_table [Faction]
 -- @param rank=nil [Number rank index; the default rank of the faction without it]
 function Factions.set_provisional_membership(character, faction_table, rank)
-  store_membership(character, faction_table, rank or faction_table:get_default_rank())
+  Factions.store_membership(character, faction_table, rank or faction_table:get_default_rank())
 end
 
 --- Puts a player into a random faction of their species, kept in the data of their character
@@ -268,7 +271,7 @@ function Factions.refresh_membership(target)
   end
 
   if Factions.has_items_loaded(target) then
-    store_membership(target:get_character(), faction_table, rank)
+    Factions.store_membership(target:get_character(), faction_table, rank)
   end
 
   if faction_table == old_faction and rank == old_rank then
@@ -321,6 +324,30 @@ function Factions.refresh_membership(target)
   end
 
   Characters.refresh_display_name(target)
+end
+
+--- Forgets the membership of a player: undoes the feelings of NPCs, forgets the rank model and
+-- that the items of the character have been loaded, clears the networked faction and rank,
+-- puts the player into the unassigned team and then calls the on_player_leave callback of the
+-- faction they were in. PlayerFactionChanged is not run. The plugin calls it before a
+-- character is applied, when the active character is dropped and when the player
+-- disconnects. Server only.
+-- @param target [Player]
+function Factions.forget_membership(target)
+  local faction_table = target:get_faction()
+
+  Factions.reset_npc_relations(target)
+
+  target.faction_model = nil
+  target.faction_items_character = nil
+
+  target:set_nv('faction', nil)
+  target:set_nv('rank', nil)
+  target:SetTeam(TEAM_UNASSIGNED)
+
+  if faction_table then
+    faction_table:on_player_leave(target)
+  end
 end
 
 --- Refreshes the membership of every player whose refresh was queued, once each.

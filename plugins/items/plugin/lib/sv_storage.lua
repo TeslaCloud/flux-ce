@@ -268,8 +268,9 @@ local function ids_left()
   return count
 end
 
---- Reserves the first block of instance ids, unless there is one already. Called when the
--- database is ready, while the adapter is in sync mode.
+--- Reserves a block of instance ids and waits until the database has answered, unless there
+-- are reserved ids left. Called when the database is ready, while the adapter is in sync
+-- mode, and by `Item.generate_id` when the reserved ids have run out.
 function Item.reserve_ids()
   if ids_left() > 0 then return end
 
@@ -288,7 +289,7 @@ function Item.generate_id()
       return
     end
 
-    with_sync(reserve_block)
+    Item.reserve_ids()
   end
 
   local block = id_blocks[1]

@@ -36,18 +36,18 @@ local function copy_entries(owner)
 end
 
 --- Stores the entries of the hotbar of a player in the data of their active character, which
--- sends them to the player.
+-- sends them to the player, asking nothing. Server only.
 -- @param owner [Player]
--- @param entries [Map]
-local function store(owner, entries)
+-- @param entries [Map entries by slot; an empty map clears the hotbar]
+function Hotbar.set_entries(owner, entries)
   Characters.set_custom_data(owner:get_character(), Hotbar.data_key, next(entries) != nil ? entries : nil)
 end
 
 --- Takes the entry of a slot off the hotbar of a player, asking nothing, and unequips its
--- item if it is an equipped one.
+-- item if it is an equipped one. Server only.
 -- @param owner [Player]
 -- @param slot [Number]
-local function release_slot(owner, slot)
+function Hotbar.release_slot(owner, slot)
   local entries = copy_entries(owner)
   local entry = entries[slot]
 
@@ -55,7 +55,7 @@ local function release_slot(owner, slot)
 
   entries[slot] = nil
 
-  store(owner, entries)
+  Hotbar.set_entries(owner, entries)
 
   local item_obj = isnumber(entry) and Item.find_instance_by_id(entry)
 
@@ -75,7 +75,7 @@ local function put(owner, slot, item_obj, kind)
 
   entries[slot] = Hotbar.get_entry(item_obj, kind)
 
-  store(owner, entries)
+  Hotbar.set_entries(owner, entries)
 
   if kind == 'equip' then
     item_obj:equip(owner, true)
@@ -170,7 +170,7 @@ function Hotbar.place(owner, slot, item_obj)
     end
   end
 
-  release_slot(owner, slot)
+  Hotbar.release_slot(owner, slot)
   put(owner, slot, item_obj, kind)
 
   return true
@@ -211,7 +211,7 @@ function Hotbar.move(owner, from, to)
 
   entries[from], entries[to] = entries[to], entries[from]
 
-  store(owner, entries)
+  Hotbar.set_entries(owner, entries)
 
   return true
 end
@@ -231,7 +231,7 @@ function Hotbar.clear(owner, slot)
     return false, error_text
   end
 
-  release_slot(owner, slot)
+  Hotbar.release_slot(owner, slot)
 
   return true
 end
@@ -280,7 +280,7 @@ function Hotbar.release_item(owner, item_obj)
   local slot = Hotbar.find_slot(owner, item_obj.instance_id)
 
   if slot then
-    release_slot(owner, slot)
+    Hotbar.release_slot(owner, slot)
   end
 end
 
@@ -328,7 +328,7 @@ function Hotbar.drop_invalid(owner)
   end
 
   if changed then
-    store(owner, kept)
+    Hotbar.set_entries(owner, kept)
   end
 end
 
@@ -342,6 +342,6 @@ function Hotbar.trim(owner)
   local slot_count = Hotbar.get_slot_count()
 
   for slot = slot_count + 1, Hotbar.max_slots do
-    release_slot(owner, slot)
+    Hotbar.release_slot(owner, slot)
   end
 end
