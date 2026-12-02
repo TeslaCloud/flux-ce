@@ -1,8 +1,24 @@
 --- The headbob: the view sways while the local player walks or runs, and dips and wobbles when
--- they land after a fall. It draws nothing; its `update` looks up the headbob and what the
+-- they land after a fall; a look may make every step show more and let the view wander as a
+-- camera held in the hand does. It draws nothing; its `update` looks up the headbob and what the
 -- AdjustViewEffects hook adds to the view on the lazy tick, and `lib/cl_view_effects.lua` moves
 -- the view on frames. The effect is allowed by the 'specter_headbob' config and turned on and
--- scaled (up to 300 percent) by the 'headbob_effect' and 'headbob_effect_strength' settings.
+-- scaled (up to 300 percent) by the 'headbob_effect' and 'headbob_effect_strength' settings,
+-- which govern its parameters too: with the effect off they read neutral and the view is left
+-- alone. Its parameters:
+--
+-- * 'headbob_steps' ('multiply', 1, 0 to 4): how many times the sway of the steps (its pitch, yaw
+--   and roll, not the lean into strafing) is the one of `Specter.defaults`, before the AdjustHeadbob
+--   hook; 2.5 makes every step show, 0 keeps the view level while walking.
+-- * 'headbob_drift' ('max', 0, 0 to 1): the slow wander of a camera held in the hand, in degrees:
+--   the pitch and the yaw wander up to that far and the roll half of it, times the strength of the
+--   effect (3 degrees at most, at 1 and 300 percent); 0.3 is a steady hand, 1 a loose one. It goes
+--   on while the player sees through their own eyes (`Specter:is_first_person`) out of noclip,
+--   wherever they are: standing still, walking, in the air, in water or in a vehicle; in noclip, in
+--   third person, while observing and while dead the view does not wander. The AdjustHeadbob hook
+--   does not carry it; a plugin that wants another drift changes the 'headbob_drift' value in
+--   AdjustScreenEffects, as for any parameter. The wander is a sum of slow waves whose periods,
+--   from 2.6 to 8.9 seconds, have no common multiple, so that it never repeats.
 --
 -- Its numbers in `Specter.defaults`:
 --
@@ -23,6 +39,10 @@ EFFECT.setting = 'headbob_effect'
 EFFECT.strength = 'headbob_effect_strength'
 EFFECT.max_strength = 300
 EFFECT.settings_order = 800
+EFFECT.parameters = {
+  headbob_steps = { default = 1, min = 0, max = 4, combine = 'multiply' },
+  headbob_drift = { default = 0, min = 0, max = 1, combine = 'max' }
+}
 EFFECT.defaults = {
   bob_min_speed = 10,
   bob_rate_min = 5.5,

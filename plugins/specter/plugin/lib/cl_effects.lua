@@ -346,7 +346,7 @@ end
 --     film_grain = { default = 0, min = 0, max = 1, combine = 'max', scaled = true }
 --   },
 --   shader = 'my_plugin/grain',
---   order = 520,
+--   order = 350,
 --   constants = function(self, material, values)
 --     Shadow.set_constants(material, values.film_grain, RealTime() % 1000)
 --   end
@@ -594,12 +594,13 @@ local function evaluate_gate(id, effect)
   -- registered effect that the server allows and the player has not turned off, while the local
   -- player exists. The built-in effects are 'grade', 'grain', 'chromatic_aberration', 'sharpen',
   -- 'bloom', 'adaptation', 'antialiasing', 'vignette', 'motion_blur', 'low_health', 'heartbeat',
-  -- 'underwater' and 'headbob'. A vetoed effect counts as turned off: the parameters it declares
-  -- read neutral, except free ones, and its passes are not drawn, except while a free parameter of
-  -- it differs from neutral (a vetoed 'underwater' still wobbles and blurs when another plugin sets
-  -- 'refraction' or 'blur', without its tint). The id of the color grade, which has no switch of
-  -- its own, is asked as well, so a handler that returns false for every id also turns off the
-  -- server's look; the bloom is not drawn while the grade, which adds it, is vetoed.
+  -- 'underwater', 'headbob', 'lens_distortion', 'compression' and 'tape'. A vetoed effect counts as
+  -- turned off: the parameters it declares read neutral, except free ones, and its passes are not
+  -- drawn, except while a free parameter of it differs from neutral (a vetoed 'underwater' still
+  -- wobbles and blurs when another plugin sets 'refraction' or 'blur', without its tint). The id of
+  -- the color grade, which has no switch of its own, is asked as well, so a handler that returns
+  -- false for every id also turns off the server's look; the bloom is not drawn while the grade,
+  -- which adds it, is vetoed.
   -- ```
   -- function MyPlugin:ShouldApplyScreenEffect(id)
   --   if id == 'heartbeat' and PLAYER:get_nv('observer') then

@@ -48,6 +48,15 @@ es:
       antialiasing:
         name: Permitir suavizado de bordes (SMAA)
         desc: Permite suavizar los bordes dentados de la imagen con SMAA, que los jugadores tienen activado salvo que lo desactiven.
+      lens_distortion:
+        name: Permitir distorsión de lente
+        desc: Permite que la imagen se curve como la curva una lente muy gran angular, con esquinas más oscuras y redondeadas, como pide el estilo visual del servidor.
+      compression:
+        name: Permitir artefactos de vídeo digital
+        desc: Permite los bloques y las bandas de una tasa de bits baja en las zonas oscuras y lisas que pide el estilo visual del servidor. Este efecto también dibuja los halos de nitidez y el ruido de color en las sombras del estilo visual, que necesitan que esté permitido, igual que la nitidez y el grano de película.
+      tape:
+        name: Permitir efecto de cinta de vídeo
+        desc: Permite la imagen de una cinta de vídeo casera que pide el estilo visual del servidor, con colores suaves que se corren, líneas de barrido, ruido que se desliza, cortes de señal y alguna franja de líneas rasgadas de vez en cuando.
   settings:
     categories:
       specter: Efectos de pantalla
@@ -97,6 +106,24 @@ es:
         strength:
           name: Intensidad de la nitidez
           desc: Lo mucho que aumenta la nitidez de la imagen, en porcentaje.
+      lens_distortion:
+        name: Distorsión de lente
+        desc: Curva la imagen como lo hace una lente muy gran angular.
+        strength:
+          name: Intensidad de la distorsión de lente
+          desc: Lo mucho que se curva la imagen y lo lejos que llegan sus esquinas oscuras, en porcentaje.
+      compression:
+        name: Artefactos de vídeo digital
+        desc: Muestra los bloques y las bandas de una tasa de bits baja en las zonas oscuras y lisas. Este efecto también dibuja los halos de nitidez y el ruido de color en las sombras de un estilo visual, que solo se ven mientras está activado, los halos con la nitidez y el ruido de color con el grano de película.
+        strength:
+          name: Intensidad de los artefactos de vídeo digital
+          desc: Lo intensos que son los bloques y las bandas, en porcentaje. Los halos siguen la intensidad de la nitidez y el ruido de color la del grano de película.
+      tape:
+        name: Efecto de cinta de vídeo
+        desc: Muestra la imagen como una vieja cinta de vídeo casera, con colores suaves que se corren, líneas de barrido, ruido y líneas rasgadas.
+        strength:
+          name: Intensidad del efecto de cinta de vídeo
+          desc: Lo intenso que es el efecto de cinta de vídeo, en porcentaje.
       bloom:
         name: Resplandor
         desc: Hace que las lámparas, las ventanas y otras luces intensas resplandezcan.

@@ -48,6 +48,15 @@ en:
       antialiasing:
         name: Allow Antialiasing (SMAA)
         desc: Allow the jagged edges of the picture to be smoothed with SMAA, which players have on unless they turn it off.
+      lens_distortion:
+        name: Allow Lens Distortion
+        desc: Allow the picture to bend as a very wide lens bends it, with darker, rounded corners, as the look of the server asks for.
+      compression:
+        name: Allow Digital Video Artifacts
+        desc: Allow the blocks and banding of a low bit rate in dark flat areas that the look of the server asks for. This effect also draws the sharpening halos and the color noise in the shadows of the look, which need it allowed as well as sharpening and film grain.
+      tape:
+        name: Allow Tape Effect
+        desc: Allow the picture of a home video tape that the look of the server asks for, with soft bleeding colors, scan lines, crawling noise, dropouts and the occasional torn band of lines.
   settings:
     categories:
       specter: Screen Effects
@@ -97,6 +106,24 @@ en:
         strength:
           name: Sharpening strength
           desc: How strongly the picture is sharpened, in percent.
+      lens_distortion:
+        name: Lens distortion
+        desc: Bend the picture as a very wide lens does.
+        strength:
+          name: Lens distortion strength
+          desc: How strongly the picture bends and how far its dark corners reach, in percent.
+      compression:
+        name: Digital video artifacts
+        desc: Show the blocks and banding of a low bit rate in dark flat areas. This effect also draws the sharpening halos and the color noise in the shadows of a look, so they show only while it is on, the halos with sharpening and the color noise with film grain.
+        strength:
+          name: Digital video artifacts strength
+          desc: How strong the blocks and banding are, in percent. The halos follow the sharpening strength and the color noise the film grain strength.
+      tape:
+        name: Tape effect
+        desc: Show the picture as an old home video tape, with soft bleeding colors, scan lines, noise and torn lines.
+        strength:
+          name: Tape effect strength
+          desc: How strong the tape effect is, in percent.
       bloom:
         name: Bloom
         desc: Let lamps, windows and other bright light glow.

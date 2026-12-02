@@ -48,6 +48,15 @@ pt-br:
       antialiasing:
         name: Permitir antisserrilhado (SMAA)
         desc: Permite suavizar as bordas serrilhadas da imagem com SMAA, que os jogadores têm ativado a menos que o desativem.
+      lens_distortion:
+        name: Permitir distorção de lente
+        desc: Permite que a imagem se curve como uma lente grande-angular extrema a curva, com cantos mais escuros e arredondados, como o estilo visual do servidor pede.
+      compression:
+        name: Permitir artefatos de vídeo digital
+        desc: Permite os blocos e as faixas de uma taxa de bits baixa nas áreas escuras e lisas que o estilo visual do servidor pede. Este efeito também desenha os halos de nitidez e o ruído de cor nas sombras do estilo visual, que só aparecem enquanto ele estiver permitido, os halos se a nitidez também estiver permitida e o ruído de cor se a granulação de filme também estiver.
+      tape:
+        name: Permitir efeito de fita de vídeo
+        desc: Permite a imagem de uma fita de vídeo caseira que o estilo visual do servidor pede, com cores suaves que vazam, linhas de varredura, ruído que desliza, falhas de sinal e, de vez em quando, uma faixa de linhas rasgadas.
   settings:
     categories:
       specter: Efeitos de tela
@@ -97,6 +106,24 @@ pt-br:
         strength:
           name: Intensidade da nitidez
           desc: O quanto a nitidez da imagem é aumentada, em porcentagem.
+      lens_distortion:
+        name: Distorção de lente
+        desc: Curva a imagem como uma lente grande-angular extrema faz.
+        strength:
+          name: Intensidade da distorção de lente
+          desc: O quanto a imagem se curva e até onde chegam seus cantos escuros, em porcentagem.
+      compression:
+        name: Artefatos de vídeo digital
+        desc: Mostra os blocos e as faixas de uma taxa de bits baixa nas áreas escuras e lisas. Este efeito também desenha os halos de nitidez e o ruído de cor nas sombras de um estilo visual, que só aparecem com ele ligado, os halos com a nitidez e o ruído de cor com a granulação de filme.
+        strength:
+          name: Intensidade dos artefatos de vídeo digital
+          desc: A intensidade dos blocos e das faixas, em porcentagem. Os halos seguem a intensidade da nitidez e o ruído de cor a da granulação de filme.
+      tape:
+        name: Efeito de fita de vídeo
+        desc: Mostra a imagem como uma velha fita de vídeo caseira, com cores suaves que vazam, linhas de varredura, ruído e linhas rasgadas.
+        strength:
+          name: Intensidade do efeito de fita de vídeo
+          desc: A intensidade do efeito de fita de vídeo, em porcentagem.
       bloom:
         name: Brilho
         desc: Faz lâmpadas, janelas e outras luzes fortes brilharem.

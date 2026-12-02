@@ -48,6 +48,15 @@ fr:
       antialiasing:
         name: "Autoriser l'anti-aliasing (SMAA)"
         desc: "Autorise le lissage des bords crénelés de l'image avec SMAA, actif pour les joueurs tant qu'ils ne le désactivent pas."
+      lens_distortion:
+        name: "Autoriser la distorsion de l'objectif"
+        desc: "Autorise l'image à se courber comme la courbe un objectif très grand angle, avec des coins plus sombres et arrondis, comme le demande le style visuel du serveur."
+      compression:
+        name: "Autoriser les artefacts de vidéo numérique"
+        desc: "Autorise les blocs et les bandes d'un faible débit dans les zones sombres et unies que demande le style visuel du serveur. Cet effet dessine aussi les halos d'accentuation et le bruit de couleur dans les ombres du style visuel, qui ont besoin qu'il soit autorisé, tout comme la netteté accrue et le grain de film."
+      tape:
+        name: "Autoriser l'effet de cassette vidéo"
+        desc: "Autorise l'image d'une cassette vidéo familiale que demande le style visuel du serveur, avec des couleurs douces qui bavent, des lignes de balayage, un bruit qui défile, des pertes de signal et, de temps en temps, une bande de lignes déchirées."
   settings:
     categories:
       specter: "Effets d'écran"
@@ -97,6 +106,24 @@ fr:
         strength:
           name: "Intensité de la netteté"
           desc: "Force de l'accentuation de la netteté, en pour cent."
+      lens_distortion:
+        name: "Distorsion de l'objectif"
+        desc: "Courbe l'image comme le fait un objectif très grand angle."
+        strength:
+          name: "Intensité de la distorsion de l'objectif"
+          desc: "Force de la courbure de l'image et portée de ses coins sombres, en pour cent."
+      compression:
+        name: "Artefacts de vidéo numérique"
+        desc: "Affiche les blocs et les bandes d'un faible débit dans les zones sombres et unies. Cet effet dessine aussi les halos d'accentuation et le bruit de couleur dans les ombres d'un style visuel, qui ne se voient que lorsqu'il est activé, les halos avec la netteté accrue et le bruit de couleur avec le grain de film."
+        strength:
+          name: "Intensité des artefacts de vidéo numérique"
+          desc: "Intensité des blocs et des bandes, en pour cent. Les halos suivent l'intensité de la netteté et le bruit de couleur celle du grain de film."
+      tape:
+        name: "Effet de cassette vidéo"
+        desc: "Affiche l'image comme une vieille cassette vidéo familiale, avec des couleurs douces qui bavent, des lignes de balayage, du bruit et des lignes déchirées."
+        strength:
+          name: "Intensité de l'effet de cassette vidéo"
+          desc: "Intensité de l'effet de cassette vidéo, en pour cent."
       bloom:
         name: "Halo lumineux"
         desc: "Fait rayonner les lampes, les fenêtres et les autres lumières vives."

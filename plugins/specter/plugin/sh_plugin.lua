@@ -76,10 +76,19 @@
 --   * below 190, for plugins and schemas: passes on the picture of the world, before every pass
 --     of Specter, so that the light meter, the antialiasing, the underwater picture, the bloom and
 --     the grade treat what they draw as part of the world (fog, haze, wetness);
---   * 190 to 499, Specter's own: the light meter of the adaptation (190), the antialiasing (195),
---     the underwater picture (200), the bloom (250), the grade (300) and the motion blur (400);
---   * 500 to 599, for plugins and schemas: passes on the graded picture, before the lenses (ink
---     outlines, a posterization);
+--   * 190 to 300, Specter's own: the light meter of the adaptation (190), the antialiasing (195),
+--     the underwater picture (200), the lens distortion (220), the bloom (250) and the grade (300);
+--   * 301 to 399, for plugins and schemas: passes on the graded picture, as part of what a camera
+--     records, before the motion blur: such a pass sees the graded picture of the frame alone,
+--     without the earlier frames the motion blur mixes in, the motion blur smears what it draws
+--     with the rest of the picture for a player who has turned it on, and the compression and the
+--     tape record it (ink outlines, a posterization);
+--   * 400 to 499, Specter's own: the motion blur (400), the compression (450) and the tape (470);
+--   * 500 to 599, for plugins and schemas: passes on the recorded picture, before the lenses: the
+--     picture as the compression and the tape leave it, with their blocks, scan lines and noise
+--     where a look has them, and where it has neither, the graded picture, which the motion blur
+--     smears only for a player who has turned it on; what such a pass draws is not recorded (the
+--     interference of a transmission, the glow of a monitor the footage plays on);
 --   * 600 and up, for plugins and schemas: lenses and overlays on the glass, drawn last (the
 --     default order is among them).
 --   `EFFECT.first_person` draws the passes only while the local player sees through their own
@@ -178,19 +187,42 @@
 --   back eight times a second at most): the picture follows how bright the view is, as an eye
 --   does. A really dark place brightens over several seconds and the daylight seen from it is
 --   blinding; after a view full of bright light, everything darker is very dark and comes back
---   slowly; in between nothing changes. Allowed by 'specter_adaptation', switched and scaled by
+--   slowly; in between nothing changes. A look may make it the automatic exposure of a camera,
+--   which steers every view to one level, overshoots a little and settles, and add a slow
+--   automatic white balance. Allowed by 'specter_adaptation', switched and scaled by
 --   'adaptation_effect' and 'adaptation_effect_strength'. On a map with HDR lighting its pass
---   sets the exposure of the engine itself (the goal of the tone mapping scale), which brings
---   back what was burnt out and takes sunlight far beyond white; on other maps its `update`
---   moves the 'adaptation' layer: 'exposure' and 'shoulder' while it brightens, 'midtones' and
---   'bloom_exposure' while it darkens, so that white stays white.
+--   sets the exposure of the engine itself, which brings back what was burnt out and takes
+--   sunlight far beyond white. The eye sets the goal of the tone mapping scale, which the engine
+--   follows seconds behind. The camera resets the scale on every frame and sets the goal to the
+--   same scale, so that the engine draws the next frame with it and the move shows as it goes;
+--   once it stops, the engine glides on from the last scale it was given. On other maps its
+--   `update` moves the 'adaptation' layer: 'exposure' and 'shoulder' while it brightens,
+--   'midtones' and 'bloom_exposure' while it darkens, so that white stays white. The white balance
+--   is its own 'adaptation_white_balance' layer ('multiply_color' and 'exposure') on both.
 --   * 'adaptation' ('max', 0, 0 to 1, scaled): how far the picture follows the light.
 --   * 'adaptation_dark' ('mix', 0.2, 0.02 to 0.95, passive): how bright the view reads on average,
 --     from 0 to 1, below which the picture brightens; a third of the view in the sun reads 0.3 or
 --     more.
---   * 'adaptation_bright' ('mix', 0.55, 0.05 to 1, passive): the reading above which it darkens.
+--   * 'adaptation_bright' ('mix', 0.55, 0.05 to 1, passive): the reading above which it darkens;
+--     set to the same reading as 'adaptation_dark', the exposure steers every view to that level.
 --   * 'adaptation_brighten' ('mix', 1, 0 to 4, passive): the most stops the picture brightens.
 --   * 'adaptation_darken' ('mix', 1, 0 to 4, passive): the most stops it darkens.
+--   * 'adaptation_speed' ('mix', 1, 0.25 to 8, passive): how many times faster the picture moves,
+--     both ways, and the darkness that lasts is believed; 3 takes a step of a stop and a half into
+--     the light in about half a second and one into the dark in about a second and a half, except
+--     for the eye on a map with HDR lighting, whose exposure the engine's glide keeps seconds
+--     behind.
+--   * 'adaptation_overshoot' ('mix', 0, 0 to 0.5, passive): the fraction of its step by which the
+--     exposure passes its goal and comes back, once, before it rests; 0.2 is the swing of a camera.
+--     While it is above 0 the exposure moves again only for a goal 0.2 stops away
+--     (`overshoot_tolerance`), so that readings that jitter by a few percent leave it still.
+--   * 'adaptation_shoulder' ('mix', 1, 0 to 1, passive): how much of the 'shoulder' the
+--     brightening brings on a map without HDR lighting; 0 lets brightened highlights clip at white.
+--   * 'adaptation_white_balance' ('mix', 0, 0 to 1, passive): the share of the color cast of the
+--     view, read by the meter as if the view were gray on average, that is taken away over 4
+--     seconds (`white_balance_time`), no channel raised by more than half a stop
+--     (`white_balance_limit`), the brightness of a gray kept; 0 reads and sets nothing, 0.5 halves
+--     a cast.
 -- * 'antialiasing', passes at 195 (SMAA 1x: 'specter/smaa_edges' into its 'edges' target,
 --   'specter/smaa_mark' and 'specter/smaa_weights' into its 'weights' target through the stencil,
 --   both the size of the screen, and 'specter/smaa_blend' onto the screen): the jagged edges of
@@ -215,6 +247,26 @@
 --   'refraction' and 'blur' draw the pass whatever the gate: a drug or a concussion of another
 --   plugin wobbles and blurs the picture while the player has the underwater effect off, without
 --   the tint of the water.
+-- * 'lens_distortion', pass 220 ('specter/lens_distortion'): the picture redrawn as a very wide
+--   lens draws it: straight lines that do not pass through the center bow outward from it, the
+--   edges are squeezed and the middle magnified, the center staying in place to the pixel; after
+--   the antialiasing and the underwater picture and before the bloom, the grade and everything
+--   after them, which treat the distorted picture (`lib/cl_lens_distortion.lua` has the geometry).
+--   Allowed by 'specter_lens_distortion', switched and scaled by 'lens_distortion_effect' and
+--   'lens_distortion_effect_strength'. Labels drawn after Specter at positions from
+--   `Vector:ToScreen` miss their targets away from the center, by up to 79 pixels of a 1080p
+--   picture at 0.5, about halfway to the sides; `Specter:distort_screen_position(x, y)` gives the
+--   position where the distortion shows a point.
+--   * 'lens_distortion' ('max', 0, 0 to 1, scaled): how wide the lens is; 0.25 bows a line a
+--     quarter of the way down a 1080p picture by 19 pixels and magnifies the middle 1.09 times, 0.5
+--     by 41 pixels and 1.21 times, 0.75, a small camera worn on the body, by 69 pixels and 1.36
+--     times, and 1 by 104 pixels and 1.56 times.
+--   * 'lens_falloff' ('max', 0, 0 to 1, passive): the natural falloff of the light of such a lens
+--     toward the corners, mixed in by the value and growing with the amount; at 1 the corners keep
+--     0.33 of their light at an amount of 0.5 and 0.18 at 0.75. Separate from the 'vignette'.
+--   * 'lens_circle' ('max', 0, 0 to 1, passive, scaled): the dark rim of an image circle smaller
+--     than the picture: above 0 the corners darken and round off, their tips black from 0.44 at
+--     16:9, and at 1 the circle is black from the middle of the left and right sides.
 -- * 'bloom', passes at 250 ('specter/bright' into its 'glow' target, a quarter of the screen, then
 --   the blur of that target): the bright parts of the picture, blurred, which the grade adds.
 --   Allowed by 'specter_bloom', switched and scaled by 'bloom_effect' and 'bloom_effect_strength'.
@@ -230,8 +282,8 @@
 --     picture; larger costs more blur passes.
 -- * 'grade', pass 300 ('specter/grade' and its lean and edge variants), no gate: color, tone, the
 --   camera effects and the edge tint in one pass, reading the parameters of 'grain',
---   'chromatic_aberration', 'sharpen', 'bloom' and 'vignette'; without the shaders it falls back to
---   `DrawColorModify`.
+--   'chromatic_aberration', 'sharpen', 'bloom' and 'vignette' but 'color_noise' and 'sharpen_halo',
+--   which the compression draws; without the shaders it falls back to `DrawColorModify`.
 --   * 'exposure' ('add', 0, -4 to 4): stops of light; +1 doubles it, -1 halves it.
 --   * 'multiply_color' ('add', black): each channel's light times 1 plus the channel over 255; a
 --     light color warms or cools everything in proportion.
@@ -262,10 +314,17 @@
 --     color fringes of the chromatic aberration in color however gray the picture is (below it
 --     they are graded with the picture). The low health effect pulses it.
 --   * 'edge_tint_color' ('mix', Color(150, 0, 0), passive): the color the edges are pulled toward.
--- * 'grain', no pass: film grain, drawn by the grade. Allowed by 'specter_grain', switched and
---   scaled by 'grain_effect' and 'grain_effect_strength'.
---   * 'grain' ('max', 0, 0 to 1, scaled): one pixel of a 1080p picture, moving 24 times a second,
---     strongest in the shadows; 0.35 is a visible sensor noise, 1 heavy.
+-- * 'grain', no pass: the noise of a camera sensor, its grain drawn by the grade and its color
+--   noise by the compression. Allowed by 'specter_grain', switched and scaled by 'grain_effect' and
+--   'grain_effect_strength'.
+--   * 'grain' ('max', 0, 0 to 1, scaled): film grain, one pixel of a 1080p picture, moving 24 times
+--     a second, strongest in the shadows; 0.35 is a visible sensor noise, 1 heavy.
+--   * 'color_noise' ('max', 0, 0 to 1, scaled): blotches of chroma noise about three pixels of a
+--     1080p picture across, the same share of the picture from 720 lines up and two pixels of the
+--     screen below 720 lines, changing 30 times a second, strongest in black and gone from a
+--     perceptual luminance of 0.6 up, without changing the luminance or the mean color; 0.35 is a
+--     small sensor in a dark room. Drawn by the 'compression' effect, so that it also needs that
+--     gate open; where the compression flattens a block, its noise turns into a block of color.
 -- * 'chromatic_aberration', no pass: color fringes, drawn by the grade. Allowed by
 --   'specter_chromatic_aberration', switched and scaled by 'chromatic_aberration_effect' and
 --   'chromatic_aberration_effect_strength'.
@@ -279,11 +338,16 @@
 --     radius is one for the aberration of every layer ('mix'): a layer of a higher priority changes
 --     the clean area for all of them, and while the low health picture sets its radius it takes the
 --     middle away from the aberration of the look and of every other layer.
--- * 'sharpen', no pass: sharpening, drawn by the grade. Allowed by 'specter_sharpen', switched and
---   scaled by 'sharpen_effect' and 'sharpen_effect_strength'.
+-- * 'sharpen', no pass: sharpening, drawn by the grade, and the halos of oversharpening, drawn by
+--   the compression. Allowed by 'specter_sharpen', switched and scaled by 'sharpen_effect' and
+--   'sharpen_effect_strength'.
 --   * 'sharpen' ('max', 0, 0 to 2, scaled): sharpening of fine detail, from the neighbors one pixel
 --     of a 1080p picture away, clamped to 0.03 of the perceptual range so that strong edges get no
 --     halos; 0.4 is the crispness of a digital camera.
+--   * 'sharpen_halo' ('max', 0, 0 to 2, scaled): the halos of oversharpening, a bright fringe on
+--     the bright side of a strong edge and a dark one on its dark side, two pixels of a 1080p
+--     picture wide, which the clamped 'sharpen' leaves out; 0.5 is a cheap camera, 1.5 a very
+--     cheap one. Drawn by the 'compression' effect, so that it also needs that gate open.
 -- * 'vignette', no pass: darker corners, drawn by the grade. Allowed by 'specter_vignette'; part of
 --   the server's look, with no player switch.
 --   * 'vignette' ('max', 0, 0 to 1): how dark the corners get; 1 is black corners, 0.2 subtle.
@@ -293,6 +357,73 @@
 --   switched and scaled by 'motion_blur_effect' and 'motion_blur_effect_strength'; the player opts
 --   in, the switch being off until they turn it on, and no layer draws motion blur meanwhile.
 --   * 'motion_blur' ('max', 0, 0 to 1, scaled): the picture smears with the frames before it.
+-- * 'compression', passes at 450 ('specter/compression_field' into its 'noise' target, half the
+--   screen per side, 'specter/compression_means' into its 'blocks' target, 3/16 of the screen per
+--   side, and 'specter/compression' or the variant of it that holds the features that are set onto
+--   the screen): the picture of a small, cheap digital camera that records at a low bit rate, after
+--   the grade and the motion blur so that it records the graded picture. Blocks are 8 pixels of a
+--   1080p picture on a grid from the top left corner, the same share of the picture at every
+--   resolution from 720 lines up; below 720 lines they stay 16/3 pixels of the screen, and the
+--   points of the lattice of the color noise 2 pixels apart, so that both fill their targets.
+--   Allowed by 'specter_compression' and switched by 'compression_effect', which govern all it
+--   draws; 'compression_effect_strength' scales its own parameter. It also draws 'color_noise' of
+--   'grain' and 'sharpen_halo' of 'sharpen', which it reads, so that the color noise needs the
+--   gates of the grain and the compression open and the halos those of the sharpening and the
+--   compression, and the strengths of the grain and the sharpening scale them. Each of the three
+--   draws the passes on its own, one that is 0 costs nothing, and with all three at 0 nothing is
+--   drawn (`effects/cl_compression.lua`).
+--   * 'compression' ('max', 0, 0 to 1, scaled): the blocks and banding of a low bit rate in dark
+--     flat areas: the mean of every block falls on steps 11 times coarser in black than in white,
+--     and what a pixel differs from the mean by less than a step is dropped, so that dark flat
+--     areas turn into blocks and bands while bright and detailed ones keep their detail; 0.1 barely
+--     shows, 0.25 is slight, 1 smears every dark area into blocks.
+-- * 'tape', passes at 470 (on screens of more than 1080 lines 'specter/tape_average' into its
+--   'average' target; the signal into its 'signal' target, from the screen copy up to 1080 lines
+--   ('specter/tape_signal') and from the average above ('specter/tape_signal_average'), so that
+--   every pixel of a line counts up to 2160 lines, while above 2160 lines the average covers only
+--   part of each step and fine detail can come through the signal; both targets half the screen
+--   per side; then 'specter/tape_playback' onto the screen), after the grade and the motion blur:
+--   the picture as a home video camera of the analog age recorded it on tape. The brightness loses
+--   most of its horizontal detail and the color far more, so that colors bleed sideways and sit a
+--   little to the right of their outlines; bright parts trail to their right; the picture is made
+--   of lines, a whole number of screen rows each, the screen height over 480 rounded and at least
+--   two (540 lines at 1080p), in two fields whose noise changes in turn 60 times a second; fine
+--   streaks of noise crawl along the lines, short bright or dark dashes flash, a band of torn lines
+--   sits at the bottom and at random moments a band of lines is torn sideways and rolls through the
+--   picture. One copy of the screen.
+--   Allowed by 'specter_tape', switched and scaled by 'tape_effect' and 'tape_effect_strength'.
+--   Every part is its passive parameter times 'tape'.
+--   * 'tape' ('max', 0, 0 to 1, scaled): how far the picture is that of a tape; 1 alone is the
+--     whole picture of a tape, and up to 0.25 it is also mixed over the picture as it was.
+--   * 'tape_softness' ('max', 1.5, 0 to 3, passive): how far the brightness spreads to the sides,
+--     in pixels of a 1080p picture; at 1.5 a pattern of eight pixels keeps a third of its contrast.
+--   * 'tape_bleed' ('max', 10, 0 to 12, passive): how far the color spreads to the sides, in pixels
+--     of a 1080p picture; at 10 a tenth of a color reaches 13 pixels past its edges without a
+--     shift, and at the default shift 16 or 17 to its right and 10 or 11 to its left.
+--   * 'tape_color_shift' ('mix', 3, -6 to 6, passive): how far the color sits to the right of the
+--     brightness, in pixels of a 1080p picture; below 0 to the left.
+--   * 'tape_smear' ('max', 1, 0 to 3, passive): how strongly what is brighter than 0.75 trails into
+--     what is darker to its right, over about twelve pixels of a 1080p picture; 1 is a soft streak
+--     behind lamps and windows.
+--   * 'tape_lines' ('max', 0.5, 0 to 1, passive): how deep the scan lines are; at 0.5 a mid gray
+--     line of 128 shows rows of 153 and 96, the light of every line kept, black and white
+--     unchanged.
+--   * 'tape_noise' ('max', 1, 0 to 3, passive): the streaks of noise along the lines and the jitter
+--     of the lines; 1 is a clean tape (5.7 of 255 levels), 3 a worn one.
+--   * 'tape_dropouts' ('max', 1.5, 0 to 10, passive): how many bright or dark dashes a field has on
+--     average.
+--   * 'tape_head_switching' ('max', 1, 0 to 3, passive): the band of torn lines at the bottom; 1 is
+--     seven lines, the lowest moved by 11 to 33 pixels of a 1080p picture.
+--   * 'tape_tracking' ('max', 1, 0 to 3, passive): how big a tracking disturbance is; 1 is a band
+--     of 3 to 7 percent of the height either side of its middle, torn at its middle by 18 to 42
+--     pixels of a 1080p picture halfway through its roll, each line by half to one and a half times
+--     that; 0 has none.
+--   * 'tape_tracking_interval' ('mix', 20, 2 to 300, passive): the average seconds from one
+--     disturbance to the next; between them the picture is steady.
+--   * 'tape_frame' ('max', 0, 0 to 1, passive): black sides around a 4:3 picture cut from the
+--     middle of a wider screen, which keeps its scale; nothing on a screen of 4:3 or narrower. The
+--     sides are opaque black with straight edges: the jitter never reaches them, and only lines that
+--     the head switching band or a tracking disturbance moves further leave black inside them.
 -- * 'low_health', no pass: the colors drain and the picture blurs as health drops, gray when dead;
 --   below 40 percent of their health (`edge_health` of `Specter.defaults`) the edges of the picture
 --   split into color fringes and turn red, a red that swells with the heartbeat (or calmly while
@@ -309,35 +440,56 @@
 -- * 'heartbeat', no pass: a heartbeat that speeds up as health drops. Allowed by
 --   'specter_heartbeat', switched and made louder by 'heartbeat_effect' and
 --   'heartbeat_effect_strength'. Its `update` starts and stops it (`lib/cl_heartbeat.lua`).
--- * 'headbob', no pass: the view sways while walking and shakes on a landing. Allowed by
---   'specter_headbob', switched and scaled up to 300 percent by 'headbob_effect' and
---   'headbob_effect_strength'. Its `update` looks up the sway (`lib/cl_view_effects.lua`).
+-- * 'headbob', no pass: the view sways while walking and shakes on a landing, and wanders as a
+--   camera held in the hand while a look asks for it. Allowed by 'specter_headbob', switched and
+--   scaled up to 300 percent by 'headbob_effect' and 'headbob_effect_strength', which govern its
+--   parameters as well. Its `update` looks up the sway and the wander (`lib/cl_view_effects.lua`).
+--   * 'headbob_steps' ('multiply', 1, 0 to 4): how many times the sway of the steps is the one of
+--     `Specter.defaults` (the lean into strafing stays); 2.5 makes every step show, 0 keeps the
+--     view level while walking.
+--   * 'headbob_drift' ('max', 0, 0 to 1): how far the view wanders as a camera held in the hand,
+--     in degrees of pitch and yaw (the roll half of it), times the strength, while the player sees
+--     through their own eyes (`Specter:is_first_person`) out of noclip: standing still, walking,
+--     in the air, in water or in a vehicle, never in noclip, in third person, while observing or
+--     while dead; it never repeats. 0.3 is a steady hand, 1 a loose one. The AdjustHeadbob hook
+--     does not carry it; a plugin changes the value in AdjustScreenEffects.
 --
--- **Built-in looks**, the files of `looks/`: 'none' (nothing), 'muted', 'warm', 'cold', and
--- 'handheld', the realistic picture of a handheld camera without any lens geometry: less
--- saturated, slightly crushed blacks, hot highlights rolled off by the shoulder, a cool green
--- cast, mild sharpening, sensor grain, color fringes at the edges, light bloom and a soft
--- vignette. It is the base a schema's looks start from. Every one of them but 'none' follows
--- the light a little ('adaptation' with 1 stop up and half a stop down): enough to read a really
--- dark place and to keep a view full of bright light from burning out, and less than the
--- engine's own automatic exposure moves the picture on a map with HDR lighting; a look that
--- wants light to have force raises the two limits. On sunny maps a look keeps a high
--- 'bloom_threshold' (0.9) and a modest 'bloom' so that sunlit walls do not glow, and leans on the
--- 'shoulder' to keep the sky from burning out; on overcast or night maps the lamps are the
--- brightest things in the picture, so a lower threshold (0.75) and a stronger 'bloom' make them
--- stand out.
+-- **Built-in looks**, the files of `looks/`: 'none' (nothing), 'muted', 'warm', 'cold', 'handheld',
+-- 'body_camera' and 'camcorder'. 'handheld' is the realistic picture of a handheld camera without
+-- any lens geometry: less saturated, slightly crushed blacks, hot highlights rolled off by the
+-- shoulder, a cool green cast, mild sharpening, sensor grain, color fringes at the edges, light
+-- bloom and a soft vignette. It is the base a schema's looks start from. 'body_camera' is the
+-- picture of a small wide-angle camera worn on the chest: a very wide lens with dark rounded
+-- corners, highlights that clip early, noisy and blocky shadows, sharpening halos, pale cool green
+-- color, an automatic exposure that swings past its goal, and a view that moves with every step.
+-- 'camcorder' is the picture of a home video camera of the analog age played back from tape: a 4:3
+-- picture between black sides, soft and bleeding color, scan lines, tape noise, dropouts and
+-- tracking disturbances, warm color with lifted blacks and glowing highlights, a slow automatic
+-- white balance and a view held in the hand. The two are strong on purpose and change the picture
+-- far more than the others; they are no default of anything. 'muted', 'warm', 'cold' and 'handheld'
+-- follow the light a little ('adaptation' with 1 stop up and half a stop down): enough to read a
+-- really dark place and to keep a view full of bright light from burning out, and less than the
+-- engine's own automatic exposure moves the picture on a map with HDR lighting; a look that wants
+-- light to have force raises the two limits. 'body_camera' and 'camcorder' follow it as a camera's
+-- automatic exposure does, steering every view toward one level ('adaptation_dark' and
+-- 'adaptation_bright' close together, 2 stops or more either way, 'adaptation_overshoot' above 0).
+-- On sunny maps a look keeps a high 'bloom_threshold' (0.9) and a modest 'bloom' so that sunlit
+-- walls do not glow, and leans on the 'shoulder' to keep the sky from burning out; on overcast or
+-- night maps the lamps are the brightest things in the picture, so a lower threshold (0.75) and a
+-- stronger 'bloom' make them stand out.
 --
 -- Configs, in the 'specter' category: 'specter_enabled', 'specter_look', 'specter_look_fade' and
 -- the switches 'specter_grain', 'specter_chromatic_aberration', 'specter_sharpen', 'specter_bloom',
 -- 'specter_adaptation', 'specter_vignette', 'specter_motion_blur', 'specter_low_health',
--- 'specter_heartbeat', 'specter_underwater', 'specter_headbob' and 'specter_antialiasing'. Client
--- settings, in 'settings.categories.specter': 'specter_effects' (the master switch, first), then
+-- 'specter_heartbeat', 'specter_underwater', 'specter_headbob', 'specter_antialiasing',
+-- 'specter_lens_distortion', 'specter_compression' and 'specter_tape'. Client settings, in
+-- 'settings.categories.specter': 'specter_effects' (the master switch, first), then
 -- '<effect>_effect' and '<effect>_effect_strength' for 'grain', 'chromatic_aberration', 'sharpen',
--- 'bloom', 'adaptation', 'motion_blur', 'low_health', 'heartbeat', 'underwater' and 'headbob', in
--- that order, with 'antialiasing_effect', which has no strength, and the read-only
--- 'game_antialiasing' row after 'motion_blur'; every switch is on by default but that of the
--- motion blur. The grade and the vignette are the server's look and have none. The numbers of the
--- built-in effects are in `Specter.defaults`, which a schema may change.
+-- 'lens_distortion', 'compression', 'tape', 'bloom', 'adaptation', 'motion_blur', 'low_health',
+-- 'heartbeat', 'underwater' and 'headbob', in that order, with 'antialiasing_effect', which has no
+-- strength, and the read-only 'game_antialiasing' row after 'motion_blur'; every switch is on by
+-- default but that of the motion blur. The grade and the vignette are the server's look and have
+-- none. The numbers of the built-in effects are in `Specter.defaults`, which a schema may change.
 --
 -- An effect with a gate, a parameter and a shader pass, as a schema writes it; its tint goes to the
 -- shader in linear light through `Shadow.linear_color`, as the shader reads the screen. The shader is
@@ -372,14 +524,16 @@
 -- for a comic look. The first pass draws the outlines of the screen into the 'outline' target, the
 -- second darkens the screen along them with the strokes of a hatching texture, which holds data
 -- (how dark a stroke is at each texel), so the pass that reads it sets `$linearread_texture2` and
--- reads it as it is stored. Its order is 520, among the passes on the graded picture: after the
--- grade, so that the outlines follow the final tones, and before the lenses from 600 up, whose
--- sharp overlays on the glass (scanlines, the rim of a mask) it would otherwise outline. It costs
--- one copy of the screen, and its target is made when it is first drawn. The numbers that follow
--- the values and the screen size are computed in `prepare`, when they change, so that a frame only
--- sends them; a method a pass in the list takes (`EFFECT.send_texel`) is defined above the list,
--- which holds the function itself. `effects/cl_antialiasing.lua` has four passes into two
--- targets, a clear, a pass masked by the stencil and lookup textures it makes when it first draws.
+-- reads it as it is stored. Its order is 350, between the grade and the motion blur: after the
+-- grade, so that the outlines follow the final tones; before the motion blur, so that it outlines
+-- the frame alone and not the earlier frames the blur mixes in; and before the compression, the
+-- tape and the lenses, whose blocks, scan lines, noise, dropouts and sharp overlays on the glass
+-- (scanlines, the rim of a mask) it would otherwise outline. It costs one copy of the screen, and
+-- its target is made when it is first drawn. The numbers that follow the values and the screen
+-- size are computed in `prepare`, when they change, so that a frame only sends them; a method a
+-- pass in the list takes (`EFFECT.send_texel`) is defined above the list, which holds the function
+-- itself. `effects/cl_antialiasing.lua` has four passes into two targets, a clear, a pass masked
+-- by the stencil and lookup textures it makes when it first draws.
 -- ```
 -- -- schema/effects/cl_ink.lua
 -- const hatching = Material('my_schema/hatching.png')
@@ -390,7 +544,7 @@
 -- EFFECT.parameters = {
 --   ink = { default = 0, min = 0, max = 1, combine = 'max' }
 -- }
--- EFFECT.order = 520
+-- EFFECT.order = 350
 -- EFFECT.targets = { outline = 1 }
 --
 -- function EFFECT:prepare(values)

@@ -96,3 +96,21 @@ configs:
     category: specter
     type: boolean
     default_value: true
+  specter_lens_distortion:
+    name: config.specter.lens_distortion.name
+    description: config.specter.lens_distortion.desc
+    category: specter
+    type: boolean
+    default_value: true
+  specter_compression:
+    name: config.specter.compression.name
+    description: config.specter.compression.desc
+    category: specter
+    type: boolean
+    default_value: true
+  specter_tape:
+    name: config.specter.tape.name
+    description: config.specter.tape.desc
+    category: specter
+    type: boolean
+    default_value: true
