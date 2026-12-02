@@ -24,13 +24,17 @@ function Tasks.schema_path()
   return 'gamemodes/'..Flux.get_schema_folder()..'/db/schema.lua'
 end
 
---- Refreshes the models and regenerates the schema file once migrations have run.
+--- Refreshes the models and regenerates the schema file once migrations have run, or writes it
+-- when it is missing and the database is up to date, as it is after a wipe of the files that
+-- kept the database.
 -- @param executed [List<ActiveRecord::MigrationProxy> migrations that were run]
 -- @return [List<ActiveRecord::MigrationProxy> the same list]
 function Tasks.after_migration(executed)
   ActiveRecord.Model:populate()
 
-  if #executed > 0 and ActiveRecord.dump_schema_after_migration then
+  if !ActiveRecord.dump_schema_after_migration then return executed end
+
+  if #executed > 0 or (!file.Exists(Tasks.schema_path(), 'GAME') and !Tasks.context():needs_migration()) then
     Tasks.schema_dump()
   end
 

@@ -1486,7 +1486,7 @@ function ActiveRecord.Base:create_or_find_by(attributes, callback, error_callbac
 
   local savepoint_error = nil
 
-  adapter:raw_query('SAVEPOINT active_record_1;', nil, nil, nil, function(error_text)
+  adapter:raw_query('SAVEPOINT active_record_1;', nil, 'transaction', nil, function(error_text)
     savepoint_error = error_text
   end)
 
@@ -1503,9 +1503,9 @@ function ActiveRecord.Base:create_or_find_by(attributes, callback, error_callbac
   end, is_unique_violation)
 
   if saved or invalid then
-    adapter:raw_query('RELEASE SAVEPOINT active_record_1;')
+    adapter:raw_query('RELEASE SAVEPOINT active_record_1;', nil, 'transaction')
   elseif is_unique_violation(save_error) then
-    adapter:raw_query('ROLLBACK TO SAVEPOINT active_record_1;')
+    adapter:raw_query('ROLLBACK TO SAVEPOINT active_record_1;', nil, 'transaction')
   end
 
   created(record, saved, save_error, invalid)
@@ -1669,7 +1669,8 @@ end
 -- has been given one as well; a table value counts as changed. Once the row is written, the objects
 -- of the loaded `has_many` and `has_one` relations are saved as well; a relation that was
 -- not loaded is nil and left alone, so its rows stay as they are. An object that has been
--- destroyed is not saved.
+-- destroyed is not saved. Inside of a transaction, a save of the object that is pending is
+-- waited for first (see ActiveRecord::Transaction.wait_for_record).
 -- ```
 -- local obj = Object.new()
 --   obj.money = 100
@@ -1689,6 +1690,8 @@ function ActiveRecord.Base:save(callback)
 
     return self
   end
+
+  ActiveRecord.Transaction.wait_for_record(self)
 
   if self.before_save then
     self:before_save(self.fetched)
@@ -1714,6 +1717,8 @@ function ActiveRecord.Base:save(callback)
       local unset = nil
       local written = {}
       local query = ActiveRecord.Database:insert(self.table_name)
+        query.record_statement = true
+
         for column, data in pairs(schema) do
           if except[column] then continue end
 
@@ -1776,6 +1781,7 @@ function ActiveRecord.Base:save(callback)
       local changed = false
       local written = { id = self.id, created_at = self.created_at }
       local query = ActiveRecord.Database:update(self.table_name)
+        query.record_statement = true
         query:where('id', self.id)
 
         for column, data in pairs(schema) do
@@ -1839,7 +1845,8 @@ end
 
 --- Deletes the current object from the database. The rows of its relations are left to
 -- the foreign keys of the database. The object is not saved again afterward: #save does
--- nothing for it, unless the row could not be deleted.
+-- nothing for it, unless the row could not be deleted. Inside of a transaction, a save of the
+-- object that is pending is waited for first (see ActiveRecord::Transaction.wait_for_record).
 -- @warning [Once done, do not attempt saving the object again, since it will cause unpredictable behavior]
 -- ```
 -- obj:destroy()
@@ -1852,11 +1859,13 @@ end
 function ActiveRecord.Base:destroy(callback)
   local class_name = self.class_name
 
+  ActiveRecord.Transaction.wait_for_record(self)
   ActiveRecord.Transaction.remember(self)
 
   self._destroyed = true
 
   local query = ActiveRecord.Database:delete(self.table_name)
+    query.record_statement = true
     query:where('id', self.id)
     query:callback(function(_result, query_str, time, bindings)
       print_query(class_name..' Delete ('..time..'s)', query_str, bindings)

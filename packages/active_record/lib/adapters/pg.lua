@@ -36,6 +36,8 @@ ActiveRecord.Adapters.Pg.binary_module = 'pg'
 
 --- Loads the 'pg' binary module. When it cannot be opened, #connect says how to install it.
 function ActiveRecord.Adapters.Pg:init()
+  super()
+
   require_module(self.binary_module)
 end
 
@@ -63,10 +65,60 @@ function ActiveRecord.Adapters.Pg:supports_insert_conflict_target()
   return true
 end
 
+--- The adapter keeps a pool of connections for transactions.
+-- @return [Boolean always true]
+function ActiveRecord.Adapters.Pg:supports_pool()
+  return true
+end
+
+--- Opens a connection to the server and the database of the primary one, with its encoding,
+-- for the pool. The pg module opens a lost connection again when its next query needs it.
+-- @return [Any the connection of the pg module; nil and the error text when it cannot be opened]
+function ActiveRecord.Adapters.Pg:open_connection()
+  local settings = self._settings
+
+  if !pg or !settings then
+    return nil, 'ActiveRecord - There is no PostgreSQL connection to open another one like'
+  end
+
+  local connection = pg.new_connection()
+  local success, error_text = connection:connect(settings.host, settings.user, settings.password, settings.database,
+    settings.port)
+
+  if success then
+    success, error_text = connection:set_encoding(settings.encoding)
+  end
+
+  if !success then
+    return nil, 'ActiveRecord - A connection of the pool could not be opened: '..tostring(error_text)
+  end
+
+  return connection
+end
+
+--- Closes a connection of the pool.
+-- @param connection [Any a connection of the pg module]
+function ActiveRecord.Adapters.Pg:close_connection(connection)
+  connection:disconnect()
+end
+
+--- Checks whether a connection of the pool still runs queries, with a synchronous `SELECT 1`. A
+-- connection that the server has lost runs it on another connection, which the pg module opens.
+-- @param connection [Any a connection of the pg module]
+-- @return [Boolean]
+function ActiveRecord.Adapters.Pg:connection_usable(connection)
+  local query_obj = connection:query('SELECT 1;')
+
+  query_obj:set_sync(true)
+
+  return query_obj:run() == true
+end
+
 --- Connects to a PostgreSQL server through the 'pg' module and sets the connection
--- encoding. Reports a failed connection with #connection_failed.
+-- encoding. Reports a failed connection with #connection_failed. The settings are kept for the
+-- connections of the pool (see ActiveRecord::Adapters::Abstract#configure_pool).
 -- @param config [Map database settings: host, user, password, database, port (5432 if
---   omitted) and encoding ('UTF8' if omitted)]
+--   omitted), encoding ('UTF8' if omitted), pool and checkout_timeout]
 -- @param on_connected=nil [Function called with the adapter once the connection is ready]
 -- @param on_failed=nil [Function called with the adapter and the error text when the
 --   connection fails, in place of #on_connection_failed]
@@ -80,6 +132,17 @@ function ActiveRecord.Adapters.Pg:connect(config, on_connected, on_failed)
   if host == 'localhost' then
     host = '127.0.0.1'
   end
+
+  self:configure_pool(config)
+
+  self._settings = {
+    host = host,
+    user = user,
+    password = password,
+    database = database,
+    port = port,
+    encoding = config.encoding or 'UTF8'
+  }
 
   if pg then
     self.connection = pg.new_connection()
@@ -106,11 +169,13 @@ function ActiveRecord.Adapters.Pg:connect(config, on_connected, on_failed)
   end
 end
 
---- Closes the PostgreSQL connection, if there is one.
+--- Closes the PostgreSQL connection, if there is one, and the idle connections of the pool.
 function ActiveRecord.Adapters.Pg:disconnect()
   if self.connection then
     self.connection:disconnect()
   end
+
+  self:close_pool()
 
   self.connection = nil
 end
@@ -143,7 +208,8 @@ function ActiveRecord.Adapters.Pg:placeholder(index)
   return '$'..index
 end
 
---- Runs a raw SQL query on the PostgreSQL server, for #raw_query. In sync mode this blocks
+--- Runs a raw SQL query on the PostgreSQL server, for #raw_query, on the connection that the
+-- open transaction has checked out or else on the primary one. In sync mode this blocks
 -- until the query is done; otherwise the query is counted among the pending queries until
 -- its result or error is delivered. Without a connection the query is put into the queue
 -- instead.
@@ -155,16 +221,20 @@ end
 -- @param bindings=nil [List values of $1, $2 and so on in the query. A query that is
 --   given bindings has to be a single statement]
 -- @param error_callback=nil [Function called with the error text if the query fails]
+-- @param table_name=nil [String the table of the query, see #start_pending]
 -- @return [Any whatever the callback returns in sync mode, nothing otherwise]
-function ActiveRecord.Adapters.Pg:send_query(query, callback, query_type, bindings, error_callback)
-  if !self.connection then
+function ActiveRecord.Adapters.Pg:send_query(query, callback, query_type, bindings, error_callback, table_name)
+  local connection = self:current_connection()
+
+  if !connection then
     return self:queue(query, callback, query_type, bindings, error_callback)
   end
 
   bindings = bindings or {}
 
-  local query_obj = self.connection:query(query)
+  local query_obj = connection:query(query)
   local query_start = SysTime()
+  local sequence = nil
   local success_func = function(result, affected)
     if callback then
       return self:run_callback(callback, result, query, query_start, bindings, affected)
@@ -172,13 +242,13 @@ function ActiveRecord.Adapters.Pg:send_query(query, callback, query_type, bindin
   end
 
   query_obj:on('success', function(result, _size, affected)
-    self._pending -= 1
+    self:finish_pending(sequence)
 
     success_func(result, affected)
   end)
 
   query_obj:on('error', function(error_text)
-    self._pending -= 1
+    self:finish_pending(sequence)
 
     self:report_failure(query, error_text, error_callback, false)
   end)
@@ -197,7 +267,7 @@ function ActiveRecord.Adapters.Pg:send_query(query, callback, query_type, bindin
     query_obj:set_sync(false)
     query_obj:run(unpack(bindings))
 
-    self._pending += 1
+    sequence = self:start_pending(table_name)
   end
 end
 

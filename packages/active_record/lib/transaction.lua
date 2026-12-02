@@ -1,10 +1,11 @@
 --- Transactions over the statements of several models, and the wait for the asynchronous
 -- statements of the adapter. `ActiveRecord::Base#transaction` commits every statement that a
--- function issues, or none of them, and runs the callbacks that the function attached to the
--- transaction for either outcome; it learns of a failed statement from the adapter, which
--- watches the queries it is given while the function runs (see
--- `ActiveRecord::Adapters::Abstract#watch_queries`). `ActiveRecord.drain` waits until none of
--- the asynchronous statements that the adapter has started is pending.
+-- function issues, or none of them, on a connection that it checks out of the pool of the
+-- adapter, and runs the callbacks that the function attached to the transaction for either
+-- outcome; it learns of a failed statement from the adapter, which watches the queries it is
+-- given while the function runs (see `ActiveRecord::Adapters::Abstract#watch_queries`).
+-- `ActiveRecord.drain` waits until none of the asynchronous statements that the adapter has
+-- started is pending.
 -- @module [ActiveRecord]
 
 --- A transaction that `ActiveRecord::Base#transaction` has opened, handed to the function that
@@ -17,6 +18,7 @@ function ActiveRecord.Transaction:init()
   self.rollback_callbacks = {}
   self.records = {}
   self.record_states = {}
+  self.waited = 0
 end
 
 --- Raises an error for a callback attached to a transaction that has ended.
@@ -91,6 +93,110 @@ local function restore_records(transaction)
   end
 end
 
+--- Waits until a condition is met outside of the open transaction, delivering the callbacks of
+-- the asynchronous statements in the meantime: the statements that those callbacks issue run on
+-- the primary connection as they would without a transaction, and a transaction that one of
+-- them opens is one of its own, on another connection of the pool, instead of joining the open
+-- one. The time it takes counts as waited in the transaction.
+-- @param adapter [ActiveRecord::Adapters::Abstract]
+-- @param transaction [ActiveRecord::Transaction the open transaction]
+-- @param condition [Function returns true once there is nothing more to wait for]
+-- @param timeout=10 [Number seconds after which to give up]
+-- @return [Boolean whether the condition is met]
+local function wait_outside(adapter, transaction, condition, timeout)
+  local inside = adapter:get_context()
+  local started = SysTime()
+
+  current_transaction = nil
+  adapter:set_context(transaction.outside)
+
+  local success, met = pcall(adapter.wait_until, adapter, condition, timeout or 10)
+
+  adapter:set_context(inside)
+  current_transaction = transaction
+  transaction.waited += SysTime() - started
+
+  if !success then
+    error(met, 0)
+  end
+
+  return met
+end
+
+--- @warning [Internal]
+-- Waits, inside of a transaction, until no asynchronous statement that was started before the
+-- transaction is pending on a table, or on any table when none is named, since a statement of
+-- the transaction would otherwise read the rows before such a statement has written them, or
+-- write them before it, which would then overwrite them. The statements whose table is not
+-- known are waited for in either case. The transaction fails when they are still pending after
+-- 10 seconds. Does nothing outside of a transaction or once it has failed. Called by
+-- ActiveRecord::Query#execute for every statement, and by
+-- ActiveRecord::Adapters::Abstract#raw_query for a statement that names no table.
+-- @param table_name=nil [String]
+function ActiveRecord.Transaction.wait_for_pending(table_name)
+  local transaction = current_transaction
+  local adapter = ActiveRecord.adapter
+
+  if !transaction or adapter:watch_failed() then return end
+
+  local sequence = transaction.sequence
+
+  if !adapter:pending_before(sequence, table_name) then return end
+
+  if !wait_outside(adapter, transaction, || -> !adapter:pending_before(sequence, table_name)) then
+    adapter:fail_watch('ActiveRecord - The statements '..(table_name and 'on '..table_name..' ' or '')
+      ..'started before the transaction are still pending')
+  end
+end
+
+--- @warning [Internal]
+-- Waits, inside of a transaction, until an asynchronous save of an object that is pending has
+-- finished, before the transaction writes or deletes the object, so that the pending save
+-- cannot land after the transaction and overwrite what it has written. The transaction fails
+-- when the save is still pending after 10 seconds. Does nothing outside of a transaction, once
+-- it has failed or for an object that is not being saved. Called by ActiveRecord::Base#save and
+-- #destroy, whose statements do not wait for the other statements on their table.
+-- @param record [ActiveRecord::Base]
+function ActiveRecord.Transaction.wait_for_record(record)
+  local transaction = current_transaction
+  local adapter = ActiveRecord.adapter
+
+  if !transaction or !record.saving or adapter:watch_failed() then return end
+
+  if !wait_outside(adapter, transaction, || -> !record.saving) then
+    adapter:fail_watch('ActiveRecord - The save of a '..tostring(record.class_name)..' started before the '
+      ..'transaction is still pending')
+  end
+end
+
+--- Sends BEGIN on the connection of a transaction, and once more when it fails and the
+-- connection can run queries again afterwards, as one lost while it was idle can, which the
+-- adapter opens again (see ActiveRecord::Adapters::Abstract#connection_usable). The error of
+-- the first BEGIN on a connection of the pool is not printed; the transaction fails with it
+-- when the connection cannot run queries anymore.
+-- @param adapter [ActiveRecord::Adapters::Abstract]
+-- @param connection=nil [Any the connection checked out of the pool]
+-- @return [String the error text when the transaction could not be started, nil otherwise]
+local function begin_transaction(adapter, connection)
+  local error_text = nil
+  local on_error = function(begin_error) error_text = begin_error end
+  local on_first_error = function(begin_error) error_text = begin_error end
+
+  if connection != nil then
+    adapter:expect_failure(on_first_error, || -> true)
+  end
+
+  adapter:begin_db_transaction(nil, on_first_error)
+
+  if error_text != nil and connection != nil and adapter:connection_usable(connection) then
+    error_text = nil
+
+    adapter:begin_db_transaction(nil, on_error)
+  end
+
+  return error_text
+end
+
 --- Calls callbacks in order. An error raised by one is printed and the others still run.
 -- @param callbacks [List<Function>]
 -- @param error_text=nil [String passed on to each callback]
@@ -129,30 +235,37 @@ end
 
 --- Runs a function whose statements are committed together, or rolled back together. The
 -- function is given the transaction, to which it attaches what runs on either outcome with
--- `after_commit` and `after_rollback`. Once the asynchronous statements started before have
--- finished, so that none of their callbacks issues a statement while the transaction is open,
--- BEGIN, the statements of the function and COMMIT are sent in sync mode, one after another
--- while the server waits, so that a statement can use the result of the one before (the id of
--- an insert, the object `find_or_create_by` finds). The statements after a failed one are not
--- sent and their error callbacks are called, and the transaction is rolled back. An error
--- raised by the function rolls the transaction back as well; it is printed and not raised again.
--- When the statements started before are still pending after the wait of `ActiveRecord.drain`,
--- the transaction fails at once: BEGIN is not sent, the function still runs, its statements are
--- not sent and their error callbacks are called, and the rollback callbacks run. Every object
--- that the function has saved or destroyed gets back the id, the loaded state and the values of
--- its row that it had before, if the transaction rolls back. On a database server the time that
--- it held the server is printed in development.
+-- `after_commit` and `after_rollback`. The transaction checks a connection out of the pool of
+-- the adapter (see `ActiveRecord::Adapters::Abstract#checkout_connection`) and sends BEGIN, the
+-- statements of the function and COMMIT on it in sync mode, one after another while the server
+-- waits, so that a statement can use the result of the one before (the id of an insert, the
+-- object `find_or_create_by` finds); the connection goes back into the pool once the
+-- transaction has ended. The statements after a failed one are not sent and their error
+-- callbacks are called, and the transaction is rolled back. An error raised by the function
+-- rolls the transaction back as well; it is printed and not raised again. When no connection
+-- can be checked out or BEGIN fails, the transaction fails at once: the function still runs,
+-- its statements are not sent and their error callbacks are called, and the rollback callbacks
+-- run. Every object that the function has saved or destroyed gets back the id, the loaded state
+-- and the values of its row that it had before, if the transaction rolls back. On a database
+-- server the time that it held the server is printed in development.
 --
--- The wait is what the server feels. Measured on PostgreSQL and on MariaDB on the same machine
--- as the server, a transfer of money between two players held the server for 2 to 2.5 ms when
--- nothing was pending, the first one after a boot for 9 to 10 ms, and for 260 to 290 ms when it
--- came right after `Flux.save_data` had started 301 statements, 300 of them updates of doors,
--- about 0.9 ms per pending statement. When the wait times out, the server is held for the whole
--- timeout of 10 seconds on PostgreSQL; on MariaDB the wait for a running statement has no time
--- limit, so a statement that took 12 seconds held the server for 12 seconds, after which the
--- transaction was committed. A transaction that a statement callback starts while the
--- statements before another one are drained runs at once on PostgreSQL and fails at once on
--- MariaDB unless nothing is pending, see `ActiveRecord::Adapters::Mysqloo#wait_until`.
+-- The asynchronous statements outside of transactions run on the primary connection, one after
+-- another in the order they were started, and a transaction does not wait for them, except
+-- where one of its statements would see or overtake one of them: a statement on a table waits
+-- for the statements on that table that were started before the transaction, a statement that
+-- names no table for all of them, and the save of an object for a save of that object that is
+-- pending (see `ActiveRecord::Transaction.wait_for_pending` and `.wait_for_record`). The
+-- callbacks delivered while it waits run outside of the transaction.
+--
+-- What the server feels, measured on PostgreSQL and on MariaDB on the same machine as the
+-- server: a transfer of money between two players held the server for 2.2 to 2.9 ms on
+-- PostgreSQL and 1.2 to 1.5 ms on MariaDB when nothing was pending, the first one after a boot
+-- for 9.6 and 2 ms, and for 1.9 to 13 ms on either when it came right after `Flux.save_data`
+-- had started 301 statements, 300 of them updates of doors, which it did not wait for. A
+-- statement that waits holds the server until the statements it waits for have finished, for
+-- at most 10 seconds on PostgreSQL; on MariaDB the wait for a statement that is running has no
+-- time limit, and a transaction opened by a callback delivered during the wait fails at once
+-- if it has to wait as well (see `ActiveRecord::Adapters::Mysqloo#wait_until`).
 --
 -- A transaction opened inside the function, or inside a callback of one of its statements,
 -- joins the open one: its function runs at once, its callbacks run on the outcome of the open
@@ -160,8 +273,9 @@ end
 -- transaction back. It returns what its function returns and never an outcome, since its
 -- outcome is that of the open transaction, which is only known once that one has ended; code
 -- that may run inside another transaction acts on the outcome in `after_commit` and
--- `after_rollback` only. Callable on
--- `ActiveRecord::Base` and on every model, which makes no difference.
+-- `after_rollback` only. A transaction opened by a callback that is delivered while the open
+-- one waits is one of its own (see above). Callable on `ActiveRecord::Base` and on every model,
+-- which makes no difference.
 -- ```
 -- ActiveRecord.Base:transaction(function(transaction)
 --   buyer_record:save()
@@ -196,34 +310,34 @@ function ActiveRecord.Base:transaction(body)
   end
 
   local started = SysTime()
-  local drained = ActiveRecord.drain()
-  local waited = SysTime() - started
   local transaction = ActiveRecord.Transaction.new()
-  local was_sync = adapter:is_sync()
-  local raise_errors = adapter._raise_errors
-  local begun = false
+  local connection, failure = nil, nil
 
-  adapter:sync(true)
-  adapter:raise_errors(false)
-
-  local watch = adapter:watch_queries()
-
-  if !drained then
-    adapter:fail_watch('ActiveRecord - The statements started before the transaction are still pending, so it was '
-      ..'not started')
+  if adapter:supports_pool() then
+    connection, failure = adapter:checkout_connection()
   end
+
+  transaction.sequence = adapter:next_sequence()
+  transaction.outside = adapter:get_context()
+
+  adapter:set_context({ connection = connection, sync = true, transaction_open = false, raise_errors = false })
 
   current_transaction = transaction
 
-  local success, exception = pcall(function()
-    if drained then
-      begun = true
+  local begun = false
 
-      adapter:begin_db_transaction()
-    end
+  if failure == nil then
+    failure = begin_transaction(adapter, connection)
+    begun = failure == nil
+  end
 
-    body(transaction)
-  end)
+  local watch = adapter:watch_queries()
+
+  if failure != nil then
+    adapter:fail_watch(failure)
+  end
+
+  local success, exception = pcall(body, transaction)
 
   current_transaction = nil
 
@@ -247,14 +361,17 @@ function ActiveRecord.Base:transaction(body)
     adapter:rollback_db_transaction()
   end
 
-  adapter:raise_errors(raise_errors)
-  adapter:sync(was_sync)
+  adapter:set_context(transaction.outside)
+
+  if connection != nil then
+    adapter:checkin_connection(connection, error_text != nil)
+  end
 
   transaction.ended = true
 
   if !adapter:is_sqlite() then
     Flux.dev_print('ActiveRecord - The transaction held the server for '..math.Round((SysTime() - started) * 1000, 1)
-      ..' ms, '..math.Round(waited * 1000, 1)..' ms of it waiting for the statements started before it')
+      ..' ms, '..math.Round(transaction.waited * 1000, 1)..' ms of it waiting for the statements started before it')
   end
 
   if error_text == nil then
@@ -299,7 +416,8 @@ end
 --- Waits until no asynchronous statement that the adapter has started is pending, delivering
 -- the callbacks of the statements in the meantime. A synchronous PostgreSQL statement does not
 -- wait for the asynchronous ones queued before it, so code that writes synchronously after
--- asynchronous writes drains first.
+-- asynchronous writes drains first. Inside of a transaction it waits outside of it, as the
+-- transaction waits for the statements before it.
 -- @param timeout=10 [Number seconds after which to give up]
 -- @return [Boolean whether no statement is pending]
 function ActiveRecord.drain(timeout)
@@ -307,5 +425,11 @@ function ActiveRecord.drain(timeout)
 
   if !adapter then return true end
 
-  return adapter:wait_until(|| -> adapter:pending_queries() <= 0, timeout or 10)
+  local condition = || -> adapter:pending_queries() <= 0
+
+  if current_transaction then
+    return wait_outside(adapter, current_transaction, condition, timeout)
+  end
+
+  return adapter:wait_until(condition, timeout or 10)
 end

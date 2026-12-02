@@ -7,6 +7,17 @@
 -- the asynchronous queries that it has started and that are pending, and it watches the queries
 -- of a transaction for `ActiveRecord::Base#transaction` (see `watch_queries`).
 --
+-- The adapters of database servers keep a pool of connections, at most `pool` of them as the
+-- database settings say (5 unless they say otherwise, 2 at the least). A transaction checks one
+-- out for as long as it runs (see `checkout_connection`), so that it does not wait for the
+-- statements outside of it. Those all run on one primary connection, which is not part of what
+-- transactions check out: this is the one way in which the pool differs from a pool that hands
+-- every caller a connection of its own. The asynchronous statements run there one after another
+-- in the order they were started, which their callers rely on (an update follows the insert of
+-- the same row without waiting for it, a delete follows the save it undoes), and spreading them
+-- over several connections would buy nothing but that order lost, since the server has one Lua
+-- thread that starts them all. The SQLite adapter has one connection and no pool.
+--
 -- The abstract adapter talks to no database; `ActiveRecord::Adapters::Sqlite`,
 -- `ActiveRecord::Adapters::Mysqloo` and `ActiveRecord::Adapters::Pg` override what their
 -- database needs and send the queries in `send_query`, which `raw_query` calls.
@@ -27,14 +38,31 @@ ActiveRecord.Adapters.Abstract._raise_errors = false
 ActiveRecord.Adapters.Abstract._pending = 0
 ActiveRecord.Adapters.Abstract.last_error = nil
 
---- Resets the connection state, the sync flag and the query queue of a new adapter.
+--- Number of connections that an adapter with a pool opens at most when the database settings
+-- give no `pool`.
+-- @return [Number]
+ActiveRecord.Adapters.Abstract.default_pool = 5
+
+--- Seconds that a transaction waits for a connection of the pool that is being opened when the
+-- database settings give no `checkout_timeout`.
+-- @return [Number]
+ActiveRecord.Adapters.Abstract.default_checkout_timeout = 5
+
+--- Resets the connection state, the sync flag, the query queue and the pool of an adapter that is
+-- being created.
 function ActiveRecord.Adapters.Abstract:init()
   self._connected = false
   self._sync = false
   self._raise_errors = false
   self._transaction_open = false
   self._pending = 0
+  self._pending_statements = {}
+  self._statement_sequence = 0
   self._queue = {}
+  self._idle_connections = {}
+  self._pooled_connections = 0
+  self._pool_size = self.default_pool
+  self._checkout_timeout = self.default_checkout_timeout
 end
 
 --- Sets whether a failed query raises a Lua error, on top of being printed. The migrator
@@ -91,7 +119,7 @@ end
 -- @param callback=nil [Function called once the database has started it]
 -- @param error_callback=nil [Function called with the error text if it could not be started]
 function ActiveRecord.Adapters.Abstract:begin_db_transaction(callback, error_callback)
-  self:raw_query('BEGIN;', callback, nil, nil, error_callback)
+  self:raw_query('BEGIN;', callback, 'transaction', nil, error_callback)
   self._transaction_open = true
 end
 
@@ -100,7 +128,7 @@ end
 --   error; PostgreSQL answers so when it has rolled back a transaction in which a statement failed]
 -- @param error_callback=nil [Function called with the error text if the COMMIT failed]
 function ActiveRecord.Adapters.Abstract:commit_db_transaction(callback, error_callback)
-  self:raw_query('COMMIT;', callback, nil, nil, error_callback)
+  self:raw_query('COMMIT;', callback, 'transaction', nil, error_callback)
   self._transaction_open = false
 end
 
@@ -108,7 +136,7 @@ end
 -- @param callback=nil [Function called once the database has rolled it back]
 -- @param error_callback=nil [Function called with the error text if the ROLLBACK failed]
 function ActiveRecord.Adapters.Abstract:rollback_db_transaction(callback, error_callback)
-  self:raw_query('ROLLBACK;', callback, nil, nil, error_callback)
+  self:raw_query('ROLLBACK;', callback, 'transaction', nil, error_callback)
   self._transaction_open = false
 end
 
@@ -243,6 +271,171 @@ function ActiveRecord.Adapters.Abstract:disconnect(_config)
   self._connected = false
 end
 
+--- Reads the pool settings from the database settings: `pool`, the most connections that the
+-- adapter opens, the primary one included (#default_pool unless given, 2 at the least), and
+-- `checkout_timeout`, the seconds that a transaction waits for a connection of the pool that is
+-- being opened in the background, as MySQLOO opens them (#default_checkout_timeout unless
+-- given). Called by the adapters with a pool when
+-- they connect.
+-- @param config [Map database settings]
+function ActiveRecord.Adapters.Abstract:configure_pool(config)
+  local size = tonumber(config.pool)
+  local timeout = tonumber(config.checkout_timeout)
+
+  self._pool_size = math.max(math.floor(size or self.default_pool), 2)
+  self._checkout_timeout = (timeout and timeout >= 0) ? timeout : self.default_checkout_timeout
+end
+
+--- Checks whether the adapter keeps a pool of connections for transactions.
+-- @return [Boolean false, unless overridden by the adapter]
+function ActiveRecord.Adapters.Abstract:supports_pool()
+  return false
+end
+
+--- Opens a connection for the pool, connected to the database of the primary one. Opens none in
+-- the abstract adapter; the adapters with a pool override it.
+-- @return [Any the connection; nil and the error text when it cannot be opened]
+function ActiveRecord.Adapters.Abstract:open_connection()
+  return nil, 'ActiveRecord - The '..tostring(self.class_name)..' adapter has no pool of connections'
+end
+
+--- Closes a connection of the pool. Does nothing in the abstract adapter.
+-- @param _connection [Any]
+function ActiveRecord.Adapters.Abstract:close_connection(_connection)
+end
+
+--- Waits until a connection of the pool that is being opened can run queries.
+-- @param _connection [Any]
+-- @param _deadline [Number SysTime after which to give up]
+-- @return [Boolean whether it can, String the error text when it cannot; true in the abstract
+--   adapter]
+function ActiveRecord.Adapters.Abstract:connection_ready(_connection, _deadline)
+  return true
+end
+
+--- Checks whether a connection of the pool can still run queries after a transaction on it has
+-- failed, which the adapters find out with a query of their own; the abstract adapter assumes
+-- that it can.
+-- @param _connection [Any]
+-- @return [Boolean]
+function ActiveRecord.Adapters.Abstract:connection_usable(_connection)
+  return true
+end
+
+--- Checks a connection out of the pool for a transaction, which runs its queries on it until
+-- #checkin_connection: an idle one, or one that is opened for it while the pool has room. A
+-- connection that is still being opened is waited for until the checkout timeout. When every
+-- connection is checked out, which only transactions that are open further up the stack can
+-- have done, none can come back while it waits, so it gives up at once.
+-- @return [Any the connection; nil and the error text when there is none]
+function ActiveRecord.Adapters.Abstract:checkout_connection()
+  local connection = table.remove(self._idle_connections)
+
+  if connection == nil then
+    if self._pooled_connections + 1 >= self._pool_size then
+      return nil, 'ActiveRecord - Every connection of the pool ('..self._pool_size..') is checked out by an open '
+        ..'transaction'
+    end
+
+    local error_text = nil
+
+    connection, error_text = self:open_connection()
+
+    if connection == nil then
+      return nil, error_text
+    end
+
+    self._pooled_connections += 1
+  end
+
+  local ready, error_text = self:connection_ready(connection, SysTime() + self._checkout_timeout)
+
+  if !ready then
+    self:discard_connection(connection)
+
+    return nil, error_text
+  end
+
+  return connection
+end
+
+--- Puts a connection that a transaction has checked out back into the pool. After a failed
+-- transaction, a connection that cannot run queries anymore (see #connection_usable) is closed
+-- instead, and the pool opens another one when a transaction needs it.
+-- @param connection [Any what #checkout_connection returned]
+-- @param failed [Boolean whether the transaction has failed]
+function ActiveRecord.Adapters.Abstract:checkin_connection(connection, failed)
+  if failed and !self:connection_usable(connection) then
+    self:discard_connection(connection)
+
+    return
+  end
+
+  self._idle_connections[#self._idle_connections + 1] = connection
+end
+
+--- Closes a connection of the pool and makes room in the pool for another one.
+-- @param connection [Any]
+function ActiveRecord.Adapters.Abstract:discard_connection(connection)
+  self:close_connection(connection)
+
+  self._pooled_connections -= 1
+end
+
+--- Opens a connection of the pool ahead of the first transaction, unless the pool has one.
+function ActiveRecord.Adapters.Abstract:fill_pool()
+  if !self:supports_pool() or self._pooled_connections > 0 then return end
+
+  local connection = self:open_connection()
+
+  if connection != nil then
+    self._pooled_connections += 1
+    self._idle_connections[#self._idle_connections + 1] = connection
+  end
+end
+
+--- Closes the idle connections of the pool, as the adapters do when they disconnect.
+function ActiveRecord.Adapters.Abstract:close_pool()
+  for _, connection in ipairs(self._idle_connections) do
+    self:close_connection(connection)
+  end
+
+  self._pooled_connections -= #self._idle_connections
+  self._idle_connections = {}
+end
+
+--- Returns the connection that the queries run on: the one that the open transaction has checked
+-- out of the pool, or else the primary one.
+-- @return [Any]
+function ActiveRecord.Adapters.Abstract:current_connection()
+  return self._checked_out or self.connection
+end
+
+--- Returns the state that decides how the queries of the adapter run, which
+-- ActiveRecord::Base#transaction switches between that of a transaction and the one outside of
+-- it: the connection checked out of the pool, the sync mode, the watch, whether a transaction is
+-- open and whether failed queries raise an error.
+-- @return [Map connection, sync, watch, transaction_open and raise_errors]
+function ActiveRecord.Adapters.Abstract:get_context()
+  return {
+    connection = self._checked_out,
+    sync = self._sync,
+    watch = self._watch,
+    transaction_open = self._transaction_open,
+    raise_errors = self._raise_errors
+  }
+end
+
+--- Puts back a state that #get_context has returned.
+-- @param context [Map]
+function ActiveRecord.Adapters.Abstract:set_context(context)
+  self._checked_out = context.connection
+  self._sync = context.sync
+  self._watch = context.watch
+  self._transaction_open = context.transaction_open
+  self._raise_errors = context.raise_errors
+end
+
 --- Escapes a string for safe use inside an SQL string literal.
 -- The abstract implementation returns the string unchanged.
 -- @param str [String]
@@ -355,16 +548,77 @@ function ActiveRecord.Adapters.Abstract:fail_watch(error_text)
   end
 end
 
+--- Checks whether a query of the current watch has failed, see #watch_queries.
+-- @return [Boolean false without a watch]
+function ActiveRecord.Adapters.Abstract:watch_failed()
+  local watch = self._watch
+
+  return watch != nil and watch.error_text != nil
+end
+
 --- Stops watching the queries that #raw_query is given, see #watch_queries.
 function ActiveRecord.Adapters.Abstract:stop_watching_queries()
   self._watch = nil
 end
 
 --- Counts the pending queries: the asynchronous queries that the adapter has started and that
--- have not reported their result or error yet.
+-- have not reported their result or error yet. Only the primary connection runs asynchronous
+-- queries; the connections that transactions check out run theirs synchronously.
 -- @return [Number]
 function ActiveRecord.Adapters.Abstract:pending_queries()
   return self._pending
+end
+
+--- Counts an asynchronous query that the primary connection has started among the pending ones,
+-- until #finish_pending is called with the number this returns. Called by the adapters.
+-- @param table_name=nil [String the table that the query reads or writes; nil or false if it is
+--   not known]
+-- @return [Number the sequence number of the query, higher for every query started later]
+function ActiveRecord.Adapters.Abstract:start_pending(table_name)
+  local sequence = self._statement_sequence + 1
+
+  self._statement_sequence = sequence
+  self._pending_statements[sequence] = table_name or true
+  self._pending += 1
+
+  return sequence
+end
+
+--- Stops counting a query among the pending ones once it has reported its result or error.
+-- Called by the adapters; a query that is finished twice is counted off once.
+-- @param sequence [Number what #start_pending returned for the query]
+function ActiveRecord.Adapters.Abstract:finish_pending(sequence)
+  if self._pending_statements[sequence] == nil then return end
+
+  self._pending_statements[sequence] = nil
+  self._pending -= 1
+end
+
+--- Forgets the pending queries, whose connection has been replaced and will never report them.
+function ActiveRecord.Adapters.Abstract:forget_pending()
+  self._pending_statements = {}
+  self._pending = 0
+end
+
+--- Returns the sequence number that the next asynchronous query will get, see #start_pending.
+-- @return [Number]
+function ActiveRecord.Adapters.Abstract:next_sequence()
+  return self._statement_sequence + 1
+end
+
+--- Checks whether a query started before a sequence number is still pending: one on a table, or
+-- one whose table is not known, or any query when no table is named.
+-- @param sequence [Number see #next_sequence]
+-- @param table_name=nil [String]
+-- @return [Boolean]
+function ActiveRecord.Adapters.Abstract:pending_before(sequence, table_name)
+  for pending_sequence, pending_table in pairs(self._pending_statements) do
+    if pending_sequence < sequence and (table_name == nil or pending_table == table_name or pending_table == true) then
+      return true
+    end
+  end
+
+  return false
 end
 
 --- Sends a raw SQL string to the database through #send_query, unless the queries are
@@ -380,8 +634,18 @@ end
 --   their placeholders; strings, numbers and booleans are supported. A query that is
 --   given bindings has to be a single statement]
 -- @param error_callback=nil [Function called with the error text if the query fails]
+-- @param table_name=nil [String/Boolean the table that the query reads or writes, or false for
+--   one without a table, given by ActiveRecord::Query#execute, which waits for what the query
+--   has to wait for inside a transaction itself. Inside a transaction, a query that is given
+--   neither waits for every asynchronous query started before the transaction (see
+--   ActiveRecord::Transaction.wait_for_pending), unless its type is 'transaction' (BEGIN,
+--   COMMIT, ROLLBACK and savepoints)]
 -- @return [Any whatever #send_query returns; nothing for a query that is not sent]
-function ActiveRecord.Adapters.Abstract:raw_query(query, callback, query_type, bindings, error_callback)
+function ActiveRecord.Adapters.Abstract:raw_query(query, callback, query_type, bindings, error_callback, table_name)
+  if table_name == nil and query_type != 'transaction' then
+    ActiveRecord.Transaction.wait_for_pending()
+  end
+
   local watch = self._watch
 
   if watch then
@@ -393,7 +657,7 @@ function ActiveRecord.Adapters.Abstract:raw_query(query, callback, query_type, b
     error_callback = watched(watch, error_callback)
   end
 
-  return self:send_query(query, callback, query_type, bindings, error_callback)
+  return self:send_query(query, callback, query_type, bindings, error_callback, table_name)
 end
 
 --- Sends a raw SQL string to the database. Does nothing in the abstract adapter; the
@@ -403,7 +667,9 @@ end
 -- @param _query_type=nil [String]
 -- @param _bindings=nil [List]
 -- @param _error_callback=nil [Function]
-function ActiveRecord.Adapters.Abstract:send_query(_query, _callback, _query_type, _bindings, _error_callback)
+-- @param _table_name=nil [String/Boolean the table of the query, for #start_pending]
+function ActiveRecord.Adapters.Abstract:send_query(_query, _callback, _query_type, _bindings, _error_callback,
+                                                   _table_name)
 end
 
 --- Calls the error callback of a failed query, if it has one, and reports the failure
@@ -523,7 +789,8 @@ function ActiveRecord.Adapters.Abstract:is_result(result)
 end
 
 --- Called when the database connects successfully. Runs ActiveRecord's startup in sync
--- mode and fires the 'DatabaseConnected' hook once it has succeeded.
+-- mode, fires the 'DatabaseConnected' hook once it has succeeded and opens the first connection
+-- of the pool (see #fill_pool).
 function ActiveRecord.Adapters.Abstract:on_connected()
   self._connected = true
   self:sync(true)
@@ -538,6 +805,7 @@ function ActiveRecord.Adapters.Abstract:on_connected()
     hook.Run('DatabaseConnected')
   end
 
+  self:fill_pool()
   self:sync(false)
 end
 

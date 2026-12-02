@@ -45,6 +45,17 @@
 # Leave the port at ~ to use the default port of the adapter. The "utf8"
 # encoding is full UTF-8 on every adapter: MySQL gets its utf8mb4.
 #
+# pool is the most connections that the mysqloo and pg adapters open to the
+# database, 5 by default and 2 at the least. One of them runs the statements
+# of the server one after another; each of the others runs one transaction
+# at a time, such as a purchase or a transfer of money, so that it does not
+# wait for the statements before it. One more is opened when a transaction
+# needs it, up to pool. A server that shares the database with others opens
+# as many of its own: the database must allow every server pool connections.
+# checkout_timeout is the most seconds a transaction waits for a MySQL
+# connection that is still being opened; pg opens its connections before
+# it goes on. SQLite has one connection and ignores both.
+#
 # The server prints which adapter, database and section of this file it
 # uses once it has connected.
 #
@@ -58,6 +69,8 @@ development:
   port: ~
   socket: ~
   flags: ~
+  pool: 5
+  checkout_timeout: 5
 production:
   adapter: "sqlite"
   encoding: "utf8"
@@ -68,6 +81,8 @@ production:
   port: ~
   socket: ~
   flags: ~
+  pool: 5
+  checkout_timeout: 5
 test:
   adapter: "sqlite"
   encoding: "utf8"
@@ -78,3 +93,5 @@ test:
   port: ~
   socket: ~
   flags: ~
+  pool: 5
+  checkout_timeout: 5
