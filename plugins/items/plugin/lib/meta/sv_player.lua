@@ -72,7 +72,9 @@ end
 -- synchronized, the entries of the hotbar that may not stay are dropped (see
 -- `Hotbar.drop_invalid`) and the 'CharacterItemsLoaded' hook is run. Items that turn up after
 -- the player has switched to another character are dropped without being used. A load that
--- fails leaves the character unloaded (see `Player:refuse_character`).
+-- fails leaves the character unloaded (see `Player:refuse_character`). An error raised once
+-- the items are there, by a handler of the hook for instance, is printed and the character
+-- stays loaded.
 function player_meta:load_inventories()
   local character = self:get_character()
   local character_id = istable(character) and tonumber(character.id) or nil
@@ -106,6 +108,13 @@ function player_meta:load_inventories()
   end, function(error_text)
     if !IsValid(self) or self.inventories != inventories then return end
 
+    if !self.loading_items then
+      ErrorNoHalt('An error has been raised after the items of character #'..tostring(character_id)
+        ..' had been loaded: '..tostring(error_text)..'\n')
+
+      return
+    end
+
     timer.Simple(0, function()
       if IsValid(self) and self:get_character() == character then
         self:refuse_character(character, error_text)
@@ -118,8 +127,8 @@ end
 -- Drops the active character of a player whose items could not be loaded: prints the reason
 -- and returns the player to the main menu with the `notification.items_not_loaded` message
 -- (see `Characters.return_to_menu`). The character still counts as loading its items until
--- it has been dropped, so nothing the player does in the meantime is saved with it. Called on
--- the next tick after the load has failed.
+-- it has been dropped, so the player cannot move, drop or use items or change the hotbar in
+-- the meantime. Called on the next tick after the load has failed.
 -- @param character [Character the active character]
 -- @param error_text [String why the items could not be loaded]
 function player_meta:refuse_character(character, error_text)
