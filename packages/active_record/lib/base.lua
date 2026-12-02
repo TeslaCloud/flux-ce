@@ -786,6 +786,8 @@ function ActiveRecord.Base:_create_restored(data)
     object[column_name] = str_to_type(value, column and column.type or 'string')
   end
 
+  object:_remember_attributes()
+
   if isfunction(object.restored) then
     object:restored()
   end
@@ -1553,6 +1555,34 @@ local function default_value(column)
   return ActiveRecord.str_to_type(default, column.type)
 end
 
+--- @warning [Internal]
+-- Remembers the values of the columns of the object as the ones in its row, so that #save
+-- can tell which of them have been changed since. Tables are left out, since they may be
+-- changed in place.
+function ActiveRecord.Base:_remember_attributes()
+  local saved = {}
+
+  for column in pairs(self:get_schema()) do
+    local value = self[column]
+
+    if !istable(value) then
+      saved[column] = value
+    end
+  end
+
+  self._saved_attributes = saved
+end
+
+--- @ignore
+-- Checks whether a column of the object holds another value than the one in its row, which a
+-- table always counts as.
+local function attribute_changed(record, column)
+  local value = record[column]
+  local saved = record._saved_attributes
+
+  return istable(value) or !saved or saved[column] != value
+end
+
 local function report_save(callback, success, error_text)
   if isfunction(callback) then
     callback(success, error_text)
@@ -1571,7 +1601,7 @@ local function report_pending(self, success, error_text)
   end
 end
 
-local function gen_callback(self, insert, callback)
+local function gen_callback(self, insert, callback, written)
   return function(result, query, time, bindings)
     print_query(self.class_name..' '..(insert ? 'Create' : 'Update')..' ('..time..'s)', query, bindings)
     self.saving = false
@@ -1579,6 +1609,8 @@ local function gen_callback(self, insert, callback)
     if insert and istable(result) and istable(result[1]) then
       self.id = result[1]['id']
     end
+
+    self._saved_attributes = written
 
     if insert and self.after_create then
       self:after_create()
@@ -1635,8 +1667,10 @@ end
 -- when it has one: the database gives the others their default, and the object takes the
 -- defaults that are plain values over. An id that is given does not move the sequence that
 -- PostgreSQL takes the next id from. An object that has been loaded is updated with every
--- column. The `created_at` and
--- `updated_at` columns are set if the table has them. Once the row is written, the objects
+-- column. When the table has them, an object that is inserted gets the current time for
+-- `created_at` and `updated_at` unless it holds a value for them, and a loaded one for `updated_at` when one of
+-- its columns has been given another value since it was loaded or saved, unless `updated_at`
+-- has been given one as well; a table value counts as changed. Once the row is written, the objects
 -- of the loaded `has_many` and `has_one` relations are saved as well; a relation that was
 -- not loaded is nil and left alone, so its rows stay as they are. An object that has been
 -- destroyed is not saved.
@@ -1680,6 +1714,7 @@ function ActiveRecord.Base:save(callback)
       local type_to_db = ActiveRecord.type_to_db
       local now = to_datetime(os.time())
       local unset = nil
+      local written = {}
       local query = ActiveRecord.Database:insert(self.table_name)
         for column, data in pairs(schema) do
           if except[column] then continue end
@@ -1695,25 +1730,30 @@ function ActiveRecord.Base:save(callback)
           else
             unset = unset or column
           end
+
+          if !istable(self[column]) then
+            written[column] = self[column]
+          end
         end
 
         if self.id != nil then
           query:insert('id', self.id)
         end
 
-        if schema.created_at then
-          query:insert('created_at', now)
-        end
+        for _, column in ipairs({ 'created_at', 'updated_at' }) do
+          if schema[column] then
+            self[column] = self[column] ?? now
+            written[column] = self[column]
 
-        if schema.updated_at then
-          query:insert('updated_at', now)
+            query:insert(column, type_to_db(self[column], schema[column].type))
+          end
         end
 
         if #query.insert_list == 0 and unset then
           query:insert(unset, nil)
         end
 
-        query:callback(gen_callback(self, true, callback))
+        query:callback(gen_callback(self, true, callback, written))
         query:on_error(function(error_text)
           self.fetched = false
           self.saving = false
@@ -1725,20 +1765,36 @@ function ActiveRecord.Base:save(callback)
       query:execute()
     elseif self.id then
       local type_to_db = ActiveRecord.type_to_db
+      local changed = false
+      local written = { id = self.id, created_at = self.created_at }
       local query = ActiveRecord.Database:update(self.table_name)
         query:where('id', self.id)
 
         for column, data in pairs(schema) do
           if except[column] then continue end
 
+          changed = changed or attribute_changed(self, column)
+
+          if !istable(self[column]) then
+            written[column] = self[column]
+          end
+
           query:update(column, type_to_db(self[column], data.type))
         end
 
         if schema.updated_at then
-          query:update('updated_at', to_datetime(os.time()))
+          if self.updated_at != nil and attribute_changed(self, 'updated_at') then
+            query:update('updated_at', type_to_db(self.updated_at, schema.updated_at.type))
+          elseif changed then
+            self.updated_at = to_datetime(os.time())
+
+            query:update('updated_at', type_to_db(self.updated_at, schema.updated_at.type))
+          end
+
+          written.updated_at = self.updated_at
         end
 
-        query:callback(gen_callback(self, false, callback))
+        query:callback(gen_callback(self, false, callback, written))
         query:on_error(function(error_text)
           self.saving = false
 

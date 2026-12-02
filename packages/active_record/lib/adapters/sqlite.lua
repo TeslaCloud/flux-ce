@@ -180,13 +180,15 @@ function ActiveRecord.Adapters.Sqlite:escape(str)
   return sql.SQLStr(str, true)
 end
 
---- Writes a number that ActiveRecord::Query#bind binds as text in its exact form: a whole
--- number with all of its digits, any other number in the shortest form that reads back as
--- the same number. The column then converts it as it does any text it is given.
+--- Writes a whole number that ActiveRecord::Query#bind binds as text with all of its digits,
+-- which the column then converts as it does any text it is given, since sql.QueryTyped binds
+-- a whole number from 2^63 up wrongly. Any other number is bound as a double, which a column
+-- of a numeric type keeps exactly, while SQLite reads some numbers below 1e-194 written as
+-- text into a slightly different double.
 -- @param value [String/Number]
--- @return [String/Number the number as text, anything else unchanged]
+-- @return [String/Number a whole number as text, anything else unchanged]
 function ActiveRecord.Adapters.Sqlite:bind_value(value)
-  if isnumber(value) then
+  if isnumber(value) and value % 1 == 0 then
     return ActiveRecord.number_to_sql(value)
   end
 

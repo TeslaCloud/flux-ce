@@ -433,9 +433,37 @@ function ActiveRecord.MigrationContext:migrations_status()
   return status
 end
 
+--- Records the versions of a schema file that lists them as run, without running anything,
+-- leaving out those that have no migration file. Used after such a schema file has been loaded,
+-- which brings the database to the state those migrations describe; every other migration,
+-- older or newer, stays pending.
+-- @param versions [List<Number/String>]
+function ActiveRecord.MigrationContext:assume_migrated(versions)
+  local ran = {}
+  local files = {}
+
+  for _, ran_version in ipairs(self:get_all_versions()) do
+    ran[ran_version] = true
+  end
+
+  for _, migration in ipairs(self:migrations()) do
+    files[migration.version] = true
+  end
+
+  for _, version in ipairs(versions) do
+    version = tonumber(version)
+
+    if version and files[version] and !ran[version] then
+      ran[version] = true
+
+      ActiveRecord.SchemaMigration:create_version(version)
+    end
+  end
+end
+
 --- Records the given version and every older migration as run, without running
--- anything. Used after the schema file has been loaded, which brings the database to
--- the state the migrations up to that version describe.
+-- anything. Used after a schema file that gives its version alone has been loaded, which
+-- brings the database to the state the migrations up to that version describe.
 -- @param version [Number/String]
 function ActiveRecord.MigrationContext:assume_migrated_upto_version(version)
   version = tonumber(version)
@@ -502,10 +530,32 @@ local function recorded_installed_versions()
   return query:execute() or {}
 end
 
+--- Returns the text of an installed copy of a registered migration file: a comment that names
+-- the source, and the original version when the copy has another one, before the contents of
+-- the source, which are wrapped into a migration's #change for a file without a version.
+-- @param contents [String contents of the source file]
+-- @param source [String path of the source file]
+-- @param source_version=nil [Number version in the name of the source file]
+-- @param version [Number version of the copy]
+-- @return [String]
+local function installed_contents(contents, source, source_version, version)
+  if !source_version then
+    return wrap_unversioned_migration(contents, source)
+  elseif version == source_version then
+    return '-- This migration comes from '..source..'\n'..contents
+  end
+
+  return '-- This migration comes from '..source..' (originally '..source_version..')\n'..contents
+end
+
 --- Installs the migration files registered with .add_source into the schema's
 -- migrations folder (the first of the migration paths): each one is copied under the
 -- scope it came from, e.g. '20190309120000_create_admin_tables.admin.lua'. A migration
--- whose name is already present, under any version or scope, is skipped.
+-- whose name is already present under another scope is skipped. One whose copy from the same
+-- scope is present keeps the version of that copy, and the copy is written again when the
+-- source has been edited since. A database that has run that version does not run the
+-- edited migration: its tables stay as the earlier text made them until the database is
+-- rebuilt, from the schema file or by running the migrations from scratch.
 --
 -- The version of a copy is the one recorded in the 'ar_metadata' table for its name, so
 -- a deleted copy comes back under the version the database has run; otherwise it is the
@@ -513,18 +563,20 @@ end
 -- already taken by another file is increased until it is free. Files whose name has no
 -- version (e.g. 'CreateFoo.lua') hold bare schema statements, which are wrapped into a
 -- migration's #change.
--- @return [List<String> paths of the installed files]
+-- @return [List<String> paths of the installed and the updated files]
 function ActiveRecord.MigrationContext:install_migrations()
   local destination = self.migrations_paths[1]
   local existing = {}
+  local existing_files = {}
   local used_versions = {}
   local last_version = 0
 
   for _, file_name in ipairs(self:migration_files()) do
-    local version, name = ActiveRecord.MigrationContext.parse_migration_filename(file_name)
+    local version, name, scope = ActiveRecord.MigrationContext.parse_migration_filename(file_name)
 
     if version then
       existing[name] = version
+      existing_files[name] = { path = file_name, scope = scope }
       used_versions[version] = true
       last_version = math.max(last_version, version)
     end
@@ -565,7 +617,24 @@ function ActiveRecord.MigrationContext:install_migrations()
       name = File.name(source):gsub('%.lua$', ''):underscore()
     end
 
+    local scope = ActiveRecord.MigrationContext.scope_of(source)
+
     if existing[name] then
+      local copy = existing_files[name]
+      local contents = copy.scope == scope and File.read('gamemodes/'..source)
+
+      if contents then
+        contents = installed_contents(contents, source, version, existing[name])
+
+        if File.read('gamemodes/'..copy.path) != contents then
+          File.write('gamemodes/'..copy.path, contents)
+
+          print('Updated migration '..copy.path..' (from '..source..')')
+
+          table.insert(installed, copy.path)
+        end
+      end
+
       record_version(name, existing[name])
     else
       local contents = File.read('gamemodes/'..source)
@@ -578,15 +647,8 @@ function ActiveRecord.MigrationContext:install_migrations()
           new_version += 1
         end
 
-        if unversioned then
-          contents = wrap_unversioned_migration(contents, source)
-        elseif new_version == version then
-          contents = '-- This migration comes from '..source..'\n'..contents
-        else
-          contents = '-- This migration comes from '..source..' (originally '..version..')\n'..contents
-        end
+        contents = installed_contents(contents, source, version, new_version)
 
-        local scope = ActiveRecord.MigrationContext.scope_of(source)
         local version_string = ActiveRecord.SchemaMigration:normalize_migration_number(new_version)
         local file_name = destination..version_string..'_'..name..'.'..scope..'.lua'
 

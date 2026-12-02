@@ -53,22 +53,27 @@ local function run_callbacks(callbacks, error_text)
   end
 end
 
+--- @ignore
+-- Hands on what the function of a joined transaction returned, or fails the outer transaction
+-- with the error that the function raised and raises it again.
+local function joined(adapter, success, ...)
+  if !success then
+    adapter:fail_watch((...))
+
+    error((...), 0)
+  end
+
+  return ...
+end
+
 --- Runs the function of a transaction opened inside another one, in the outer transaction. An
 -- error that it raises fails the outer transaction, even when a callback that catches errors
 -- has called it, and is raised again.
 -- @param adapter [ActiveRecord::Adapters::Abstract]
 -- @param body [Function]
--- @return [Boolean always true]
+-- @return [Any what the function returns]
 local function join(adapter, body)
-  local success, exception = pcall(body, current_transaction)
-
-  if !success then
-    adapter:fail_watch(exception)
-
-    error(exception, 0)
-  end
-
-  return true
+  return joined(adapter, pcall(body, current_transaction))
 end
 
 --- Runs a function whose statements are committed together, or rolled back together. The
@@ -85,8 +90,11 @@ end
 -- A transaction opened inside the function, or inside a callback of one of its statements,
 -- joins the open one: its function runs at once, its callbacks run on the outcome of the open
 -- transaction, and an error that it raises or a statement of it that fails rolls the open
--- transaction back. Callable on `ActiveRecord::Base` and on every model, which makes no
--- difference.
+-- transaction back. It returns what its function returns and never an outcome, since its
+-- outcome is that of the open transaction, which is only known once that one has ended; code
+-- that may run inside another transaction acts on the outcome in `after_commit` and
+-- `after_rollback` only. Callable on
+-- `ActiveRecord::Base` and on every model, which makes no difference.
 -- ```
 -- ActiveRecord.Base:transaction(function(transaction)
 --   buyer_record:save()
@@ -103,7 +111,7 @@ end
 -- ```
 -- @param body [Function called with the ActiveRecord::Transaction; issues its statements]
 -- @return [Boolean whether the transaction was committed, String the error text of a rollback;
---   true once its function has run for a transaction that joins an open one]
+--   what the function returns for a transaction that joins an open one]
 function ActiveRecord.Base:transaction(body)
   local adapter = ActiveRecord.adapter
 
@@ -183,43 +191,6 @@ function ActiveRecord.Base:transaction(body)
   run_callbacks(transaction.rollback_callbacks, error_text)
 
   return false, error_text
-end
-
---- Runs a function in a transaction (see ActiveRecord::Base#transaction) and calls on_commit
--- once it has been committed, or on_rollback with the error text once it has been rolled back
--- or could not be started. Inside an open transaction it joins that one.
--- ```
--- ActiveRecord.transaction(function()
---   buyer_record:save()
---   door_record:save()
--- end, function()
---   actor:notify('notification.door_bought')
--- end, function(error_text)
---   revert_purchase(actor, door)
--- end)
--- ```
--- @param body [Function issues the statements of the transaction]
--- @param on_commit=nil [Function called once the transaction has been committed]
--- @param on_rollback=nil [Function called with the error text once it has been rolled back]
-function ActiveRecord.transaction(body, on_commit, on_rollback)
-  local ran = false
-  local committed, error_text = ActiveRecord.Base:transaction(function(transaction)
-    ran = true
-
-    if isfunction(on_commit) then
-      transaction:after_commit(on_commit)
-    end
-
-    if isfunction(on_rollback) then
-      transaction:after_rollback(on_rollback)
-    end
-
-    body()
-  end)
-
-  if !ran and !committed and isfunction(on_rollback) then
-    on_rollback(error_text)
-  end
 end
 
 --- Waits until no asynchronous statement that the adapter has started is pending, delivering

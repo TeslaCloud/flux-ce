@@ -1,8 +1,10 @@
 --- The schema definition that the schema file is written in. The generated
--- `db/schema.lua` calls `ActiveRecord.Schema:define` with the version of the schema and a
--- function whose schema statements create every table, index and foreign key. Loading
--- the file, with `flux db:schema:load` or when the server starts with an empty database,
--- builds the whole database at once and records the migrations up to that version as run.
+-- `db/schema.lua` calls `ActiveRecord.Schema:define` with the version of the schema, the
+-- versions of the migrations that had run on the database it was dumped from and a function
+-- whose schema statements create every table, index and foreign key. Loading the file, with
+-- `flux db:schema:load` or when the server starts with an empty database, builds the whole
+-- database at once and records those migrations as run, so that the migrations installed
+-- since, whatever their version, run afterward as pending ones.
 -- Schema files that define a 'Structure' object with a `create_tables` method are
 -- recognized, but they cannot be loaded.
 
@@ -17,10 +19,11 @@ end
 
 --- Defines the schema of the database. Used by the generated 'db/schema.lua' file,
 -- which is loaded with `flux db:schema:load` or when a fresh database is set up.
--- The statements of the callback are run right away, after which the given version and
--- every older migration are recorded as run.
+-- The statements of the callback are run right away, after which the migrations listed under
+-- `migrated` that have a file are recorded as run; without the list, the given version and
+-- every older migration are.
 -- ```
--- ActiveRecord.Schema:define({ version = 20190309120000 }, function()
+-- ActiveRecord.Schema:define({ version = 20190309120000, migrated = { 20190309120000 } }, function()
 --   create_table('users', { force = true }, function(t)
 --     t:string { 'steam_id', null = false }
 --     t:timestamps()
@@ -31,7 +34,8 @@ end
 -- ```
 -- Called with a version alone, as the schema files that hold a 'Structure' object do,
 -- it returns a schema object instead and runs nothing.
--- @param info [Map/Number/String a table with the version, or the version itself]
+-- @param info [Map/Number/String a table with the version and the List of the migrated
+--   versions, or the version itself]
 -- @param callback=nil [Function makes the schema statements]
 -- @return [ActiveRecord::Schema only for the one-argument form]
 function ActiveRecord.Schema:define(info, callback)
@@ -49,10 +53,10 @@ function ActiveRecord.Schema:create_tables()
   return self
 end
 
---- Runs the statements of a schema definition and records the migrations up to its
--- version as run.
+--- Runs the statements of a schema definition and records its migrated versions as run, or the
+-- migrations up to its version when it lists none.
 -- @warning [Internal]
--- @param info [Map version]
+-- @param info [Map version and migrated]
 -- @param callback [Function]
 function ActiveRecord.Schema.load(info, callback)
   if !ActiveRecord.ready then
@@ -86,8 +90,11 @@ function ActiveRecord.Schema.load(info, callback)
 
   ActiveRecord.SchemaMigration:create_table()
 
-  if info.version then
-    local context = ActiveRecord.migration_context or ActiveRecord.MigrationContext.new()
+  local context = ActiveRecord.migration_context or ActiveRecord.MigrationContext.new()
+
+  if istable(info.migrated) then
+    context:assume_migrated(info.migrated)
+  elseif info.version then
     context:assume_migrated_upto_version(info.version)
   end
 

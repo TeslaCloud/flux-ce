@@ -124,7 +124,9 @@ end
 function Tasks.schema_dump()
   local path = Tasks.schema_path()
 
-  File.write(path, ActiveRecord.dump_schema(Tasks.context():current_version()))
+  local context = Tasks.context()
+
+  File.write(path, ActiveRecord.dump_schema(context:current_version(), context:get_all_versions()))
   Flux.dev_print('ActiveRecord - Dumped the schema into '..path)
 
   return path
@@ -138,8 +140,8 @@ function Tasks.structure_schema_file()
   return isstring(contents) and contents:find('ActiveRecord%.Schema:define%(%s*%d') != nil
 end
 
---- Loads the schema file, which creates the tables it describes and records its version
--- and every older migration as run (`flux db:schema:load`).
+--- Loads the schema file, which creates the tables it describes and records the migrations
+-- it lists as run (`flux db:schema:load`); see ActiveRecord::Schema.
 function Tasks.schema_load()
   local path = Tasks.schema_path()
 

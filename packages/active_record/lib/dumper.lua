@@ -45,10 +45,12 @@ end
 
 --- Generates the Lua source of the schema file ('db/schema.lua') from the schema and
 -- its metadata (indexes, foreign keys and primary keys), in the shape of the schema
--- statements that create it. The internal 'ar_*' tables are left out.
+-- statements that create it, with the versions of the migrations that have run, which loading
+-- the file records as run. The internal 'ar_*' tables are left out.
 -- @param version [Number/String schema version to write into the file]
+-- @param migrated=nil [List<Number/String> versions of the migrations that have run]
 -- @return [String Lua source code]
-function ActiveRecord.dump_schema(version)
+function ActiveRecord.dump_schema(version, migrated)
   local lines = {
     '-- This file is auto-generated from the current state of the database. Instead',
     '-- of editing this file, please use the migrations feature of Active Record to',
@@ -64,8 +66,25 @@ function ActiveRecord.dump_schema(version)
     "-- It's strongly recommended that you check this file into your version control system.",
     '--',
     '-- Dumped at '..to_datetime(os.time()),
-    'ActiveRecord.Schema:define({ version = '..string.format('%.0f', tonumber(version) or 0)..' }, function()'
+    'ActiveRecord.Schema:define({',
+    '  version = '..string.format('%.0f', tonumber(version) or 0)..',',
+    '  migrated = {'
   }
+
+  local versions = {}
+
+  for index, migrated_version in ipairs(migrated or {}) do
+    versions[index] = string.format('%.0f', tonumber(migrated_version) or 0)
+  end
+
+  for first = 1, #versions, 6 do
+    local last = math.min(first + 5, #versions)
+
+    lines[#lines + 1] = '    '..table.concat(versions, ', ', first, last)..(last < #versions ? ',' : '')
+  end
+
+  lines[#lines + 1] = '  }'
+  lines[#lines + 1] = '}, function()'
 
   local metadata = ActiveRecord.metadata or {}
   local tables = {}
