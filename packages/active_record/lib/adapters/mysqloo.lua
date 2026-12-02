@@ -90,8 +90,8 @@ function ActiveRecord.Adapters.Mysqloo:supports_insert_returning()
 end
 
 --- Connects to a MySQL server through MySQLOO and pings it every 30 seconds to keep
--- the connection alive. Reports a failed connection with #connection_failed. The queries in
--- flight are counted from zero again, since those started on a connection that has failed
+-- the connection alive. Reports a failed connection with #connection_failed. The pending
+-- queries are counted from zero again, since those started on a connection that has failed
 -- never run.
 -- @param config [Map database settings: host, user, password, database, port (3306 if
 --   omitted), socket and flags]
@@ -114,7 +114,7 @@ function ActiveRecord.Adapters.Mysqloo:connect(config, on_connected, on_failed)
     local client_flag = flags or 0
 
     self._last_query = nil
-    self._in_flight = 0
+    self._pending = 0
     self._insert_returning = nil
 
     if !isstring(socket) then
@@ -228,13 +228,14 @@ function ActiveRecord.Adapters.Mysqloo:quote_name(str)
 end
 
 --- Runs a raw SQL query on the MySQL server, for #raw_query. In sync mode this blocks until
--- the query is done; otherwise the query is counted among the queries in flight until its
+-- the query is done; otherwise the query is counted among the pending queries until its
 -- callback is delivered. Without a connection the query is put into the queue instead.
 -- A query that is given bindings is run as a prepared statement.
 -- @param query [String SQL to run]
 -- @param callback=nil [Function called with the result rows (a List of row Maps), the
---   query string, the time the query took in seconds and the bindings. For 'insert'
---   queries the result is a single row with the id of the new row instead]
+--   query string, the time the query took in seconds, the bindings and, for 'update' and
+--   'delete' queries, the number of rows they have changed or deleted. For 'insert' queries
+--   the result is a single row with the id of the inserted row instead]
 -- @param query_type=nil [String lowercase query type, e.g. 'insert']
 -- @param bindings=nil [List values of the ? placeholders in the query. A query that is
 --   given bindings has to be a single statement]
@@ -266,11 +267,15 @@ function ActiveRecord.Adapters.Mysqloo:send_query(query, callback, query_type, b
   local query_start = SysTime()
   local success_func = function(completed_query, result)
     if callback then
+      local affected = nil
+
       if query_type == 'insert' then
         result = { { id = completed_query:lastInsert() } }
+      elseif query_type == 'update' or query_type == 'delete' then
+        affected = completed_query:affectedRows()
       end
 
-      return self:run_callback(callback, result, query, query_start, bindings)
+      return self:run_callback(callback, result, query, query_start, bindings, affected)
     end
   end
 
@@ -295,24 +300,24 @@ function ActiveRecord.Adapters.Mysqloo:send_query(query, callback, query_type, b
     end
   else
     query_obj.onSuccess = function(completed_query, result)
-      self._in_flight -= 1
+      self._pending -= 1
 
       success_func(completed_query, result)
     end
 
     query_obj.onError = function(_query_obj, error_text)
-      self._in_flight -= 1
+      self._pending -= 1
 
       self:report_failure(query, error_text, error_callback, false)
     end
 
     query_obj.onAborted = function()
-      self._in_flight -= 1
+      self._pending -= 1
     end
 
     query_obj:start()
 
-    self._in_flight += 1
+    self._pending += 1
     self._last_query = query_obj
   end
 end

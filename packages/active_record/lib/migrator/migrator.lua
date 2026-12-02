@@ -231,7 +231,7 @@ function ActiveRecord.Migrator:execute_migration_in_transaction(migration)
   local violations = foreign_keys and adapter:foreign_key_violations()
 
   if use_transaction then
-    adapter:begin_transaction()
+    adapter:begin_db_transaction()
   end
 
   local success, exception = pcall(function()
@@ -252,7 +252,7 @@ function ActiveRecord.Migrator:execute_migration_in_transaction(migration)
 
   if success then
     if use_transaction then
-      adapter:commit_transaction()
+      adapter:commit_db_transaction()
     end
 
     if foreign_keys then
@@ -263,7 +263,7 @@ function ActiveRecord.Migrator:execute_migration_in_transaction(migration)
   end
 
   if use_transaction then
-    adapter:rollback_transaction()
+    adapter:rollback_db_transaction()
   end
 
   if foreign_keys then

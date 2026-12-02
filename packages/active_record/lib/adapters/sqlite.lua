@@ -217,7 +217,8 @@ end
 -- @param query [String SQL to run]
 -- @param callback=nil [Function called with the result rows (a List of row Maps; nil
 --   if a query without bindings produced no rows), the query string, the time taken
---   in seconds and the bindings. For 'insert' queries the result is a single row with
+--   in seconds, the bindings and, for 'update' and 'delete' queries, the number of rows
+--   they have changed or deleted. For 'insert' queries the result is a single row with
 --   the id of the new row instead]
 -- @param query_type=nil [String lowercase query type, e.g. 'insert']
 -- @param bindings=nil [List values of the ? placeholders in the query. A query that is
@@ -237,12 +238,16 @@ function ActiveRecord.Adapters.Sqlite:send_query(query, callback, query_type, bi
   if result == false then
     return self:report_failure(query, sql.LastError(), error_callback)
   else
+    local affected = nil
+
     if query_type == 'insert' then
       result = { { id = tonumber(sql.QueryValue('SELECT last_insert_rowid()')) } }
+    elseif query_type == 'update' or query_type == 'delete' then
+      affected = tonumber(sql.QueryValue('SELECT changes()'))
     end
 
     if callback then
-      return self:run_callback(callback, result, query, query_start, bindings)
+      return self:run_callback(callback, result, query, query_start, bindings, affected)
     end
   end
 end

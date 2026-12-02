@@ -696,7 +696,7 @@ function Item.forget(item_obj, delete)
 end
 
 local function forget_if_written(item_obj)
-  if item_obj.unloading and (item_obj.writes_in_flight or 0) == 0 and !dirty[item_obj] then
+  if item_obj.unloading and (item_obj.pending_writes or 0) == 0 and !dirty[item_obj] then
     Item.forget(item_obj)
   end
 end
@@ -791,7 +791,7 @@ end
 local function written(entry)
   local item_obj = entry.item
 
-  item_obj.writes_in_flight -= 1
+  item_obj.pending_writes -= 1
   item_obj.stored = entry.state
   item_obj.solo_save = nil
 
@@ -811,7 +811,7 @@ end
 local function not_written(entry, culprit, failures)
   local item_obj = entry.item
 
-  item_obj.writes_in_flight -= 1
+  item_obj.pending_writes -= 1
   item_obj.queued = item_obj.stored
   item_obj.insert_queued = item_obj.persisted
 
@@ -844,7 +844,7 @@ local function write_batch(entries, deleted_ids, failures)
   local now = to_datetime(os.time())
 
   for _, entry in ipairs(entries) do
-    entry.item.writes_in_flight = (entry.item.writes_in_flight or 0) + 1
+    entry.item.pending_writes = (entry.item.pending_writes or 0) + 1
   end
 
   storage_state.writes_pending += 1
@@ -903,7 +903,7 @@ end
 -- @param entry [Map]
 -- @param failures [List<Item> collects the instances that could not be written]
 local function write_solo(entry, failures)
-  entry.item.writes_in_flight = (entry.item.writes_in_flight or 0) + 1
+  entry.item.pending_writes = (entry.item.pending_writes or 0) + 1
   storage_state.writes_pending += 1
 
   write_entry(entry, to_datetime(os.time()), function()

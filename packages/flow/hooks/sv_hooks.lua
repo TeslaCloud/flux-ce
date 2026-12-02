@@ -235,7 +235,8 @@ end
 --- Saves the data of the player unless their should_save_data field is false, tells all
 -- clients about the disconnect and logs it, naming the player by their Steam name. When the
 -- last player leaves, saves the data with Flux.save_data and waits until the database has
--- written it, since an empty server stops running its timers and the callbacks of its queries.
+-- written it, since an empty server stops running its timers and the callbacks of its queries;
+-- not while the server shuts down, which saves the data itself.
 -- @param actor [Player]
 function GM:PlayerDisconnected(actor)
   if actor.should_save_data != false then
@@ -246,7 +247,7 @@ function GM:PlayerDisconnected(actor)
 
   Log:notify('notification.player_disconnected', { player = actor:steam_name(), action = 'player_events' })
 
-  if player.GetCount() <= 1 then
+  if player.GetCount() <= 1 and !Flux.shutting_down then
     Flux.save_data()
     ActiveRecord.drain()
   end
@@ -763,12 +764,12 @@ do
 end
 
 concommand.Add('fl_save_pers', function(actor)
-  if IsValid(actor) and !actor:is_root() then return end
+  if !Flux.data_loaded or (IsValid(actor) and !actor:is_root()) then return end
 
   if Flux.development then
     --- Sandbox's `PersistenceSave` hook, which saves the persistent entities. Flux runs it
     -- on demand from the `fl_save_pers` console command, in development only, when the
-    -- server console or a root player runs it.
+    -- server console or a root player runs it once the data of the server has loaded.
     hook.Run('PersistenceSave')
   end
 end)

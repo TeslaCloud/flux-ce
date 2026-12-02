@@ -264,10 +264,12 @@ function ActiveRecord.MigrationContext:pending_migration_versions()
   return pending
 end
 
---- Checks whether there are migrations that have not been run yet.
+--- Checks whether there are migrations that have not been run yet, or that could not be
+-- installed (see ActiveRecord.Tasks.install). The versions that have been run are read from the
+-- database, so the adapter has to be in sync mode.
 -- @return [Boolean]
 function ActiveRecord.MigrationContext:needs_migration()
-  return #self:pending_migration_versions() > 0
+  return self.install_failed == true or #self:pending_migration_versions() > 0
 end
 
 --- Creates a migrator for the migrations of the context without running anything.

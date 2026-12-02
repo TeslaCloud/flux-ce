@@ -1,8 +1,8 @@
 --- Loading and saving the persistent data of the server, and the gate between the two. The data
 -- is loaded once per map by `Flux.load_data`, which runs the `LoadData` hook as soon as the map's
 -- entities have been created (`GM:InitPostEntity`) and the database has started up
--- (`DatabaseConnected`), whichever happens second, and only if the migrations have run
--- (`ActiveRecord.up_to_date`). Until the data has loaded (`Flux.data_loaded`) the gate is
+-- (`DatabaseConnected`), whichever happens second, and only if no migration is left to install
+-- or run (`Flux.migrated`). Until the data has loaded (`Flux.data_loaded`) the gate is
 -- closed: players who connect are refused, `Flux.save_data` saves nothing, and
 -- `sv_hibernate_think` is held at 1, so that an empty server keeps connecting to a database that
 -- was down when it started. A load that fails keeps the gate closed until the server is
@@ -11,7 +11,8 @@
 --
 -- Before any of that, while the database starts up, flow loads the configs changed in game
 -- (`Config.load`) and the entries of `Data` (`Data.load_entries`) in its `ActiveRecordReady`
--- handler, which runs before those of bolt and of the plugins.
+-- handler, which runs before those of bolt and of the plugins. Flow's handlers of the gate live
+-- in its `hooks/sv_persistence_hooks.lua`.
 --
 -- `Flux.save_data` saves the data every `flow_data_save_interval` seconds, when the last player
 -- leaves and when the server shuts down or changes the map.
@@ -51,13 +52,35 @@ function Flux.abort_data_load(reason)
   end
 end
 
---- Puts `sv_hibernate_think` back to the value it had when the server started.
+--- Puts `sv_hibernate_think` back to the value it had when the server started, unless it has
+-- been changed from 1 since.
 local function release_hibernate_think()
   local value = Flux.hibernate_think_value
 
-  if value and value != '1' then
+  if value and value != '1' and GetConVar('sv_hibernate_think'):GetString() == '1' then
     RunConsoleCommand('sv_hibernate_think', value)
   end
+end
+
+--- Checks whether the migrations of the database have been installed and run, see
+-- `ActiveRecord::MigrationContext#needs_migration`. Puts the adapter in sync mode while it reads
+-- the versions that have been run.
+-- @return [Boolean false without a database]
+function Flux.migrated()
+  local adapter = ActiveRecord.adapter
+  local context = ActiveRecord.migration_context
+
+  if !adapter or !context then return false end
+
+  local was_sync = adapter:is_sync()
+
+  adapter:sync(true)
+
+  local success, needed = pcall(context.needs_migration, context)
+
+  adapter:sync(was_sync)
+
+  return success and needed == false
 end
 
 --- Loads the persistent data of the server by running the `LoadData` hook, with the database
@@ -70,8 +93,8 @@ end
 function Flux.load_data()
   if Flux.data_loaded or Flux.loading_data or !Flux.entities_created or !Flux.database_started then return end
 
-  if !Flux.data_load_aborted and !ActiveRecord.up_to_date then
-    Flux.abort_data_load('the migrations of the database have not run')
+  if !Flux.data_load_aborted and !Flux.migrated() then
+    Flux.abort_data_load('the migrations of the database have not been installed and run')
   end
 
   if Flux.data_load_aborted then
@@ -150,57 +173,3 @@ function Flux.save_data()
   -- Database queries that the handlers have started may still be running.
   hook.Run('PostSaveData')
 end
-
-local hooks = {}
-
---- Holds `sv_hibernate_think` at 1 until the data has loaded, so that an empty server keeps
--- running its timers, among them the reconnect timer of the database, and the callbacks of the
--- database modules. The value it had is put back once the data has loaded. It runs once the
--- map's entities have been created, by when `server.cfg` has been executed.
-function hooks:InitPostEntity()
-  if Flux.data_loaded or Flux.hibernate_think_value then return end
-
-  local value = GetConVar('sv_hibernate_think'):GetString()
-
-  Flux.hibernate_think_value = value
-
-  if value != '1' then
-    RunConsoleCommand('sv_hibernate_think', '1')
-  end
-end
-
---- Loads the data entries and the configs changed in game, if the migrations of the database have
--- run. A load that fails aborts the data load. Registered before the handlers of bolt and of
--- the plugins, so that theirs see the loaded configs.
-function hooks:ActiveRecordReady()
-  if !ActiveRecord.up_to_date then return end
-
-  Data.load_entries(error_text -> Flux.abort_data_load('the data entries could not be read: '..error_text))
-  Config.load(error_text -> Flux.abort_data_load('the configs changed in game could not be read: '..error_text))
-end
-
---- Refuses a player who connects before the data of the server has loaded, with a message in
--- English, and leaves everyone else to the other checks, the server password among them.
--- @param _steam_id64 [String]
--- @param _ip [String]
--- @param _sv_pass [String]
--- @param _cl_pass [String]
--- @param _name [String]
--- @return [Boolean false to refuse the player (nothing otherwise), String the message]
-function hooks:CheckPassword(_steam_id64, _ip, _sv_pass, _cl_pass, _name)
-  if !Flux.data_loaded then
-    return false, t('error.data_not_loaded', nil, 'en')
-  end
-end
-
---- Aborts the data load when a LoadData handler from the hook cache raises an error, which
--- `hook.Call` catches outside of the production environment.
--- @param name [String name of the hook whose handler has failed]
--- @param entry [Map hook cache entry of the handler]
-function hooks:HookErrored(name, entry)
-  if name != 'LoadData' or !Flux.loading_data then return end
-
-  Flux.abort_data_load('the LoadData handler of '..tostring(entry.id or entry[2]:get_name())..' has raised an error')
-end
-
-Plugin.add_hooks('Persistence', hooks)

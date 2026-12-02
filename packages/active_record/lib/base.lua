@@ -12,8 +12,10 @@
 -- object. Queries built at the same time, or one that is never launched, do not affect each
 -- other. `update_all` and `delete_all` change or delete every row the conditions of a chain
 -- match with one query, without loading any object. `upsert` and `upsert_all` insert rows with
--- one statement and update the rows there that they hit by a unique index, and
--- `find_or_create_by` and `create_or_find_by` find an object by its column values or create it.
+-- one statement and update the rows there that they hit by a unique index, `insert` and
+-- `insert_all` leave those rows alone, and `find_or_create_by` and `create_or_find_by` find an
+-- object by its column values or create it. `transaction` writes the statements of a function
+-- together or not at all.
 --
 -- Models are related to each other with `has_many`, `has_one` and `belongs_to`. A query
 -- loads the rows of its own table only: the relations of the loaded objects are loaded when
@@ -909,10 +911,11 @@ end
 -- table has the column. A column given ActiveRecord.null becomes NULL. Objects that are loaded
 -- already keep their values. Without conditions every row is changed.
 -- ```
--- User:where('steam_id', steam_id):update_all({ role = 'admin' }, function() ... end)
+-- User:where('steam_id', steam_id):update_all({ role = 'admin' }, function(count) ... end)
 -- ```
 -- @param fields [Map new values keyed by column name]
--- @param callback=nil [Function called without arguments once the rows have been changed]
+-- @param callback=nil [Function called with the number of rows the statement has changed; MySQL
+--   leaves out the rows whose values it has not changed]
 -- @param error_callback=nil [Function called with the error text if the statement fails]
 -- @return [ActiveRecord::Base query object]
 function ActiveRecord.Base:update_all(fields, callback, error_callback)
@@ -939,11 +942,11 @@ function ActiveRecord.Base:update_all(fields, callback, error_callback)
 
   query.query_map = a{}
 
-  statement:callback(function(_result, query_str, time, bindings)
+  statement:callback(function(_result, query_str, time, bindings, affected)
     print_query(self.class_name..' Update All ('..time..'s)', query_str, bindings)
 
     if isfunction(callback) then
-      callback()
+      callback(affected or 0)
     end
   end)
 
@@ -959,7 +962,7 @@ end
 -- ```
 -- CharacterPermission:where('character_id', id):delete_all()
 -- ```
--- @param callback=nil [Function called without arguments once the rows have been deleted]
+-- @param callback=nil [Function called with the number of rows the statement has deleted]
 -- @param error_callback=nil [Function called with the error text if the statement fails]
 -- @return [ActiveRecord::Base query object]
 function ActiveRecord.Base:delete_all(callback, error_callback)
@@ -970,11 +973,11 @@ function ActiveRecord.Base:delete_all(callback, error_callback)
 
   query.query_map = a{}
 
-  statement:callback(function(_result, query_str, time, bindings)
+  statement:callback(function(_result, query_str, time, bindings, affected)
     print_query(self.class_name..' Delete All ('..time..'s)', query_str, bindings)
 
     if isfunction(callback) then
-      callback()
+      callback(affected or 0)
     end
   end)
 
@@ -985,28 +988,72 @@ function ActiveRecord.Base:delete_all(callback, error_callback)
 end
 
 --- @ignore
--- Returns the unique index of the table of a model that unique_by names, by its name or by its
--- columns in their order; the primary key is found by its column.
-local function find_unique_index(model, unique_by)
-  local match = istable(unique_by) ? unique_by : { unique_by }
+-- The unique indexes of each table, by name and by columns, as ActiveRecord.metadata describes
+-- them at the count of changes in ActiveRecord.metadata_changes.
+local index_cache = {}
 
-  for name, index in pairs(ActiveRecord.metadata.indexes) do
-    local named = table.HasValue(match, name) or table.equal(index.columns, match)
+--- @ignore
+-- Returns the unique indexes of a table: how many there are besides the primary key, and each
+-- by its name and by its columns joined with commas, the primary key by 'id'.
+local function unique_indexes(table_name)
+  local indexes = ActiveRecord.metadata.indexes
 
-    if index.table == model.table_name and index.unique and named then
-      return index
+  if index_cache.indexes != indexes or index_cache.changes != ActiveRecord.metadata_changes then
+    index_cache = { indexes = indexes, changes = ActiveRecord.metadata_changes, tables = {} }
+  end
+
+  local found = index_cache.tables[table_name]
+
+  if found then return found end
+
+  found = { count = 0, by_name = {}, by_columns = { id = { columns = { 'id' }, primary = true } } }
+
+  for name, index in pairs(indexes) do
+    if index.table == table_name and index.unique then
+      found.count += 1
+      found.by_name[name] = index
+      found.by_columns[concat(index.columns, ',')] = index
     end
   end
 
-  if #match == 1 and match[1] == 'id' then
-    return { columns = match }
-  end
+  index_cache.tables[table_name] = found
+
+  return found
 end
 
 --- @ignore
--- Works out the RETURNING list of #upsert_all: the primary key when the database can return
--- columns and nothing was asked for, none for false or an empty list. Raises an error at the
--- caller of #upsert_all when columns are asked for of a database that cannot return them.
+-- Returns the unique index of the table of a model that unique_by names, by its name or by its
+-- columns in their order, and raises an error at the caller of #upsert or #insert when there is
+-- none. MySQL takes whichever unique index a row hits, so there it only accepts the one unique
+-- index of a table that has a single one besides the primary key, or the primary key of a table
+-- that has none.
+local function find_unique_index(model, unique_by)
+  local match = istable(unique_by) ? unique_by : { unique_by }
+  local key = concat(match, ',')
+  local indexes = unique_indexes(model.table_name)
+  local index = indexes.by_columns[key]
+
+  if #match == 1 then
+    index = indexes.by_name[match[1]] or index
+  end
+
+  if !index then
+    error('ActiveRecord - '..model.table_name..' has no unique index for '..key, 4)
+  end
+
+  if !ActiveRecord.adapter:supports_insert_conflict_target() and indexes.count != (index.primary ? 0 : 1) then
+    error('ActiveRecord - '..ActiveRecord.adapter:get_sql_std()..' takes whichever unique index a row hits, so '
+      ..'unique_by has to name the only unique index of '..model.table_name, 4)
+  end
+
+  return index
+end
+
+--- @ignore
+-- Works out the RETURNING list of #upsert_all and #insert_all: the primary key when the
+-- database can return columns and nothing was asked for, none for false or an empty list.
+-- Raises an error at their caller when columns are asked for of a database that cannot return
+-- them.
 local function returning_list(adapter, schema, returning)
   if returning == nil then
     if adapter:supports_insert_returning() and schema.id then
@@ -1017,16 +1064,16 @@ local function returning_list(adapter, schema, returning)
   elseif returning == false or (istable(returning) and #returning == 0) then
     return
   elseif !adapter:supports_insert_returning() then
-    error('ActiveRecord - '..adapter:get_sql_std()..' cannot return the columns of the rows an upsert writes', 4)
+    error('ActiveRecord - '..adapter:get_sql_std()..' cannot return the columns of the rows an insert writes', 4)
   end
 
   return returning
 end
 
 --- @ignore
--- Works out what #upsert_all does with a row that hits a unique index, see
--- ActiveRecord::Query#upsert.
-local function conflict_options(model, options, columns, given, index, now)
+-- Works out what #upsert_all does with a row that hits a unique index, or that #insert_all
+-- leaves it alone, see ActiveRecord::Query#upsert.
+local function conflict_options(model, options, skip, columns, given, index, now)
   local schema = model:get_schema()
   local on_duplicate = options.on_duplicate or 'update'
   local update_only = options.update_only
@@ -1036,7 +1083,11 @@ local function conflict_options(model, options, columns, given, index, now)
     update_only = nil
   end
 
-  if on_duplicate != 'update' and on_duplicate != 'skip' then
+  if skip then
+    conflict.skip = true
+  elseif on_duplicate == 'skip' then
+    error('ActiveRecord - on_duplicate takes \'update\' or SQL; insert and insert_all skip the duplicates', 4)
+  elseif on_duplicate != 'update' then
     if update_only != nil then
       error('ActiveRecord - update_only and the SQL of on_duplicate cannot be given together', 4)
     end
@@ -1061,7 +1112,7 @@ local function conflict_options(model, options, columns, given, index, now)
       end
     end
 
-    if #update == 0 or (on_duplicate == 'skip' and update_only == nil) then
+    if #update == 0 then
       conflict.skip = true
     else
       local text_columns = {}
@@ -1095,25 +1146,15 @@ local function conflict_options(model, options, columns, given, index, now)
 end
 
 --- @ignore
--- Writes the rows of #upsert and #upsert_all with one statement.
-local function upsert_rows(model, list, options, callback, error_callback)
+-- Writes the rows of #upsert, #upsert_all, #insert and #insert_all with one statement; skip
+-- leaves the rows that are there alone.
+local function write_rows(model, list, options, skip, callback, error_callback)
   options = options or {}
 
   local adapter = ActiveRecord.adapter
   local schema = model:get_schema()
   local returning = returning_list(adapter, schema, options.returning)
-  local index = nil
-
-  if options.unique_by != nil then
-    index = find_unique_index(model, options.unique_by)
-
-    if !index then
-      local unique_by = options.unique_by
-
-      error('ActiveRecord - '..model.table_name..' has no unique index for '
-        ..(istable(unique_by) ? concat(unique_by, ', ') : tostring(unique_by)), 3)
-    end
-  end
+  local index = options.unique_by != nil ? find_unique_index(model, options.unique_by) : nil
 
   if #list == 0 then
     if isfunction(callback) then
@@ -1126,6 +1167,10 @@ local function upsert_rows(model, list, options, callback, error_callback)
   local now = to_datetime(os.time())
   local columns = table.GetKeys(list[1])
   local given = {}
+
+  if #columns == 0 then
+    error('ActiveRecord - An insert needs the value of at least one column', 3)
+  end
 
   table.sort(columns)
 
@@ -1155,14 +1200,14 @@ local function upsert_rows(model, list, options, callback, error_callback)
 
     for column in pairs(attributes) do
       if !given[column] then
-        error('ActiveRecord - Every row of an upsert needs the same columns', 3)
+        error('ActiveRecord - Every row of an insert needs the same columns', 3)
       end
 
       count += 1
     end
 
     if count != given_count then
-      error('ActiveRecord - Every row of an upsert needs the same columns', 3)
+      error('ActiveRecord - Every row of an insert needs the same columns', 3)
     end
 
     local row = {}
@@ -1180,9 +1225,9 @@ local function upsert_rows(model, list, options, callback, error_callback)
     rows[r] = row
   end
 
-  local conflict = conflict_options(model, options, columns, given, index, now)
+  local conflict = conflict_options(model, options, skip, columns, given, index, now)
   local str_to_type = ActiveRecord.str_to_type
-  local label = model.class_name..(#list > 1 ? ' Bulk ' : ' ')..(conflict.skip ? 'Insert' : 'Upsert')
+  local label = model.class_name..(#list > 1 ? ' Bulk ' : ' ')..(skip ? 'Insert' : 'Upsert')
   local statement = ActiveRecord.Database:upsert(model.table_name)
 
   statement:upsert(columns, rows, conflict, returning)
@@ -1224,7 +1269,8 @@ end
 -- correct when another server of the database has inserted the same key in the meantime.
 -- The `created_at` and `updated_at` columns are set on insert when the table has them and the
 -- row does not give them, and `updated_at` moves on update when an updated column changes value.
--- Columns are written as NULL with ActiveRecord.null. See #upsert_all for the options.
+-- Columns are written as NULL with ActiveRecord.null. A row without columns raises an error.
+-- See #upsert_all for the options.
 -- ```
 -- ConfigEntry:upsert({ config_key = key, value = value }, { unique_by = 'config_key' })
 --
@@ -1238,7 +1284,7 @@ end
 -- @param error_callback=nil [Function called with the error text if the statement fails]
 -- @return [ActiveRecord::Base(self)]
 function ActiveRecord.Base:upsert(attributes, options, callback, error_callback)
-  upsert_rows(self, { attributes }, options, callback, error_callback)
+  write_rows(self, { attributes }, options, false, callback, error_callback)
 
   return self
 end
@@ -1254,40 +1300,72 @@ end
 -- @param list [List<Map> column values of each row]
 -- @param options=nil [Map unique_by (String/List the unique index that decides whether a row
 --   is there, by its name or its columns; the primary key without it. MySQL takes whichever
---   unique index is hit, the option only has to name one), on_duplicate ('update' to update the
---   row that is there, the default; 'skip' to leave it alone; or the SQL of the assignments of
---   the update), update_only (String/List the only columns that are updated, every column of the
---   row but the id and those of the unique index without it), returning (List/String columns,
---   or their SQL, that the callback gets of the written rows; the id without it where the
---   database can return columns, PostgreSQL, SQLite and MariaDB; false for none) and
---   record_timestamps (Boolean false to leave created_at and updated_at alone)]
+--   unique index is hit, so there it can only name the one unique index of a table that has a
+--   single one besides the primary key), on_duplicate ('update' to update the row that is there,
+--   the default, or the SQL of the assignments of the update), update_only (String/List the only
+--   columns that are updated, every column of the row but the id and those of the unique index
+--   without it), returning (List/String columns, or their SQL, that the callback gets of the
+--   written rows; the id without it where the database can return columns, PostgreSQL, SQLite
+--   from 3.35 and MariaDB; false for none) and record_timestamps (Boolean false to leave
+--   created_at and updated_at alone)]
 -- @param callback=nil [Function called with the List of the returned rows once the rows have
 --   been written]
 -- @param error_callback=nil [Function called with the error text if the statement fails]
 -- @return [ActiveRecord::Base(self)]
 function ActiveRecord.Base:upsert_all(list, options, callback, error_callback)
-  upsert_rows(self, list, options, callback, error_callback)
+  write_rows(self, list, options, false, callback, error_callback)
+
+  return self
+end
+
+--- Inserts a row with a single statement and leaves it out when it hits a unique index of the
+-- table, without making an object or running validations or callbacks. See #insert_all for the
+-- options.
+-- ```
+-- Whitelist:insert({ user_id = id, faction_id = faction }, { returning = false })
+-- ```
+-- @param attributes [Map column values of the row]
+-- @param options=nil [Map see #insert_all]
+-- @param callback=nil [Function called with the List of the returned rows once the statement has
+--   run; a row that was left out returns nothing]
+-- @param error_callback=nil [Function called with the error text if the statement fails]
+-- @return [ActiveRecord::Base(self)]
+function ActiveRecord.Base:insert(attributes, options, callback, error_callback)
+  write_rows(self, { attributes }, options, true, callback, error_callback)
+
+  return self
+end
+
+--- Inserts rows with a single statement as #insert does, leaving out every row that hits a
+-- unique index. Every row gives the same columns; an empty list writes nothing. A wrong option
+-- or column raises an error.
+-- ```
+-- StaticConstraintEntity:insert_all(rows, { unique_by = { 'static_constraint_id', 'static_entity_id' } })
+-- ```
+-- @param list [List<Map> column values of each row]
+-- @param options=nil [Map unique_by (String/List the only unique index whose duplicates are
+--   left out, by its name or its columns; any unique index without it. MySQL leaves out the
+--   duplicates of every unique index, so there it can only name the one unique index of a
+--   table that has a single one besides the primary key), returning (List/String columns, or
+--   their SQL, that the callback gets of the inserted rows; the id without it where the database
+--   can return columns, PostgreSQL, SQLite from 3.35 and MariaDB; false for none) and
+--   record_timestamps (Boolean false to leave created_at and updated_at alone)]
+-- @param callback=nil [Function called with the List of the returned rows once the statement has
+--   run]
+-- @param error_callback=nil [Function called with the error text if the statement fails]
+-- @return [ActiveRecord::Base(self)]
+function ActiveRecord.Base:insert_all(list, options, callback, error_callback)
+  write_rows(self, list, options, true, callback, error_callback)
 
   return self
 end
 
 --- @ignore
--- Raises an error at the caller of a method that queries before it writes, inside a
--- transaction whose statements are sent without waiting for their results.
-local function check_waits(method)
-  local adapter = ActiveRecord.adapter
-
-  if adapter:in_transaction() and adapter:queues_transactions() then
-    error('ActiveRecord - '..method..' needs the result of a query, which a transaction that '
-      ..adapter:get_sql_std()..' runs without waiting only has after its commit', 3)
-  end
-end
-
---- @ignore
 -- Makes an object of a model with column values and saves it, then calls the callback with the
--- object, whether it was saved and the error text if it was not.
+-- object, whether it was saved, the error text if it was not and whether it failed a validation.
 local function create_record(model, attributes, callback)
   local record = model.new()
+  local invalid = false
 
   for column, value in pairs(attributes) do
     if value != ActiveRecord.null then
@@ -1295,7 +1373,17 @@ local function create_record(model, attributes, callback)
     end
   end
 
-  record:save(|success, error_text| -> callback(record, success, error_text))
+  record.invalid = function(object, column, err_code)
+    invalid = true
+
+    model.invalid(object, column, err_code)
+  end
+
+  record:save(function(success, error_text)
+    record.invalid = nil
+
+    callback(record, success, error_text, invalid)
+  end)
 end
 
 local unique_violations = {
@@ -1328,27 +1416,24 @@ end
 
 --- Finds the first object whose columns have the values given, or creates and saves one with
 -- them. Another server of the database can create the same object between the query and the
--- insert, see #create_or_find_by. It works inside the transactions that run while the server
--- waits and raises an error inside one that PostgreSQL runs without waiting, which only has the
--- result of the query after its commit.
+-- insert, see #create_or_find_by. An object that fails its validations is handed to the
+-- callback unsaved, without an id.
 -- ```
 -- Whitelist:find_or_create_by({ user_id = id, faction_id = faction }, function(whitelist) ... end)
 -- ```
 -- @param attributes [Map column values]
 -- @param callback=nil [Function called with the object that was found or created]
--- @param error_callback=nil [Function called with the error text if the query fails or the
---   object it makes could not be saved]
+-- @param error_callback=nil [Function called with the error text if the query or the insert
+--   fails]
 -- @return [ActiveRecord::Base(self)]
 function ActiveRecord.Base:find_or_create_by(attributes, callback, error_callback)
-  check_waits('find_or_create_by')
-
   self:where(attributes):expect(function(found)
     if found then
       return report_record(callback, found)
     end
 
-    create_record(self, attributes, function(record, success, error_text)
-      if success then
+    create_record(self, attributes, function(record, success, error_text, invalid)
+      if success or invalid then
         report_record(callback, record)
       else
         report_error(error_callback, error_text)
@@ -1361,23 +1446,22 @@ end
 
 --- Creates and saves an object with the column values given or, when its insert hits a unique
 -- index, finds the first object that has them. Inside a transaction the insert is made in a
--- savepoint, so that its failure leaves the transaction as it was. It raises an error inside a
--- transaction that PostgreSQL runs without waiting, as #find_or_create_by does.
+-- savepoint, so that hitting a unique index leaves the transaction as it was, while any other
+-- failure of the insert fails the transaction. An object that fails its validations is handed
+-- to the callback unsaved, without an id.
 -- ```
 -- Recognize:create_or_find_by({ character_id = id, target_id = target }, function(record) ... end)
 -- ```
 -- @param attributes [Map column values]
 -- @param callback=nil [Function called with the object that was created or found]
--- @param error_callback=nil [Function called with the error text if the object could not be
---   saved for another reason than a unique index, or the query fails]
+-- @param error_callback=nil [Function called with the error text if the insert fails for another
+--   reason than a unique index, or the query fails]
 -- @return [ActiveRecord::Base(self)]
 function ActiveRecord.Base:create_or_find_by(attributes, callback, error_callback)
-  check_waits('create_or_find_by')
-
   local adapter = ActiveRecord.adapter
 
-  local function created(record, success, error_text)
-    if success then
+  local function created(record, success, error_text, invalid)
+    if success or invalid then
       return report_record(callback, record)
     elseif !is_unique_violation(error_text) then
       return report_error(error_callback, error_text)
@@ -1392,7 +1476,7 @@ function ActiveRecord.Base:create_or_find_by(attributes, callback, error_callbac
     end):on_error(error_callback):fetch()
   end
 
-  if !adapter:in_transaction() then
+  if !adapter:transaction_open() then
     create_record(self, attributes, created)
 
     return self
@@ -1410,17 +1494,23 @@ function ActiveRecord.Base:create_or_find_by(attributes, callback, error_callbac
     return self
   end
 
-  local record, saved, save_error = nil, false, nil
+  local record, saved, save_error, invalid = nil, false, nil, false
 
   adapter:unwatched(function()
-    create_record(self, attributes, function(new_record, success, error_text)
-      record, saved, save_error = new_record, success, error_text
+    create_record(self, attributes, function(new_record, success, error_text, failed_validation)
+      record, saved, save_error, invalid = new_record, success, error_text, failed_validation
     end)
   end)
 
-  adapter:raw_query(saved ? 'RELEASE SAVEPOINT active_record_1;' : 'ROLLBACK TO SAVEPOINT active_record_1;')
+  if saved or invalid then
+    adapter:raw_query('RELEASE SAVEPOINT active_record_1;')
+  elseif is_unique_violation(save_error) then
+    adapter:raw_query('ROLLBACK TO SAVEPOINT active_record_1;')
+  else
+    adapter:fail_watch(save_error)
+  end
 
-  created(record, saved, save_error)
+  created(record, saved, save_error, invalid)
 
   return self
 end
@@ -1576,7 +1666,7 @@ function ActiveRecord.Base:save(callback)
 
   ActiveRecord.Validator:validate_model(self, function()
     local schema = self:get_schema()
-    local in_flight = self.saving
+    local insert_pending = self.saving
 
     self.saving = true
 
@@ -1655,7 +1745,7 @@ function ActiveRecord.Base:save(callback)
           report_save(callback, false, error_text)
         end)
       query:execute()
-    elseif in_flight then
+    elseif insert_pending then
       self._save_pending = true
 
       if isfunction(callback) then

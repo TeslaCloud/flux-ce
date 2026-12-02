@@ -491,8 +491,11 @@ if SERVER then
   Config.failed_keys = Config.failed_keys or {}
 
   --- Writes the row of a config as it stands, with an upsert on its key: its value if it has been
-  -- changed in game and its pending value if it has one. A config that has neither has its row
-  -- deleted. A write that fails is done again by `Config.flush`.
+  -- changed in game and its pending value if it has one. A config changed in game that has no
+  -- value yet, as one whose change waits for a restart can be, is written with its pending value
+  -- as its value, so that the row keeps it changed once the pending value has been applied. A
+  -- config that has neither has its row deleted. A write that fails is done again by
+  -- `Config.flush`.
   -- @param key [String config key]
   local function write_entry(key)
     local failed_keys = Config.failed_keys
@@ -514,8 +517,12 @@ if SERVER then
 
     local value, pending_value = ActiveRecord.null, ActiveRecord.null
 
-    if entry.changed and entry.value != nil then
-      value = entry.value
+    if entry.changed then
+      if entry.value != nil then
+        value = entry.value
+      elseif entry.pending and entry.pending_value != nil then
+        value = entry.pending_value
+      end
     end
 
     if entry.pending and entry.pending_value != nil then
@@ -534,10 +541,11 @@ if SERVER then
   -- value does not pass `Config.validate`. A pending value takes the place of the value.
   -- @param key [String config key]
   -- @param record [ConfigEntry]
+  -- @return [Boolean whether the value of the row was applied]
   local function apply_entry(key, record)
     local entry = stored[key]
 
-    if !entry or Config.is_static(key) then return end
+    if !entry or Config.is_static(key) then return false end
 
     local value = record.value
 
@@ -547,7 +555,7 @@ if SERVER then
 
     local valid, converted = Config.validate(key, value)
 
-    if !valid then return end
+    if !valid then return false end
 
     local old_value = entry.value
 
@@ -561,16 +569,18 @@ if SERVER then
     cache[key] = value
 
     Plugin.call('ConfigChanged', key, old_value, value)
+
+    return true
   end
 
   --- Loads the configs changed in game from the database and puts them over the stored ones.
   -- Serverside only. Flow calls it in its `ActiveRecordReady` handler, while the adapter is in
   -- sync mode. This is where the pending value of a config that needs a restart takes effect,
-  -- after which its row is written again without it. A row is skipped if its config is static
-  -- or its value does not pass `Config.validate`, so that the files and the definition decide
-  -- the value; the row of a config that is not stored at all, such as one of a plugin that is
-  -- not loaded, is left as it is. `Config.change` and `Config.reset` refuse to change a config
-  -- until the rows have loaded, since the load would overwrite its row.
+  -- after which its row is written again without it. A row is skipped and left as it is if its
+  -- config is static or its value does not pass `Config.validate`, so that the files and the
+  -- definition decide the value, and so is the row of a config that is not stored at all, such
+  -- as one of a plugin that is not loaded. `Config.change` and `Config.reset` refuse to change a
+  -- config until the rows have loaded, since the load would overwrite its row.
   -- @param on_error=nil [Function called with the error text if the rows could not be read;
   --   the configs stay unloaded then]
   function Config.load(on_error)
@@ -580,9 +590,7 @@ if SERVER then
       for _, record in ipairs(records) do
         local key = record.config_key
 
-        apply_entry(key, record)
-
-        if record.pending and stored[key] then
+        if apply_entry(key, record) and record.pending then
           write_entry(key)
         end
       end

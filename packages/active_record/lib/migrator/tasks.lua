@@ -226,12 +226,18 @@ end
 -- imports the version of a database that keeps it in the metadata, copies the registered
 -- migrations into the schema's folder (see ActiveRecord::MigrationContext#install_migrations)
 -- and warns about versions that have been run but have no file anymore. The connection does
--- this on the server and in fpkg's tasks, before anything else uses the database.
+-- this on the server and in fpkg's tasks, before anything else uses the database. Until it has
+-- succeeded, the context counts as needing migration (see
+-- ActiveRecord::MigrationContext#needs_migration).
 function Tasks.install()
   local context = Tasks.context()
 
+  context.install_failed = true
+
   Tasks.import_metadata_version()
   context:install_migrations()
+
+  context.install_failed = nil
 
   local missing = context:versions_without_file()
 

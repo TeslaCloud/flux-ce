@@ -63,14 +63,6 @@ function ActiveRecord.Adapters.Pg:supports_insert_conflict_target()
   return true
 end
 
---- Sends the statements of a transaction without waiting for them outside of sync mode: the
--- 'pg' module runs the queries of a connection one after another in the order they were run,
--- and PostgreSQL fails every statement after a failed one and answers COMMIT by rolling back.
--- @return [Boolean whether the adapter is not in sync mode]
-function ActiveRecord.Adapters.Pg:queues_transactions()
-  return !self:is_sync()
-end
-
 --- Connects to a PostgreSQL server through the 'pg' module and sets the connection
 -- encoding. Reports a failed connection with #connection_failed.
 -- @param config [Map database settings: host, user, password, database, port (5432 if
@@ -152,12 +144,13 @@ function ActiveRecord.Adapters.Pg:placeholder(index)
 end
 
 --- Runs a raw SQL query on the PostgreSQL server, for #raw_query. In sync mode this blocks
--- until the query is done; otherwise the query is counted among the queries in flight until
+-- until the query is done; otherwise the query is counted among the pending queries until
 -- its result or error is delivered. Without a connection the query is put into the queue
 -- instead.
 -- @param query [String SQL to run]
 -- @param callback=nil [Function called with the result rows (a List of row Maps), the
---   query string, the time the query took in seconds and the bindings]
+--   query string, the time the query took in seconds, the bindings and the number of rows
+--   that the query has inserted, changed or deleted]
 -- @param query_type=nil [String unused]
 -- @param bindings=nil [List values of $1, $2 and so on in the query. A query that is
 --   given bindings has to be a single statement]
@@ -172,20 +165,20 @@ function ActiveRecord.Adapters.Pg:send_query(query, callback, query_type, bindin
 
   local query_obj = self.connection:query(query)
   local query_start = SysTime()
-  local success_func = function(result, _size)
+  local success_func = function(result, affected)
     if callback then
-      return self:run_callback(callback, result, query, query_start, bindings)
+      return self:run_callback(callback, result, query, query_start, bindings, affected)
     end
   end
 
-  query_obj:on('success', function(result, size)
-    self._in_flight -= 1
+  query_obj:on('success', function(result, _size, affected)
+    self._pending -= 1
 
-    success_func(result, size)
+    success_func(result, affected)
   end)
 
   query_obj:on('error', function(error_text)
-    self._in_flight -= 1
+    self._pending -= 1
 
     self:report_failure(query, error_text, error_callback, false)
   end)
@@ -193,10 +186,10 @@ function ActiveRecord.Adapters.Pg:send_query(query, callback, query_type, bindin
   if self._sync then
     query_obj:set_sync(true)
 
-    local success, res, size = query_obj:run(unpack(bindings))
+    local success, res, _size, affected = query_obj:run(unpack(bindings))
 
     if success then
-      return success_func(res, size)
+      return success_func(res, affected)
     else
       return self:report_failure(query, res, error_callback)
     end
@@ -204,7 +197,7 @@ function ActiveRecord.Adapters.Pg:send_query(query, callback, query_type, bindin
     query_obj:set_sync(false)
     query_obj:run(unpack(bindings))
 
-    self._in_flight += 1
+    self._pending += 1
   end
 end
 

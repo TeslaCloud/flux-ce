@@ -164,13 +164,14 @@ end
 
 --- Loads all bans from the database into the ban cache, lifts the timed ones that have
 -- expired and kicks the players on the server who are banned. Then prints how to become an
--- administrator while the server has none.
+-- administrator while the server has none. Bans that cannot be loaded keep the data of the
+-- server from loading (see `Flux.abort_data_load`), so that no banned player is let in.
 function hooks:ActiveRecordReady()
   Ban:all():get(function(objects)
     for _, ban in ipairs(objects) do
       Bolt:record_ban(ban.steam_id, ban)
     end
-  end):fetch()
+  end):on_error(error_text -> Flux.abort_data_load('the bans could not be loaded: '..error_text)):fetch()
 
   Bolt:remove_expired_bans()
 

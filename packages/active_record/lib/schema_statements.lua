@@ -508,7 +508,7 @@ end
 local function without_sqlite_foreign_keys(statement, subject, table_name, callback)
   local adapter = ActiveRecord.adapter
 
-  if adapter:in_transaction() then
+  if adapter:transaction_open() then
     if adapter:foreign_keys_enabled() then
       error(statement..' - cannot rebuild '..subject
         ..' inside of a transaction while foreign keys are enforced!', 0)
@@ -528,7 +528,7 @@ local function without_sqlite_foreign_keys(statement, subject, table_name, callb
   local violations = adapter:foreign_key_violations(table_name)
 
   adapter:raise_errors(true)
-  adapter:begin_transaction()
+  adapter:begin_db_transaction()
 
   local success, result = pcall(function()
     local value = callback()
@@ -539,9 +539,9 @@ local function without_sqlite_foreign_keys(statement, subject, table_name, callb
   end)
 
   if success then
-    adapter:commit_transaction()
+    adapter:commit_db_transaction()
   else
-    adapter:rollback_transaction()
+    adapter:rollback_db_transaction()
   end
 
   adapter:raise_errors(raise_errors)
@@ -594,7 +594,7 @@ local function rebuild_sqlite_table(statement, table_name, changes)
     error(statement..' - cannot rebuild the SQLite table '..table_name..', '..refusal..'!', 0)
   end
 
-  if adapter:in_transaction() and adapter:foreign_keys_enabled() then
+  if adapter:transaction_open() and adapter:foreign_keys_enabled() then
     error(statement..' - cannot rebuild the SQLite table '..table_name
       ..' inside of a transaction while foreign keys are enforced!', 0)
   end

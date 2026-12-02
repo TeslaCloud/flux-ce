@@ -1,44 +1,131 @@
 --- Transactions over the statements of several models, and the wait for the asynchronous
--- statements of the adapter. `ActiveRecord.transaction` commits every statement that a
--- function issues, or none of them, and tells which of the two happened; it learns of a failed
--- statement from the adapter, which watches the queries it is given while the function runs
--- (see `ActiveRecord::Adapters::Abstract#watch_queries`). `ActiveRecord.drain` waits until the
--- asynchronous statements that the adapter has started have reported back.
+-- statements of the adapter. `ActiveRecord::Base#transaction` commits every statement that a
+-- function issues, or none of them, and runs the callbacks that the function attached to the
+-- transaction for either outcome; it learns of a failed statement from the adapter, which
+-- watches the queries it is given while the function runs (see
+-- `ActiveRecord::Adapters::Abstract#watch_queries`). `ActiveRecord.drain` waits until none of
+-- the asynchronous statements that the adapter has started is pending.
 -- @module [ActiveRecord]
 
---- Calls the callback that matches the outcome of a transaction.
--- @param committed [Boolean]
--- @param error_text=nil [Any the reason of a rollback]
--- @param on_commit=nil [Function]
--- @param on_rollback=nil [Function]
-local function report(committed, error_text, on_commit, on_rollback)
-  if committed then
-    if isfunction(on_commit) then
-      on_commit()
+--- A transaction that `ActiveRecord::Base#transaction` has opened, handed to the function that
+-- issues its statements, which attaches the callbacks for its outcome to it.
+class 'ActiveRecord::Transaction'
+
+--- Starts without callbacks.
+function ActiveRecord.Transaction:init()
+  self.commit_callbacks = {}
+  self.rollback_callbacks = {}
+end
+
+--- Attaches a callback that runs once the transaction has been committed. Callbacks run in the
+-- order they were attached, each once.
+-- @param callback [Function]
+-- @return [ActiveRecord::Transaction(self)]
+function ActiveRecord.Transaction:after_commit(callback)
+  self.commit_callbacks[#self.commit_callbacks + 1] = callback
+
+  return self
+end
+
+--- Attaches a callback that runs once the transaction has been rolled back, with the error text.
+-- Callbacks run in the order they were attached, each once.
+-- @param callback [Function]
+-- @return [ActiveRecord::Transaction(self)]
+function ActiveRecord.Transaction:after_rollback(callback)
+  self.rollback_callbacks[#self.rollback_callbacks + 1] = callback
+
+  return self
+end
+
+--- The transaction that `ActiveRecord::Base#transaction` has open.
+local current_transaction = nil
+
+--- Calls callbacks in order. An error raised by one is printed and the others still run.
+-- @param callbacks [List<Function>]
+-- @param error_text=nil [String passed on to each callback]
+local function run_callbacks(callbacks, error_text)
+  for _, callback in ipairs(callbacks) do
+    local success, exception = pcall(callback, error_text)
+
+    if !success then
+      error_with_traceback(tostring(exception))
     end
-  elseif isfunction(on_rollback) then
-    on_rollback(tostring(error_text))
   end
 end
 
---- Runs a transaction whose statements wait for their result, as those of SQLite always do and
--- those of the other adapters do in sync mode: once the asynchronous statements started before
--- have reported back, so that none of their callbacks issues a statement while the transaction
--- is open, BEGIN, the statements of the body and COMMIT are sent in sync mode. The statements
--- after a failed one are not sent, and the transaction is rolled back. On a database server
--- the time that it held the server is printed in development.
+--- Runs the function of a transaction opened inside another one, in the outer transaction. An
+-- error that it raises fails the outer transaction, even when a callback that catches errors
+-- has called it, and is raised again.
 -- @param adapter [ActiveRecord::Adapters::Abstract]
 -- @param body [Function]
--- @param on_commit=nil [Function]
--- @param on_rollback=nil [Function]
-local function run_synchronously(adapter, body, on_commit, on_rollback)
-  if !ActiveRecord.drain() then
-    report(false, 'ActiveRecord - The statements started before the transaction have not finished, '
-      ..'so it was not started', on_commit, on_rollback)
+-- @return [Boolean always true]
+local function join(adapter, body)
+  local success, exception = pcall(body, current_transaction)
 
-    return
+  if !success then
+    adapter:fail_watch(exception)
+
+    error(exception, 0)
   end
 
+  return true
+end
+
+--- Runs a function whose statements are committed together, or rolled back together. The
+-- function is given the transaction, to which it attaches what runs on either outcome with
+-- `after_commit` and `after_rollback`. Once the asynchronous statements started before have
+-- finished, so that none of their callbacks issues a statement while the transaction is open,
+-- BEGIN, the statements of the function and COMMIT are sent in sync mode, one after another
+-- while the server waits, so that a statement can use the result of the one before (the id of
+-- an insert, the object `find_or_create_by` finds). The statements after a failed one are not
+-- sent and their error callbacks are called, and the transaction is rolled back. An error
+-- raised by the function rolls the transaction back as well; it is printed and not raised again.
+-- On a database server the time that it held the server is printed in development.
+--
+-- A transaction opened inside the function, or inside a callback of one of its statements,
+-- joins the open one: its function runs at once, its callbacks run on the outcome of the open
+-- transaction, and an error that it raises or a statement of it that fails rolls the open
+-- transaction back. Callable on `ActiveRecord::Base` and on every model, which makes no
+-- difference.
+-- ```
+-- ActiveRecord.Base:transaction(function(transaction)
+--   buyer_record:save()
+--   door_record:save()
+--
+--   transaction:after_commit(function()
+--     actor:notify('notification.door_bought')
+--   end)
+--
+--   transaction:after_rollback(function(error_text)
+--     revert_purchase(actor, door)
+--   end)
+-- end)
+-- ```
+-- @param body [Function called with the ActiveRecord::Transaction; issues its statements]
+-- @return [Boolean whether the transaction was committed, String the error text of a rollback;
+--   true once its function has run for a transaction that joins an open one]
+function ActiveRecord.Base:transaction(body)
+  local adapter = ActiveRecord.adapter
+
+  if !adapter then
+    error('ActiveRecord - There is no database adapter to run a transaction on', 2)
+  end
+
+  if current_transaction then
+    return join(adapter, body)
+  end
+
+  if adapter:transaction_open() then
+    error('ActiveRecord - A transaction cannot be opened inside of one that a migration or a schema statement has '
+      ..'open', 2)
+  end
+
+  if !ActiveRecord.drain() then
+    return false, 'ActiveRecord - The statements started before the transaction are still pending, so it was not '
+      ..'started'
+  end
+
+  local transaction = ActiveRecord.Transaction.new()
   local started = SysTime()
   local was_sync = adapter:is_sync()
   local raise_errors = adapter._raise_errors
@@ -46,11 +133,16 @@ local function run_synchronously(adapter, body, on_commit, on_rollback)
   adapter:sync(true)
   adapter:raise_errors(false)
 
-  local watch = adapter:watch_queries(true)
+  local watch = adapter:watch_queries()
+
+  current_transaction = transaction
+
   local success, exception = pcall(function()
-    adapter:begin_transaction()
-    body()
+    adapter:begin_db_transaction()
+    body(transaction)
   end)
+
+  current_transaction = nil
 
   adapter:stop_watching_queries()
 
@@ -59,17 +151,17 @@ local function run_synchronously(adapter, body, on_commit, on_rollback)
   if !success then
     error_with_traceback(tostring(exception))
 
-    error_text = exception
+    error_text = error_text or tostring(exception)
   end
 
   if error_text == nil then
-    adapter:commit_transaction(nil, function(commit_error)
+    adapter:commit_db_transaction(nil, function(commit_error)
       error_text = commit_error
     end)
   end
 
   if error_text != nil then
-    adapter:rollback_transaction()
+    adapter:rollback_db_transaction()
   end
 
   adapter:raise_errors(raise_errors)
@@ -80,66 +172,22 @@ local function run_synchronously(adapter, body, on_commit, on_rollback)
       ..math.Round((SysTime() - started) * 1000, 1)..' ms')
   end
 
-  report(error_text == nil, error_text, on_commit, on_rollback)
-end
+  if error_text == nil then
+    run_callbacks(transaction.commit_callbacks)
 
---- Runs a transaction on an adapter that queues its statements (see
--- ActiveRecord::Adapters::Abstract#queues_transactions): BEGIN, the statements of the body and
--- COMMIT are sent at once, and the outcome is known once the COMMIT has returned. It is a
--- rollback when any statement of the body has reported an error by then.
--- @param adapter [ActiveRecord::Adapters::Abstract]
--- @param body [Function]
--- @param on_commit=nil [Function]
--- @param on_rollback=nil [Function]
-local function run_queued(adapter, body, on_commit, on_rollback)
-  local watch = adapter:watch_queries(false)
-  local success, exception = pcall(function()
-    adapter:begin_transaction()
-    body()
-  end)
-
-  adapter:stop_watching_queries()
-
-  if !success then
-    error_with_traceback(tostring(exception))
-
-    local function rolled_back()
-      report(false, exception, on_commit, on_rollback)
-    end
-
-    adapter:rollback_transaction(rolled_back, rolled_back)
-
-    return
+    return true
   end
 
-  adapter:commit_transaction(function()
-    report(watch.error_text == nil, watch.error_text, on_commit, on_rollback)
-  end, function(commit_error)
-    report(false, watch.error_text or commit_error, on_commit, on_rollback)
-  end)
+  error_text = tostring(error_text)
+
+  run_callbacks(transaction.rollback_callbacks, error_text)
+
+  return false, error_text
 end
 
---- Runs a function whose statements are committed together, or rolled back together. The
--- function issues its statements at once (model saves and destroys, `upsert`, `upsert_all`,
--- `update_all`, `delete_all`)
--- and does not wait for their results. No statement of other code is sent inside the
--- transaction, and none of the function's is sent outside of it. An error raised by the
--- function rolls the transaction back; a transaction started inside the function raises an
--- error.
---
--- SQLite, the other adapters in sync mode and MySQL always run the statements one after
--- another while the server waits, after the asynchronous statements started before have
--- finished; the statements after a failed one are not sent and their error callbacks are
--- called. PostgreSQL sends them without waiting, so the callbacks of the statements run
--- before the outcome is known, and the outcome is known once the COMMIT has returned. Code
--- acts on the outcome in `on_commit` and `on_rollback` only.
---
--- A statement that needs the result of another one (the id of an insert) does not belong in
--- the same transaction, and neither does saving a record with loaded children or a model with
--- a 'uniqueness' validation, which query before they write. `find_or_create_by` and
--- `create_or_find_by` query before they write as well: they work in the transactions that run
--- while the server waits and raise an error in one that PostgreSQL runs without waiting. A row
--- found by a unique key is written with `upsert`, which needs no id.
+--- Runs a function in a transaction (see ActiveRecord::Base#transaction) and calls on_commit
+-- once it has been committed, or on_rollback with the error text once it has been rolled back
+-- or could not be started. Inside an open transaction it joins that one.
 -- ```
 -- ActiveRecord.transaction(function()
 --   buyer_record:save()
@@ -154,33 +202,36 @@ end
 -- @param on_commit=nil [Function called once the transaction has been committed]
 -- @param on_rollback=nil [Function called with the error text once it has been rolled back]
 function ActiveRecord.transaction(body, on_commit, on_rollback)
-  local adapter = ActiveRecord.adapter
+  local ran = false
+  local committed, error_text = ActiveRecord.Base:transaction(function(transaction)
+    ran = true
 
-  if !adapter then
-    error('ActiveRecord - There is no database adapter to run a transaction on', 2)
-  end
+    if isfunction(on_commit) then
+      transaction:after_commit(on_commit)
+    end
 
-  if adapter:in_transaction() then
-    error('ActiveRecord - A transaction cannot be started inside of another one', 2)
-  end
+    if isfunction(on_rollback) then
+      transaction:after_rollback(on_rollback)
+    end
 
-  if adapter:queues_transactions() then
-    run_queued(adapter, body, on_commit, on_rollback)
-  else
-    run_synchronously(adapter, body, on_commit, on_rollback)
+    body()
+  end)
+
+  if !ran and !committed and isfunction(on_rollback) then
+    on_rollback(error_text)
   end
 end
 
---- Waits until every asynchronous statement that the adapter has started has reported its
--- result or error, delivering the callbacks of the statements in the meantime. A synchronous
--- PostgreSQL statement does not wait for the asynchronous ones queued before it, so code that
--- writes synchronously after asynchronous writes drains first.
+--- Waits until no asynchronous statement that the adapter has started is pending, delivering
+-- the callbacks of the statements in the meantime. A synchronous PostgreSQL statement does not
+-- wait for the asynchronous ones queued before it, so code that writes synchronously after
+-- asynchronous writes drains first.
 -- @param timeout=10 [Number seconds after which to give up]
--- @return [Boolean whether no statement is left running]
+-- @return [Boolean whether no statement is pending]
 function ActiveRecord.drain(timeout)
   local adapter = ActiveRecord.adapter
 
   if !adapter then return true end
 
-  return adapter:wait_until(|| -> adapter:queries_in_flight() <= 0, timeout or 10)
+  return adapter:wait_until(|| -> adapter:pending_queries() <= 0, timeout or 10)
 end
