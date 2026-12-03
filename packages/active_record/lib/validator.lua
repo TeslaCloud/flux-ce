@@ -36,23 +36,17 @@ local function run_validation(model, column, v_opts, v_id, success_callback, err
 end
 
 local function validate_column(model, schema, validations, column, success_callback, error_callback)
-  local function process_next()
-    local next_key = next(schema, column)
-
-    if next_key then
-      validate_column(model, schema, validations, next_key, success_callback, error_callback)
-    else
-      success_callback(model)
-    end
+  while column != nil and !validations[column] do
+    column = next(schema, column)
   end
 
-  local v_options = validations[column]
-
-  if v_options then
-    run_validation(model, column, v_options, 1, process_next, error_callback)
-  else
-    process_next()
+  if column == nil then
+    return success_callback(model)
   end
+
+  run_validation(model, column, validations[column], 1, function()
+    validate_column(model, schema, validations, next(schema, column), success_callback, error_callback)
+  end, error_callback)
 end
 
 --- Runs the validations defined on a model, one column at a time. Validators may be

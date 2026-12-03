@@ -40,16 +40,17 @@ local function decode(serialized)
 end
 
 --- Called by ActiveRecord when the character has been loaded from the database. Decodes the
--- `data` column into the custom_data field.
+-- `data` column into the custom_data field, and puts the column in the form that the next save
+-- would write for it (see #serialize_data), so that a character whose data has not changed
+-- writes nothing.
 function Character:restored()
   self.custom_data = decode(self.data)
+  self:serialize_data()
 end
 
---- Called by ActiveRecord before the character is saved. Serializes the custom_data field
--- into the `data` column; an empty table is stored as NULL. The column is left as it is when
--- the table cannot be serialized.
--- @param _fetched [Boolean true when the record already exists in the database]
-function Character:before_save(_fetched)
+--- Serializes the custom_data field into the `data` column; an empty table is stored as NULL.
+-- The column is left as it is when the field is not a table or cannot be serialized.
+function Character:serialize_data()
   if !istable(self.custom_data) then return end
 
   if next(self.custom_data) == nil then
@@ -63,6 +64,13 @@ function Character:before_save(_fetched)
   if serialized != '' then
     self.data = serialized
   end
+end
+
+--- Called by ActiveRecord before the character is saved. Serializes the custom_data field
+-- into the `data` column (see #serialize_data).
+-- @param _fetched [Boolean true when the record already exists in the database]
+function Character:before_save(_fetched)
+  self:serialize_data()
 end
 
 --- Returns a value from the generic data of the character.

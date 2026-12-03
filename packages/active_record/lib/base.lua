@@ -24,10 +24,12 @@
 -- gives nil, whereas a loaded `has_many` without rows is an empty list; a new object starts
 -- with empty `has_many` lists.
 --
--- `save` validates an object, inserts or updates its row and saves the objects of its loaded
--- `has_many` and `has_one` relations; relations that were not loaded are left alone. `destroy`
--- deletes the row of the object alone. Models are validated with `validates`, and may define
--- the `before_save`, `before_create`, `after_create`, `after_save` and `restored` callbacks.
+-- `save` validates an object, inserts or updates its row with the columns that have changed and
+-- saves the objects of its loaded `has_many` and `has_one` relations; relations that were not
+-- loaded are left alone. `destroy` deletes the row of the object alone. Models are validated
+-- with `validates`, and may define the `before_save`, `before_create`, `after_create`,
+-- `after_save` and `restored` callbacks. `restored` runs once the columns of a loaded object have
+-- been read, and what it leaves in them counts as what the row holds.
 --
 -- The file is also sent to the client, where the methods that need the database are
 -- replaced by stubs.
@@ -763,7 +765,8 @@ end
 --- @warning [Internal]
 -- Internal function to create a new instance of the object based on the
 -- data from the database. The relations of the instance are not loaded, so its `has_many`
--- fields are nil.
+-- fields are nil. The `restored` callback of the object runs before its columns are remembered
+-- as those of its row (see #_remember_attributes).
 -- @param data [Map row returned by the database]
 -- @return [ActiveRecord::Base(object)]
 function ActiveRecord.Base:_create_restored(data)
@@ -786,11 +789,11 @@ function ActiveRecord.Base:_create_restored(data)
     object[column_name] = str_to_type(value, column and column.type or 'string')
   end
 
-  object:_remember_attributes()
-
   if isfunction(object.restored) then
     object:restored()
   end
+
+  object:_remember_attributes()
 
   return object
 end
@@ -1561,31 +1564,27 @@ local function default_value(column)
 end
 
 --- @warning [Internal]
--- Remembers the values of the columns of the object as the ones in its row, so that #save
--- can tell which of them have been changed since. Tables are left out, since they may be
--- changed in place.
+-- Remembers the values of the columns of the object as the ones in its row, in the form in which
+-- they are written to the database (see ActiveRecord.type_to_db), so that #save can tell which of
+-- them have been changed since, a table changed in place included.
 function ActiveRecord.Base:_remember_attributes()
+  local type_to_db = ActiveRecord.type_to_db
   local saved = {}
 
-  for column in pairs(self:get_schema()) do
-    local value = self[column]
-
-    if !istable(value) then
-      saved[column] = value
-    end
+  for column, data in pairs(self:get_schema()) do
+    saved[column] = type_to_db(self[column], data.type)
   end
 
   self._saved_attributes = saved
 end
 
 --- @ignore
--- Checks whether a column of the object holds another value than the one in its row, which a
--- table always counts as.
-local function attribute_changed(record, column)
-  local value = record[column]
+-- Checks whether a column of the object would write another value than the one last read from
+-- or written to its row, which every column of an object whose row is not known does.
+local function attribute_changed(record, column, value)
   local saved = record._saved_attributes
 
-  return istable(value) or !saved or saved[column] != value
+  return !saved or saved[column] != value
 end
 
 local function report_save(callback, success, error_text)
@@ -1606,63 +1605,72 @@ local function report_pending(self, success, error_text)
   end
 end
 
+--- @ignore
+-- Ends a save once its row has been written, or at once when it has nothing to write: remembers
+-- what the row holds, runs the callbacks of the object, saves the objects of its loaded
+-- relations, calls the callback and runs the save that was asked for while an insert was
+-- pending.
+local function finish_save(self, insert, callback, written)
+  self.saving = false
+  self._saved_attributes = written
+
+  if insert and self.after_create then
+    self:after_create()
+  end
+
+  if self.after_save then
+    self:after_save()
+  end
+
+  if self.id and #self.relations > 0 then
+    ar_add_indent()
+
+    for _, relation in ipairs(self.relations) do
+      if !relation.child then
+        if relation.many and istable(self[relation.as]) then
+          for _, child in ipairs(self[relation.as]) do
+            child[relation.column_name] = self.id
+            child:save()
+          end
+        elseif !relation.many and istable(self[relation.as]) then
+          local rel = self[relation.as]
+
+          if IsValid(rel) and isfunction(rel.save) then
+            rel[relation.column_name] = self.id
+            rel:save()
+          end
+        end
+      end
+    end
+
+    ar_sub_indent()
+  end
+
+  report_save(callback, true)
+
+  if self._save_pending then
+    local callbacks = self._save_pending_callbacks
+
+    self._save_pending = nil
+    self._save_pending_callbacks = nil
+
+    self:save(callbacks and function(success, error_text)
+      for _, pending in ipairs(callbacks) do
+        pending(success, error_text)
+      end
+    end)
+  end
+end
+
 local function gen_callback(self, insert, callback, written)
   return function(result, query, time, bindings)
     print_query(self.class_name..' '..(insert ? 'Create' : 'Update')..' ('..time..'s)', query, bindings)
-    self.saving = false
 
     if insert and istable(result) and istable(result[1]) then
       self.id = result[1]['id']
     end
 
-    self._saved_attributes = written
-
-    if insert and self.after_create then
-      self:after_create()
-    end
-
-    if self.after_save then
-      self:after_save()
-    end
-
-    if self.id and #self.relations > 0 then
-      ar_add_indent()
-
-      for _, relation in ipairs(self.relations) do
-        if !relation.child then
-          if relation.many and istable(self[relation.as]) then
-            for _, child in ipairs(self[relation.as]) do
-              child[relation.column_name] = self.id
-              child:save()
-            end
-          elseif !relation.many and istable(self[relation.as]) then
-            local rel = self[relation.as]
-
-            if IsValid(rel) and isfunction(rel.save) then
-              rel[relation.column_name] = self.id
-              rel:save()
-            end
-          end
-        end
-      end
-
-      ar_sub_indent()
-    end
-
-    report_save(callback, true)
-
-    if self._save_pending then
-      local callbacks = self._save_pending_callbacks
-
-      self._save_pending = nil
-      self._save_pending_callbacks = nil
-
-      self:save(callbacks and function(success, error_text)
-        for _, pending in ipairs(callbacks) do
-          pending(success, error_text)
-        end
-      end)
-    end
+    finish_save(self, insert, callback, written)
   end
 end
 
@@ -1671,15 +1679,24 @@ end
 -- in the database yet is inserted with the columns that it has a value for, the id included
 -- when it has one: the database gives the others their default, and the object takes the
 -- defaults that are plain values over. An id that is given does not move the sequence that
--- PostgreSQL takes the next id from. An object that has been loaded is updated with every
--- column. When the table has them, an object that is inserted gets the current time for
--- `created_at` and `updated_at` unless it holds a value for them, and a loaded one for `updated_at` when one of
--- its columns has been given another value since it was loaded or saved, unless `updated_at`
--- has been given one as well; a table value counts as changed. Once the row is written, the objects
--- of the loaded `has_many` and `has_one` relations are saved as well; a relation that was
--- not loaded is nil and left alone, so its rows stay as they are. An object that has been
--- destroyed is not saved. Inside of a transaction, the statements started before on the row of
--- the object are waited for first (see #wait_for_pending).
+-- PostgreSQL takes the next id from. An object that has been loaded is updated with only the
+-- columns whose values differ from what was last read from or written to its row, compared in
+-- the form in which they are written (see ActiveRecord.type_to_db), so that a table changed in
+-- place counts as changed and a number read back as text does not; when none differ, nothing is
+-- sent, and the save ends at once as a successful one. An object whose row is not known, as
+-- after a transaction whose outcome could not be learned, writes every column. When the table
+-- has them, an object that is inserted gets the current time for `created_at` and `updated_at`
+-- unless it holds a value for them, and a loaded one gets it for `updated_at` only when a column
+-- is written, unless `updated_at` has been given another value, which is written as it is. A
+-- failed write leaves the object changed, so that the next save writes the same columns again.
+-- Validations and the `before_save` callback run before every save, the `after_save` callback
+-- and the callback of the save after it, whether it has written anything or not. Once the save
+-- has ended, the objects of the loaded `has_many` and `has_one` relations are saved as well,
+-- each writing only what has changed of it and nothing when nothing has, which keeps a stale
+-- loaded object from overwriting what another has written to its row; a relation that was not
+-- loaded is nil and left alone. An object that has been destroyed is not saved. Inside of a
+-- transaction, the statements started before on the row of the object are waited for first (see
+-- #wait_for_pending).
 -- ```
 -- local obj = Object.new()
 --   obj.money = 100
@@ -1689,9 +1706,9 @@ end
 --   if !success then print(error_text) end
 -- end)
 -- ```
--- @param callback=nil [Function called once the row has been written, after the
---   `after_save` callback of the object, with true; or with false and the error text if
---   the object is not valid, has been destroyed or could not be written]
+-- @param callback=nil [Function called once the row has been written, or at once when there
+--   is nothing to write, after the `after_save` callback of the object, with true; or with false
+--   and the error text if the object is not valid, has been destroyed or could not be written]
 -- @return [ActiveRecord::Base(self)]
 function ActiveRecord.Base:save(callback)
   if self._destroyed then
@@ -1741,9 +1758,7 @@ function ActiveRecord.Base:save(callback)
             unset = unset or column
           end
 
-          if !istable(self[column]) then
-            written[column] = self[column]
-          end
+          written[column] = value
         end
 
         if self.id != nil then
@@ -1753,9 +1768,9 @@ function ActiveRecord.Base:save(callback)
         for _, column in ipairs({ 'created_at', 'updated_at' }) do
           if schema[column] then
             self[column] = self[column] ?? now
-            written[column] = self[column]
+            written[column] = type_to_db(self[column], schema[column].type)
 
-            query:insert(column, type_to_db(self[column], schema[column].type))
+            query:insert(column, written[column])
           end
         end
 
@@ -1785,34 +1800,45 @@ function ActiveRecord.Base:save(callback)
       ActiveRecord.Transaction.remember(self)
 
       local type_to_db = ActiveRecord.type_to_db
-      local changed = false
-      local written = { id = self.id, created_at = self.created_at }
+      local changes = nil
+      local written = {}
+
+      for column, data in pairs(schema) do
+        local value = type_to_db(self[column], data.type)
+
+        written[column] = value
+
+        if except[column] or !attribute_changed(self, column, value) then continue end
+
+        changes = changes or {}
+        changes[#changes + 1] = column
+      end
+
+      local updated_at = schema.updated_at
+
+      if updated_at then
+        if self.updated_at != nil and attribute_changed(self, 'updated_at', written.updated_at) then
+          changes = changes or {}
+          changes[#changes + 1] = 'updated_at'
+        elseif changes then
+          self.updated_at = to_datetime(os.time())
+          written.updated_at = type_to_db(self.updated_at, updated_at.type)
+          changes[#changes + 1] = 'updated_at'
+        end
+      end
+
+      if !changes then
+        finish_save(self, false, callback, written)
+
+        return
+      end
+
       local query = ActiveRecord.Database:update(self.table_name)
         query.record_id = self.id
         query:where('id', self.id)
 
-        for column, data in pairs(schema) do
-          if except[column] then continue end
-
-          changed = changed or attribute_changed(self, column)
-
-          if !istable(self[column]) then
-            written[column] = self[column]
-          end
-
-          query:update(column, type_to_db(self[column], data.type))
-        end
-
-        if schema.updated_at then
-          if self.updated_at != nil and attribute_changed(self, 'updated_at') then
-            query:update('updated_at', type_to_db(self.updated_at, schema.updated_at.type))
-          elseif changed then
-            self.updated_at = to_datetime(os.time())
-
-            query:update('updated_at', type_to_db(self.updated_at, schema.updated_at.type))
-          end
-
-          written.updated_at = self.updated_at
+        for _, column in ipairs(changes) do
+          query:update(column, written[column])
         end
 
         query:callback(gen_callback(self, false, callback, written))

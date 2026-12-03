@@ -207,9 +207,10 @@ do
 end
 
 --- Writes what a trade changes on the side of a vendor: its money pool, unless it has
--- unlimited money, and the stock of an item, if one is given and its stock is limited. Issues
--- its statements in the transaction that is open, which writes the other side of the trade. A
--- vendor that has no row yet is marked to be written in full by the next save instead.
+-- unlimited money, with a save of its record, which the transaction sets back if it rolls back,
+-- and the stock of an item, if one is given and its stock is limited. Issues its statements in
+-- the transaction that is open, which writes the other side of the trade. A vendor that has no
+-- row yet is marked to be written in full by the next save instead.
 -- @param vendor [Entity]
 -- @param item_id=nil [String ID of the item whose stock has changed]
 function Vendors:save_trade(vendor, item_id)
@@ -227,7 +228,8 @@ function Vendors:save_trade(vendor, item_id)
   local entry = item_id and data.sells[item_id]
 
   if data.money then
-    Vendor:where('id', record.id):update_all({ money = data.money })
+    record.money = data.money
+    record:save()
   end
 
   if entry and entry.stock then
