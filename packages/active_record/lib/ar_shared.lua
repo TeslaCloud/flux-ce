@@ -17,7 +17,7 @@ if !ActiveRecord.Base then
     'class_extended', 'dump', 'where', 'where_not',
     'first', 'last', 'all', 'order', 'find', 'find_by',
     'limit', 'skip', 'preload', '_process_child', '_fetch_relations',
-    'load_relations', 'run_query', 'expect', 'get', 'fetch', 'rescue', 'on_error',
+    'load_relations', 'run_query', 'expect', 'get', 'load', 'rescue', 'on_error',
     'update_all', 'delete_all', 'count', 'upsert', 'upsert_all', 'insert', 'insert_all',
     'find_or_create_by', 'create_or_find_by', 'transaction', 'destroy', 'save', 'has',
     'has_many', 'has_one', 'belongs_to'

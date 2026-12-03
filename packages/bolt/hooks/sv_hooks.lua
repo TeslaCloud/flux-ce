@@ -159,7 +159,7 @@ local function print_admin_hint()
     if #users == 0 then
       MsgC(Color(255, 200, 0), t'notification.admin_hint', '\n')
     end
-  end):fetch()
+  end):load()
 end
 
 --- Loads all bans from the database into the ban cache, lifts the timed ones that have
@@ -171,7 +171,7 @@ function hooks:ActiveRecordReady()
     for _, ban in ipairs(objects) do
       Bolt:record_ban(ban.steam_id, ban)
     end
-  end):on_error(error_text -> Flux.abort_data_load('the bans could not be loaded: '..error_text)):fetch()
+  end):on_error(error_text -> Flux.abort_data_load('the bans could not be loaded: '..error_text)):load()
 
   Bolt:remove_expired_bans()
 

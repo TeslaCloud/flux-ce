@@ -33,7 +33,7 @@ function MapScenes:load()
     self.points = points
   end):on_error(function(error_text)
     Flux.abort_data_load('the mapscene points could not be loaded: '..error_text)
-  end):fetch()
+  end):load()
 end
 
 --- Inserts the row of a mapscene point, keeping its record in `MapScenes.pending_inserts` until

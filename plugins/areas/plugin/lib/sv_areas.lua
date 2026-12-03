@@ -68,7 +68,7 @@ function Areas.load()
     Areas.set_stored(loaded)
   end):on_error(function(error_text)
     Flux.abort_data_load('the areas could not be loaded: '..error_text)
-  end):fetch()
+  end):load()
 end
 
 --- Writes the row of an area as the memory holds it, with an upsert on the map and the area id,

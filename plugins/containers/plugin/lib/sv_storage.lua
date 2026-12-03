@@ -126,7 +126,7 @@ function Containers:load_records()
   for i = 1, #ids, chunk_size do
     local chunk = table.slice(ids, i, i + chunk_size - 1)
 
-    Container:where({ static_entity_id = chunk }):preload('container_currencies'):get(add):on_error(fail):fetch()
+    Container:where({ static_entity_id = chunk }):preload('container_currencies'):get(add):on_error(fail):load()
 
     if failed then
       table.Empty(records)

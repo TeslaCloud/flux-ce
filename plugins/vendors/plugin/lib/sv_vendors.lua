@@ -498,7 +498,7 @@ function Vendors:load()
     end
   end):on_error(function(error_text)
     Flux.abort_data_load('the vendors could not be loaded: '..tostring(error_text))
-  end):fetch()
+  end):load()
 end
 
 --- Spawns the vendors that a map cleanup has removed, each record once.

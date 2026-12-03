@@ -32,7 +32,7 @@ function SpawnPoints:load()
     self.points = points
   end):on_error(function(error_text)
     Flux.abort_data_load('the spawn points could not be loaded: '..error_text)
-  end):fetch()
+  end):load()
 end
 
 --- Inserts the row of a spawn point, keeping its record in `SpawnPoints.pending_inserts` until

@@ -797,7 +797,7 @@ function Currencies:load_dropped_money()
     end
   end):on_error(function(error_text)
     Flux.abort_data_load('the dropped money could not be loaded: '..tostring(error_text))
-  end):fetch()
+  end):load()
 end
 
 --- Spawns the dropped money that a map cleanup has removed, each record once. Server only.

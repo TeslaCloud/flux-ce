@@ -53,7 +53,7 @@ function Doors:recover_record(record)
         record.fetched = true
         record.dirty = true
       end
-    end):fetch()
+    end):load()
   end
 
   local character_ids = {}
@@ -105,7 +105,7 @@ function Doors:recover_record(record)
     if changed then
       self:save_accesses(door)
     end
-  end):fetch()
+  end):load()
 end
 
 --- Returns the record of a door that the map has created. A door that has no record yet gets
@@ -456,7 +456,7 @@ function Doors:load()
     end
   end):on_error(function(error_text)
     Flux.abort_data_load('the doors could not be loaded: '..tostring(error_text))
-  end):fetch()
+  end):load()
 end
 
 --- Links the loaded doors to their main doors again and networks the ownership state of

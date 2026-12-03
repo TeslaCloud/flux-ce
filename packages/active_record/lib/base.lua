@@ -5,7 +5,7 @@
 -- Objects are loaded by chaining query methods (`where`, `order`, `limit`, `preload` and so
 -- on) on the class, naming a callback with `expect` (a single object, nil when nothing is
 -- found) or `get` (a list, empty when nothing is found) and then launching the query with
--- `fetch`, or with `rescue`, which also names the callback for when nothing is found and
+-- `load`, or with `rescue`, which also names the callback for when nothing is found and
 -- hands it a new object instead. Every chain builds a query of its own: the first query
 -- method called on a class or an object starts a new query object, which inherits
 -- everything else from the class or object, and the methods after it add to that query
@@ -397,10 +397,10 @@ function ActiveRecord.Base:order(column, direction)
 end
 
 --- Finds an object in the database by its ID.
--- Optionally also names the #expect callback; the query runs with #fetch.
+-- Optionally also names the #expect callback; the query runs with #load.
 -- ```
 -- Object:find(1)
--- Object:find(1, function(obj) ... end):fetch()
+-- Object:find(1, function(obj) ... end):load()
 -- ```
 -- @param id [Number]
 -- @param callback=nil [Function passed to #expect, receives the object that was found, or nil
@@ -415,10 +415,10 @@ function ActiveRecord.Base:find(id, callback)
 end
 
 --- Finds an object in the database by a column value.
--- Optionally also names the #expect callback; the query runs with #fetch.
+-- Optionally also names the #expect callback; the query runs with #load.
 -- ```
 -- Object:find_by('id', 1)
--- Object:find_by('id', 1, function(obj) ... end):fetch()
+-- Object:find_by('id', 1, function(obj) ... end):load()
 -- ```
 -- @param column [String]
 -- @param value [Any value to look for]
@@ -472,11 +472,11 @@ end
 -- ```
 -- User:where('steam_id', steam_id):preload('characters', 'whitelists'):expect(function(user)
 --   print(#user.characters)
--- end):fetch()
+-- end):load()
 --
 -- User:all():preload({ characters = { 'skills', attributes = { 'attribute_boosts' } } }):get(function(users)
 --   ...
--- end):fetch()
+-- end):load()
 -- ```
 -- @param ... [Vararg relation names, as the fields they are stored in, or tables that list
 --   them and map a relation name to the relations to load for its objects]
@@ -614,7 +614,7 @@ local function fetch_relation(relation, objects, nested, callback, offset, on_er
     end
 
     proceed()
-  end):fetch()
+  end):load()
 end
 
 --- @warning [Internal]
@@ -823,7 +823,7 @@ end
 -- Calls the callback with a single object when the object has
 -- finished loading from the database, or with nil when nothing was found.
 -- ```
--- Object:first():expect(function(obj) ... end):fetch()
+-- Object:first():expect(function(obj) ... end):load()
 -- ```
 -- @param callback [Function receives the loaded object, nil when nothing was found]
 -- @return [ActiveRecord::Base query object]
@@ -840,7 +840,7 @@ end
 -- Calls the callback with all objects that were returned from
 -- the database once the object has finished loading.
 -- ```
--- Object:all():get(function(results) ... end):fetch()
+-- Object:all():get(function(results) ... end):load()
 -- ```
 -- @param callback [Function receives a List of the loaded objects, empty when nothing was
 --   found]
@@ -857,10 +857,10 @@ end
 --- Runs the query.
 -- Use this function to actually launch your queries.
 -- ```
--- Object:all():get(function(results) ... end):fetch()
+-- Object:all():get(function(results) ... end):load()
 -- ```
 -- @return [ActiveRecord::Base query object]
-function ActiveRecord.Base:fetch()
+function ActiveRecord.Base:load()
   local query = query_of(self)
   local callback = nil
 
@@ -876,7 +876,7 @@ function ActiveRecord.Base:fetch()
   return query:run_query(callback)
 end
 
---- Runs the query like #fetch, with a callback for when nothing is found in the database
+--- Runs the query like #load, with a callback for when nothing is found in the database
 -- instead of the #expect or #get callback. The callback's first argument is a new object of
 -- the same class pre-made for you.
 -- ```
@@ -893,7 +893,7 @@ function ActiveRecord.Base:rescue(callback)
 
   query._rescue = callback
 
-  return query:fetch()
+  return query:load()
 end
 
 --- Names the function that is called when the query, or one of the queries that load its
@@ -904,7 +904,7 @@ end
 --   ...
 -- end):on_error(function(error_text)
 --   ...
--- end):fetch()
+-- end):load()
 -- ```
 -- @param callback [Function receives the error text]
 -- @return [ActiveRecord::Base query object]
@@ -1515,7 +1515,7 @@ function ActiveRecord.Base:find_or_create_by(attributes, callback, error_callbac
         report_error(error_callback, error_text)
       end
     end)
-  end):on_error(error_callback):fetch()
+  end):on_error(error_callback):load()
 
   return self
 end
@@ -1555,7 +1555,7 @@ function ActiveRecord.Base:create_or_find_by(attributes, callback, error_callbac
       else
         report_error(error_callback, error_text)
       end
-    end):on_error(error_callback):fetch()
+    end):on_error(error_callback):load()
   end
 
   if !adapter:transaction_open() then
@@ -2180,7 +2180,7 @@ end
 -- ...
 -- MyClass:first():preload('users'):expect(function(obj)
 --   print(obj.users) -- table
--- end):fetch()
+-- end):load()
 -- ```
 -- @param what [String/Map table name of the child model, or a hash such as
 --   { 'table_name', as = 'field_name' } to store the object(s) in another field]
@@ -2240,7 +2240,7 @@ end
 -- ...
 -- MyClass:first():preload('users'):expect(function(obj)
 --   print(obj.users) -- table
--- end):fetch()
+-- end):load()
 -- ```
 -- @param what [String/Map table name of the child model, or a hash such as
 --   { 'table_name', as = 'field_name' } to store the objects in another field]
@@ -2258,7 +2258,7 @@ end
 -- ...
 -- MyClass:first():preload('user'):expect(function(obj)
 --   print(obj.user) -- #<User>
--- end):fetch()
+-- end):load()
 -- ```
 -- @param what [String singular underscored name of the child model, e.g. 'ammunition']
 -- @return [ActiveRecord::Base(self)]
@@ -2275,7 +2275,7 @@ end
 -- ...
 -- MyClass:first():preload('user'):expect(function(obj)
 --   print(obj.user) -- #<User>
--- end):fetch()
+-- end):load()
 -- ```
 -- @param target [String/ActiveRecord::Base class of the parent model, or its name
 --   (e.g. 'User')]

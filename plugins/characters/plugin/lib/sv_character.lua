@@ -164,14 +164,14 @@ function Characters.find_by_name(name, callback)
     return callback(found)
   end
 
-  Character:where('lower(name) = lower(?)', string_trim(name)):get(callback):fetch()
+  Character:where('lower(name) = lower(?)', string_trim(name)):get(callback):load()
 end
 
 --- Returns the relations of the `Character` model that are loaded together with the
 -- characters of a user record, as the AdjustCharacterPreloads handlers name them. Server
 -- only.
 -- ```
--- User:where('steam_id', steam_id):preload({ characters = Characters.preloads() }):expect(...):fetch()
+-- User:where('steam_id', steam_id):preload({ characters = Characters.preloads() }):expect(...):load()
 -- ```
 -- @return [Map relation names in the list part and relation names mapped to their nested
 --   relations, in the form `ActiveRecord::Base#preload` takes]

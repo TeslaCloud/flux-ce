@@ -210,12 +210,12 @@ function StaticEnts:load_records()
     for _, record in ipairs(rows) do
       records[record.id] = record
     end
-  end):on_error(fail):fetch()
+  end):on_error(fail):load()
 
   if !failed then
     StaticConstraint:where('map', map):preload('static_constraint_entities'):get(function(rows)
       self:add_constraint_records(rows)
-    end):on_error(fail):fetch()
+    end):on_error(fail):load()
   end
 
   if failed then

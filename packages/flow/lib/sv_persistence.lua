@@ -39,7 +39,7 @@ end
 --   ...
 -- end):on_error(function(error_text)
 --   Flux.abort_data_load('the doors could not be loaded: '..error_text)
--- end):fetch()
+-- end):load()
 -- ```
 -- @param reason [String what could not be loaded and why]
 function Flux.abort_data_load(reason)

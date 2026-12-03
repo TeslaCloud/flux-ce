@@ -223,7 +223,7 @@ function RPCommands:load_static_texts()
     self.texts = texts
   end):on_error(function(error_text)
     Flux.abort_data_load('the static texts could not be loaded: '..error_text)
-  end):fetch()
+  end):load()
 end
 
 --- Saves again the static texts whose row has not been inserted and deletes again the rows that

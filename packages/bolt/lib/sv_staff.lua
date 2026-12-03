@@ -16,7 +16,7 @@ Cable.check_networked_string('fl_bolt_staff')
 -- @param callback [Function called with the `User` record, without its relations, or with
 --   nil if nobody with that SteamID has ever joined]
 function Bolt:find_user(steam_id, callback)
-  User:find_by('steam_id', steam_id, callback):fetch()
+  User:find_by('steam_id', steam_id, callback):load()
 end
 
 --- Gives a player on the server a role and signals the change to CAMI as coming from 'Bolt',
@@ -362,7 +362,7 @@ function Bolt:send_staff_list(target)
     end
 
     Cable.send({ target }, 'fl_bolt_staff', staff)
-  end):fetch()
+  end):load()
 end
 
 --- Returns the players on the server who have the 'staff' permission.

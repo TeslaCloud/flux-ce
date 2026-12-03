@@ -131,7 +131,7 @@ function SurfaceText:load_list(list_name)
     self[list_name] = list
   end):on_error(function(error_text)
     Flux.abort_data_load('the 3D '..list_name..' could not be loaded: '..error_text)
-  end):fetch()
+  end):load()
 end
 
 --- Inserts the row of a text or picture, keeping its record in `SurfaceText.pending_inserts`

@@ -597,7 +597,7 @@ if SERVER then
           Config.write_entry(key)
         end
       end
-    end):on_error(on_error):fetch()
+    end):on_error(on_error):load()
   end
 
   --- Writes again the configs whose last write has failed. Called by `Flux.save_data`.

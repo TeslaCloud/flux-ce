@@ -26,7 +26,7 @@ end
 -- ```
 -- ActiveRecord.Model:generate_helpers(User, 'steam_id', 'string')
 --
--- User:find_by_steam_id('STEAM_0:1:12345', function(user) ... end):fetch()
+-- User:find_by_steam_id('STEAM_0:1:12345', function(user) ... end):load()
 -- ```
 -- @param model [ActiveRecord::Base model class]
 -- @param column [String column name]

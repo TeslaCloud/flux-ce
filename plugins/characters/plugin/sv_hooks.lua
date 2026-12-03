@@ -14,7 +14,7 @@ function Characters:ActiveRecordReady()
     for _, character in ipairs(characters) do
       Characters.remember_name(character.name)
     end
-  end):fetch()
+  end):load()
 end
 
 --- Loads the characters of a player who joins together with their user record, with the
