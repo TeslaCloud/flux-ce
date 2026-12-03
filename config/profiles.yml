@@ -15,7 +15,7 @@
 
 base:
   plugins:
-    - 3d_texts
+    - 3dtexts
     - chatbox
     - crosshair
     - hints

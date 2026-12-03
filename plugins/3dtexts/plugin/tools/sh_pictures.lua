@@ -33,7 +33,7 @@ function TOOL:LeftClick(trace)
   local fade_offset = self:GetClientNumber('fade')
 
   if !SurfaceText:is_picture_url(url) then
-    owner:notify('error.3d_picture.invalid_url')
+    owner:notify('error.3dpicture.invalid_url')
 
     return false
   end
@@ -50,7 +50,7 @@ function TOOL:LeftClick(trace)
 
   if !SurfaceText:add_picture(data) then return false end
 
-  owner:notify('notification.3d_picture.placed')
+  owner:notify('notification.3dpicture.placed')
 
   return true
 end

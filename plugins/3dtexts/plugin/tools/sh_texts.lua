@@ -68,7 +68,7 @@ function TOOL:LeftClick(trace)
 
   if !SurfaceText:add_text(data) then return false end
 
-  owner:notify('notification.3d_text.text_added')
+  owner:notify('notification.3dtext.text_added')
 
   return true
 end

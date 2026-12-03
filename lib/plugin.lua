@@ -585,7 +585,7 @@ end
 -- that loads depends on it.
 -- ```
 -- Plugin.resolve_project_depends({ profile = 'roleplay', depends = { 'radios' } }, profiles)
--- -- { '3d_texts', 'chatbox', ..., 'raise_gun', 'radios' }
+-- -- { '3dtexts', 'chatbox', ..., 'raise_gun', 'radios' }
 -- ```
 -- @param project_yml [Map the parsed .yml file of the project]
 -- @param profiles=nil [Map the parsed profiles, by profile ID]

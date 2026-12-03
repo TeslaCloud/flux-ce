@@ -1,9 +1,9 @@
 ru:
   notification:
-    3d_text:
+    3dtext:
       text_added: Вы добавили текст.
       text_removed: Вы удалили текст.
-    3d_picture:
+    3dpicture:
       placed: Вы добавили картинку.
       removed: Вы удалили картинку.
   tool:
@@ -37,9 +37,9 @@ ru:
       height: Высота
       fade: Дистанция отрисовки
   error:
-    3d_text:
+    3dtext:
       nothing_aimed: Вы не смотрите на текст.
-    3d_picture:
+    3dpicture:
       nothing_aimed: Вы не смотрите на картинку.
       invalid_url: Картинка должна быть https-ссылкой на изображение png или jpg.
   permission:

@@ -1,9 +1,9 @@
 fr:
   notification:
-    3d_text:
+    3dtext:
       text_added: "Vous avez ajouté un texte 3D."
       text_removed: "Vous avez supprimé un texte 3D."
-    3d_picture:
+    3dpicture:
       placed: "Image placée."
       removed: "Image supprimée."
   tool:
@@ -37,9 +37,9 @@ fr:
       height: "Hauteur"
       fade: "Décalage de la distance de fondu"
   error:
-    3d_text:
+    3dtext:
       nothing_aimed: "Vous ne regardez aucun texte 3D."
-    3d_picture:
+    3dpicture:
       nothing_aimed: "Vous ne regardez aucune image."
       invalid_url: "L'image doit être un lien https vers une image png ou jpg."
   permission:

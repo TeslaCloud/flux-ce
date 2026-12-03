@@ -39,12 +39,12 @@ end)
 
 Cable.receive('fl_surface_text_calculate', function()
   if !SurfaceText:trace_remove_text(PLAYER:GetEyeTraceNoCursor()) then
-    PLAYER:notify('error.3d_text.nothing_aimed')
+    PLAYER:notify('error.3dtext.nothing_aimed')
   end
 end)
 
 Cable.receive('fl_surface_picture_calculate', function()
   if !SurfaceText:trace_remove_picture(PLAYER:GetEyeTraceNoCursor()) then
-    PLAYER:notify('error.3d_picture.nothing_aimed')
+    PLAYER:notify('error.3dpicture.nothing_aimed')
   end
 end)

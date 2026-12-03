@@ -1,9 +1,9 @@
 es:
   notification:
-    3d_text:
+    3dtext:
       text_added: Has añadido un texto 3D.
       text_removed: Has eliminado un texto 3D.
-    3d_picture:
+    3dpicture:
       placed: Imagen colocada.
       removed: Imagen eliminada.
   tool:
@@ -37,9 +37,9 @@ es:
       height: Alto
       fade: Ajuste de distancia de desvanecimiento
   error:
-    3d_text:
+    3dtext:
       nothing_aimed: No estás mirando ningún texto 3D.
-    3d_picture:
+    3dpicture:
       nothing_aimed: No estás mirando ninguna imagen.
       invalid_url: La imagen tiene que ser un enlace https a una imagen png o jpg.
   permission:
