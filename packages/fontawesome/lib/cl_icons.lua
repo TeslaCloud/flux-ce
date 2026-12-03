@@ -4,7 +4,7 @@
 -- names of icons that were renamed and the Font Awesome 4 names, and hands the data to
 -- `FontAwesome.load`. The codepoints are the ones of the fonts in the `content/resource/fonts`
 -- folder of the package, which the package manager copies into the content folder of the
--- schema's gamemode.
+-- project.
 
 FontAwesome.load({
   version = '7.3.1',

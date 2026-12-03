@@ -8,7 +8,7 @@
 -- The icon data comes from `cl_icons.lua`, which `scripts/update.js` generates from the
 -- `@fortawesome/fontawesome-free` npm package together with the TrueType fonts in the
 -- `content/resource/fonts` folder of the package, which the package manager copies into the
--- content folder of the schema's gamemode and the package spec sends to clients.
+-- content folder of the project and the package spec sends to clients.
 -- @module [FontAwesome]
 
 mod 'FontAwesome'
