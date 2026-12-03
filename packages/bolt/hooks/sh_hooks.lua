@@ -1,5 +1,5 @@
 --- Shared hooks of Bolt, registered as `Bolt`: loading the role files of plugins and of the
--- schema, answering the permission and root checks of Flux, keeping players without the
+-- project, answering the permission and root checks of Flux, keeping players without the
 -- 'context_menu' permission from using the properties of entities and from driving them,
 -- registering the permissions of commands and Bolt's own permissions, the character
 -- permission relation and the 'bolt_role' condition.

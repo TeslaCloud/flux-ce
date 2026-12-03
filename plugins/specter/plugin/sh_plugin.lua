@@ -16,8 +16,8 @@
 -- runs; with nothing changing a frame computes nothing.
 --
 -- **Effects and looks are files.** Specter adds two folders to the plugins loaded after it and to
--- the schema: `effects/` and `looks/`, next to `lib/` in the `plugin/` folder of a plugin and in the
--- `schema/` folder of a schema. A file dropped into one is all it takes: it is registered under its
+-- the project: `effects/` and `looks/`, next to `lib/` in the `plugin/` folder of a plugin and in the
+-- `project/` folder of a project. A file dropped into one is all it takes: it is registered under its
 -- file name without the realm prefix and the extension, the way items and factions are. A file
 -- that calls `Pipeline.abort()` registers nothing.
 --
@@ -61,7 +61,7 @@
 --   silences it, for a parameter other plugins drive on their own). They read neutral while the
 --   gate is closed, except the free ones. `EFFECT.reads` lists the ids of parameters of other
 --   effects that the passes use; they make the passes active too. `EFFECT.defaults` is a Map of
---   the numbers the code of the effect reads from `Specter.defaults`, where a schema may change
+--   the numbers the code of the effect reads from `Specter.defaults`, where a project may change
 --   them; `Specter.defaults` exists on the client only.
 -- * When the passes draw: while the gate is open and a parameter the effect declares or reads,
 --   other than a passive one, differs from neutral; with `EFFECT.always = true`, while the gate
@@ -73,23 +73,23 @@
 -- * The place in the frame. `EFFECT.order` (1000 by default): the passes of all effects are drawn
 --   by rising order, and the updates run in the same order; effects of equal order go by id,
 --   alphabetically. The orders of passes:
---   * below 190, for plugins and schemas: passes on the picture of the world, before every pass
+--   * below 190, for plugins and projects: passes on the picture of the world, before every pass
 --     of Specter, so that the light meter, the antialiasing, the underwater picture, the bloom and
 --     the grade treat what they draw as part of the world (fog, haze, wetness);
 --   * 190 to 300, Specter's own: the light meter of the adaptation (190), the antialiasing (195),
 --     the underwater picture (200), the lens distortion (220), the bloom (250) and the grade (300);
---   * 301 to 399, for plugins and schemas: passes on the graded picture, as part of what a camera
+--   * 301 to 399, for plugins and projects: passes on the graded picture, as part of what a camera
 --     records, before the motion blur: such a pass sees the graded picture of the frame alone,
 --     without the earlier frames the motion blur mixes in, the motion blur smears what it draws
 --     with the rest of the picture for a player who has turned it on, and the compression and the
 --     tape record it (ink outlines, a posterization);
 --   * 400 to 499, Specter's own: the motion blur (400), the compression (450) and the tape (470);
---   * 500 to 599, for plugins and schemas: passes on the recorded picture, before the lenses: the
+--   * 500 to 599, for plugins and projects: passes on the recorded picture, before the lenses: the
 --     picture as the compression and the tape leave it, with their blocks, scan lines and noise
 --     where a look has them, and where it has neither, the graded picture, which the motion blur
 --     smears only for a player who has turned it on; what such a pass draws is not recorded (the
 --     interference of a transmission, the glow of a monitor the footage plays on);
---   * 600 and up, for plugins and schemas: lenses and overlays on the glass, drawn last (the
+--   * 600 and up, for plugins and projects: lenses and overlays on the glass, drawn last (the
 --     default order is among them).
 --   `EFFECT.first_person` draws the passes only while the local player sees through their own
 --   eyes (`Specter:is_first_person`).
@@ -174,14 +174,14 @@
 -- screen copy before a shader pass only when something was drawn over the screen since the last
 -- refresh. With no pass active and nothing fading it returns after one check. Handlers of that
 -- hook run in the order the plugins were loaded: what the handlers of plugins loaded before
--- Specter draw is part of the picture its passes change, while what later plugins and the schema
+-- Specter draw is part of the picture its passes change, while what later plugins and the project
 -- draw there is not. In `PreRender`, at the start of a frame, Specter runs the read-back a pass
 -- asked for in the frame before, if any, and otherwise returns after one check.
 --
 -- **Equipped items.** An equipable item whose definition has `specter_layer`, a Map of parameter
 -- values or the id of a look (what `Specter:set_layer` takes), gives the player who has it
 -- equipped that layer for as long as it is equipped, from the server (`lib/sv_item_layers.lua`).
--- A gas mask item of a schema whose own lens effect declares the 'gas_mask' parameter:
+-- A gas mask item of a project whose own lens effect declares the 'gas_mask' parameter:
 -- ```
 -- ITEM.specter_layer = { gas_mask = 1 }
 -- ```
@@ -238,7 +238,7 @@
 --   leaves alone (fences, grates, foliage, highlights), before the underwater picture, the bloom,
 --   the grade and the lenses. Allowed by 'specter_antialiasing' and switched by
 --   'antialiasing_effect', on until the player turns it off; the read-only 'game_antialiasing' row
---   after the switch shows the level of the game's own antialiasing. It has no parameter; a schema
+--   after the switch shows the level of the game's own antialiasing. It has no parameter; a project
 --   changes the luma threshold of its edges in `Specter.defaults.antialiasing_threshold` (0.15;
 --   lower finds more edges, and the noise of textures with them).
 -- * 'underwater', pass 200 ('specter/underwater'): the underwater picture, before the bloom and the
@@ -466,7 +466,7 @@
 -- 'body_camera' and 'camcorder'. 'handheld' is the realistic picture of a handheld camera without
 -- any lens geometry: less saturated, slightly crushed blacks, hot highlights rolled off by the
 -- shoulder, a cool green cast, mild sharpening, sensor grain, color fringes at the edges, light
--- bloom and a soft vignette. It is the base a schema's looks start from. 'body_camera' is the
+-- bloom and a soft vignette. It is the base a project's looks start from. 'body_camera' is the
 -- picture of a small wide-angle camera worn on the chest: a very wide lens with dark rounded
 -- corners, highlights that clip early, noisy and blocky shadows, sharpening halos, pale cool green
 -- color, an automatic exposure that swings past its goal, and a view that moves with every step.
@@ -497,17 +497,17 @@
 -- 'heartbeat', 'underwater' and 'headbob', in that order, with 'antialiasing_effect', which has no
 -- strength, and the read-only 'game_antialiasing' row after 'motion_blur'; every switch is on by
 -- default but that of the motion blur. The grade and the vignette are the server's look and have
--- none. The numbers of the built-in effects are in `Specter.defaults`, which a schema may change.
+-- none. The numbers of the built-in effects are in `Specter.defaults`, which a project may change.
 --
--- An effect with a gate, a parameter and a shader pass, as a schema writes it; its tint goes to the
+-- An effect with a gate, a parameter and a shader pass, as a project writes it; its tint goes to the
 -- shader in linear light through `Shadow.linear_color`, as the shader reads the screen. The shader is
--- `shaders/frost_ps20b.hlsl` next to the `schema/` folder, built into `schema/lib/cl_shaders.lua`
--- by Shadow's build script under the schema's namespace (see "Shipping shaders from a plugin or a
--- schema" in the README of the Shadow package); the 'weather_frost' config is defined in the
--- schema's `config/config.yml`, and the phrases of the settings are 'settings.specter.frost.name'
+-- `shaders/frost_ps20b.hlsl` next to the `project/` folder, built into `project/lib/cl_shaders.lua`
+-- by Shadow's build script under the project's namespace (see "Shipping shaders from a plugin or a
+-- project" in the README of the Shadow package); the 'weather_frost' config is defined in the
+-- project's `config/config.yml`, and the phrases of the settings are 'settings.specter.frost.name'
 -- and '.desc', and 'settings.specter.frost.strength.name' and '.desc'.
 -- ```
--- -- schema/effects/cl_frost.lua
+-- -- project/effects/cl_frost.lua
 -- EFFECT.config = 'weather_frost'
 -- EFFECT.setting = 'frost_effect'
 -- EFFECT.strength = 'frost_effect_strength'
@@ -517,7 +517,7 @@
 -- }
 -- EFFECT.order = 600
 -- EFFECT.first_person = true
--- EFFECT.shader = 'my_schema/frost'
+-- EFFECT.shader = 'my_project/frost'
 --
 -- local tint_memo = {}
 --
@@ -528,7 +528,7 @@
 -- end
 -- ```
 --
--- An effect of two passes with a target and a lookup texture, as a schema writes it: ink outlines
+-- An effect of two passes with a target and a lookup texture, as a project writes it: ink outlines
 -- for a comic look. The first pass draws the outlines of the screen into the 'outline' target, the
 -- second darkens the screen along them with the strokes of a hatching texture, which holds data
 -- (how dark a stroke is at each texel), so the pass that reads it sets `$linearread_texture2` and
@@ -543,8 +543,8 @@
 -- itself. `effects/cl_antialiasing.lua` has four passes into two targets, a clear, a pass masked
 -- by the stencil and lookup textures it makes when it first draws.
 -- ```
--- -- schema/effects/cl_ink.lua
--- const hatching = Material('my_schema/hatching.png')
+-- -- project/effects/cl_ink.lua
+-- const hatching = Material('my_project/hatching.png')
 -- const hatching_parameters = { ['$linearread_texture2'] = 1 }
 --
 -- local texel = { 0, 0, 0 }
@@ -564,9 +564,9 @@
 -- end
 --
 -- EFFECT.passes = {
---   { shader = 'my_schema/ink_outline', target = 'outline', constants = EFFECT.send_texel },
+--   { shader = 'my_project/ink_outline', target = 'outline', constants = EFFECT.send_texel },
 --   {
---     shader = 'my_schema/ink',
+--     shader = 'my_project/ink',
 --     material_parameters = hatching_parameters,
 --     samplers = { 'outline', hatching },
 --     constants = EFFECT.send_texel
@@ -591,7 +591,7 @@
 -- tables of another would share its Color objects, and a change of one would reach the other), and
 -- a change of the look of the local player:
 -- ```
--- -- schema/looks/sh_overcast.lua
+-- -- project/looks/sh_overcast.lua
 -- LOOK.saturation = 0.6
 -- LOOK.contrast = 1.06
 -- LOOK.black_point = 0.03
@@ -653,7 +653,7 @@ require_relative 'cl_hooks'
 require_relative 'sv_hooks'
 
 --- Adds the 'effects' and 'looks' folders to the folders included for every plugin and the
--- schema, and includes the effects and looks of Specter itself.
+-- project, and includes the effects and looks of Specter itself.
 function Specter:OnPluginLoaded()
   Plugin.add_extra('effects')
   Plugin.add_extra('looks')
@@ -662,10 +662,10 @@ function Specter:OnPluginLoaded()
   self:include_looks(self:get_folder()..'/looks/')
 end
 
---- Includes the effects and the looks of a plugin or of the schema when their folder is being
+--- Includes the effects and the looks of a plugin or of the project when their folder is being
 -- included.
 -- @param extra [String name of the folder being included]
--- @param folder [String path of the plugin or schema folder]
+-- @param folder [String path of the plugin or project folder]
 -- @return [Boolean true if the folder was handled here, nil otherwise]
 function Specter:PluginIncludeFolder(extra, folder)
   if extra == 'effects' then

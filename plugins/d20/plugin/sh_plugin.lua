@@ -24,12 +24,12 @@
 -- and SMG 1d6, .357, AR2 and shotgun 1d10, crossbow, RPG and grenades 1d12, and the same for
 -- their projectiles. The dice of the NPCs that fight with their own body: zombies, fast
 -- zombies and zombines 1d6, poison zombies 1d10, headcrabs 1d4, antlions 1d6, antlion guards
--- 1d12, manhacks 1d4, hunters 1d10 and striders 1d12. A schema changes and adds dice with
+-- 1d12, manhacks 1d4, hunters 1d10 and striders 1d12. A project changes and adds dice with
 -- `D20:set_weapon_dice` and `D20:set_npc_dice`, and staff override them in game with the
 -- 'd20_weapon_dice' and 'd20_npc_dice' configs, lists of entries like
 -- `'weapon_pistol = 1d8'`.
 -- ```
--- -- In the schema: a heavier pistol and a tougher zombie.
+-- -- In the project: a heavier pistol and a tougher zombie.
 -- D20:set_weapon_dice('weapon_pistol', '1d8')
 -- D20:set_npc_dice('npc_zombie', '2d6')
 --
@@ -48,7 +48,7 @@
 -- `ResolvePlayerDamage` hook of the Damage plugin, so that the `PrePlayerTakeDamage` hook
 -- and every damage handler after it see the rolled damage. Hits on players and on NPCs get
 -- every multiplier that the `ScalePlayerDamage` or `ScaleNPCDamage` handlers of the Damage
--- plugin, of the plugins loaded after it, of the schema and of the gamemode have applied to
+-- plugin, of the plugins loaded after it, of the project and of the gamemode have applied to
 -- them, the 'damage_scale_' configs and the `AdjustEntityDamageScale` hook included, as
 -- `Damage:get_damage_scale` reports it.
 --

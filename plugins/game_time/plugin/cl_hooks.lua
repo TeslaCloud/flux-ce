@@ -36,7 +36,7 @@ function GameTime:should_draw_clock()
   end
 
   --- Asks whether the game date and time may be shown to the local player. Called on the
-  -- client every frame while the tab menu is open, before its clock is drawn. A schema can
+  -- client every frame while the tab menu is open, before its clock is drawn. A project can
   -- use it to keep the time from characters that have no way of knowing it.
   -- @return [Boolean Return false to hide the clock]
   return hook.Run('ShouldDrawGameTime') != false

@@ -28,7 +28,7 @@
 -- (`Player:set_character_data`) instead of adding a column.
 --
 -- Every character has a species, what the character is: a `Species` defined in a file of the
--- `species` folder of a plugin or of the schema, which this plugin includes for all of them.
+-- `species` folder of a plugin or of the project, which this plugin includes for all of them.
 -- The species owns the models of its characters, whether they have a gender, a name and a
 -- description of their own, their random names and how many characters of it one player may
 -- have. The first stage of character creation offers the options that

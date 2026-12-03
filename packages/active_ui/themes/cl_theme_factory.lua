@@ -6,7 +6,7 @@
 -- bars, the scoreboard, the tab menu, the inventories and the character screens. The
 -- 'Flux' Derma skin is recolored from the colors of the theme when it is loaded (see
 -- `SKIN:apply_theme`); `THEME.skin` holds any further overrides of single skin fields. A
--- schema theme sets `THEME.parent = 'factory'` and overrides only what it changes.
+-- project theme sets `THEME.parent = 'factory'` and overrides only what it changes.
 --
 -- The look is a dark, slightly cool palette on blurred backgrounds. The semantic colors are:
 --
@@ -23,7 +23,7 @@
 -- * `scrim`: the dark tint over the blurred game behind the menus; `hud_backdrop`: the box
 --   behind HUD elements.
 --
--- `main`, `main_dark`, `main_light`, `outline`, `menu_background` and `schema_text` are kept
+-- `main`, `main_dark`, `main_light`, `outline`, `menu_background` and `project_text` are kept
 -- for the themes and plugins that read them.
 --
 -- The HUD options are:
@@ -141,7 +141,7 @@ function THEME:on_loaded()
   self:set_color('main_dark',         Color(26, 29, 38))
   self:set_color('main_light',        Color(56, 61, 80))
   self:set_color('outline',           Color(74, 80, 104))
-  self:set_color('schema_text',       text_color)
+  self:set_color('project_text',      text_color)
   self:set_color('menu_background',   Color(12, 14, 20, 190))
 
   self:set_color('esp_red',           Color(255, 90, 90))
@@ -323,18 +323,18 @@ function THEME:PaintFrame(panel, w, h)
 end
 
 --- Draws the background of the main menu: the blurred game under a dark tint, a band across
--- the top with the schema's logo (or name), and its description and author below it.
+-- the top with the project's logo (or name), and its description and author below it.
 -- @param _panel [Panel the main menu]
 -- @param width [Number panel width]
 -- @param height [Number panel height]
 function THEME:PaintMainMenu(_panel, width, height)
-  local title               = SCHEMA:get_name()
-  local desc                = SCHEMA:get_description()
-  local author              = t('ui.main_menu.developed_by', { author = SCHEMA:get_author() })
-  local logo                = self:get_material('schema_logo')
+  local title               = PROJECT:get_name()
+  local desc                = PROJECT:get_description()
+  local author              = t('ui.main_menu.developed_by', { author = PROJECT:get_author() })
+  local logo                = self:get_material('project_logo')
   local title_font          = self:get_font('text_largest')
   local titles_font         = self:get_font('main_menu_titles')
-  local schema_text_color   = self:get_color('schema_text')
+  local project_text_color  = self:get_color('project_text')
   local muted_color         = self:get_color('text_muted')
   local title_w, title_h = text_size(title, title_font)
   local _desc_w, desc_h = text_size(desc, titles_font)
@@ -362,7 +362,7 @@ function THEME:PaintMainMenu(_panel, width, height)
       title_font,
       width * 0.5 - title_w * 0.5,
       bar_height - title_h - text_padding,
-      schema_text_color
+      project_text_color
     )
   else
     textured_rect(
@@ -909,7 +909,7 @@ function THEME:PaintCharacterPanel(panel, w, h)
     local name_w, name_h  = text_size(char_data.name, font)
 
     rounded_box(1, 1, w - 2, name_h + math.scale(8), self:get_color('surface_header'), radius, top_corners)
-    draw_simple_text(char_data.name, font, w * 0.5 - name_w * 0.5, math.scale(4), self:get_color('schema_text'))
+    draw_simple_text(char_data.name, font, w * 0.5 - name_w * 0.5, math.scale(4), self:get_color('project_text'))
   end
 end
 

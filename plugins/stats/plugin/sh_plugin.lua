@@ -9,7 +9,7 @@
 -- turns them off.
 --
 -- The stats are attributes, defined as `AttributeBase` objects by the files of the plugin's
--- `attributes` folder; any plugin or schema that loads after this one can add more in an
+-- `attributes` folder; any plugin or project that loads after this one can add more in an
 -- `attributes` folder of its own or with `Attributes.register`. Every character keeps an
 -- `Attribute` record with the level of each attribute, created with the character from the
 -- levels picked at creation or the defaults and added for the attributes registered later
@@ -25,7 +25,7 @@
 -- hides an attribute from the character sheet.
 --
 -- Skills are defined as `SkillBase` objects by the files of the plugin's `skills` folder,
--- and any plugin or schema that loads after this one can add more in a `skills` folder of its
+-- and any plugin or project that loads after this one can add more in a `skills` folder of its
 -- own or with `Skills.register`. Every character keeps a `Skill` record with the rank of each
 -- skill, from 0 to the `max` of the skill, created at rank 0 with the character and added for
 -- the skills registered later when the character is loaded. A rank changes only when it is

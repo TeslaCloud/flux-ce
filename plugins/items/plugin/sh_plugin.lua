@@ -1,6 +1,6 @@
 --- Items are the objects that players carry, use, equip and drop.
 -- An item starts as an item class, also called a template: a file in the `items/` folder
--- of a plugin or of the schema that is loaded through the `item` pipeline. The pipeline
+-- of a plugin or of the project that is loaded through the `item` pipeline. The pipeline
 -- creates an `ItemBase` object, exposes it as the `ITEM` global while the file runs and
 -- registers it under the id taken from the file name (`sh_test_item.lua` becomes
 -- `test_item`). An item class can build upon a base class from an `items/bases/` folder
@@ -56,7 +56,7 @@
 -- ammunition require a weapon that uses it (`items_ammo_requires_weapon`) and drop the equipped
 -- weapons of players who die (`items_drop_weapons_on_death`).
 --
--- Once this plugin is loaded, every plugin and the schema get their `items/bases/` and
+-- Once this plugin is loaded, every plugin and the project get their `items/bases/` and
 -- `items/` folders included, so adding an item only takes a file:
 -- ```
 -- ITEM:base_off 'ItemUsable'

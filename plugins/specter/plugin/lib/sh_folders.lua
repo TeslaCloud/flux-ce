@@ -1,7 +1,7 @@
 --- The two kinds of files of Specter: effects, one file each in an `effects` folder, and looks,
 -- one file each in a `looks` folder, in the `plugin` folder of any plugin loaded after Specter
--- and in the `schema` folder of the schema. Specter includes the folders of every such plugin and
--- of the schema itself (see `Specter:PluginIncludeFolder`), so a file dropped into one is all it
+-- and in the `project` folder of the project. Specter includes the folders of every such plugin and
+-- of the project itself (see `Specter:PluginIncludeFolder`), so a file dropped into one is all it
 -- takes; the name of the file without its realm prefix is the id. See the module overview for
 -- what the files contain.
 --

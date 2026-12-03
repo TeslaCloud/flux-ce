@@ -16,22 +16,22 @@
 -- Cinematics:show(target, {
 --   title = 'Chapter One',
 --   subtitle = 'Point Insertion',
---   text = 'my_schema.chapter_one.caption',
+--   text = 'my_project.chapter_one.caption',
 --   arguments = { name = target:name() },
 --   duration = 8
 -- })
 -- ```
 --
 -- When a player loads a character for the first time since joining, the plugin plays an intro:
--- the name of the schema as the title, its description as the subtitle and a credits line
+-- the name of the project as the title, its description as the subtitle and a credits line
 -- with its author as the caption. The 'cinematics_intro' config turns the intro off, and the
--- `GetCinematicIntroInfo` hook lets a schema change, replace or suppress it.
+-- `GetCinematicIntroInfo` hook lets a project change, replace or suppress it.
 --
 -- The look comes from the theme, which the plugin fills in from its `ThemeLoaded` handler:
 -- the 'cinematic_bar_size', 'cinematic_duration', 'cinematic_slide_time' and
 -- 'cinematic_fade_time' options, the 'cinematic_bars', 'cinematic_text' and 'cinematic_title'
 -- colors and the 'cinematic_caption', 'cinematic_title' and 'cinematic_subtitle' fonts. The
--- handler of a schema runs after the one of the plugin, so a schema overrides them from its
+-- handler of a project runs after the one of the plugin, so a project overrides them from its
 -- own `ThemeLoaded`.
 -- @module [Cinematics]
 

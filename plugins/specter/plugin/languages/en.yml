@@ -8,7 +8,7 @@ en:
         desc: Draw the look of the server and the screen effects, and apply the heartbeat and the headbob. When off, the picture and the view are left alone for every player.
       look:
         name: Look
-        desc: The look of the picture for every player, by its ID, such as none, muted, warm, cold or handheld. Schemas and plugins can add looks of their own.
+        desc: The look of the picture for every player, by its ID, such as none, muted, warm, cold or handheld. Projects and plugins can add looks of their own.
       look_fade:
         name: Look Fade Time
         desc: How many seconds the picture takes to change to a new look.

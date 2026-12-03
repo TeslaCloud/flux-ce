@@ -97,8 +97,8 @@ function Area:register_tool_area(tool)
 end
 
 --- Calls the AddAreaToolModes hook so that plugins can add their modes to the area tool.
-function Area:SchemaLoaded()
-  --- Called on both realms once the schema has loaded. Add modes to the Area Tool here with
+function Area:ProjectLoaded()
+  --- Called on both realms once the project has loaded. Add modes to the Area Tool here with
   -- `mode_list:Add(mode)`, where a mode is a table with a title, the area type it creates,
   -- its convars and its click handlers.
   -- @param mode_list [Map The `Area.tool_modes` table]

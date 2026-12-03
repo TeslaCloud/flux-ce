@@ -212,7 +212,7 @@ else
   end
 
   local function map_key(key)
-    return 'schemas/'..Flux.schema..'/'..game.GetMap()..'/'..key
+    return 'projects/'..Flux.project..'/'..game.GetMap()..'/'..key
   end
 
   --- Saves a table to the 'flux' folder inside the client's 'data' folder as JSON. The '.dat'
@@ -267,7 +267,7 @@ else
     end
   end
 
-  --- Saves a table to the data folder of the current schema and map. Clientside variant.
+  --- Saves a table to the data folder of the current project and map. Clientside variant.
   -- @param key [String]
   -- @param value [Map data to save]
   -- @see [Data.save]
@@ -275,7 +275,7 @@ else
     Data.save(map_key(key), value)
   end
 
-  --- Loads a table from the data folder of the current schema and map. Clientside variant.
+  --- Loads a table from the data folder of the current project and map. Clientside variant.
   -- @param key [String]
   -- @param default=nil [Any returned if the file does not exist]
   -- @return [Map the loaded data, or the default]
@@ -284,7 +284,7 @@ else
     return Data.load(map_key(key), default)
   end
 
-  --- Deletes a file from the data folder of the current schema and map. Clientside variant.
+  --- Deletes a file from the data folder of the current project and map. Clientside variant.
   -- @param key [String]
   function Data.delete_map(key)
     Data.delete(map_key(key))

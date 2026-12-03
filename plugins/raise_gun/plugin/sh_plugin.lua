@@ -67,7 +67,7 @@ local fire_block_floor = 3600
 --- Finds the item that gives a weapon: the item template whose `weapon_class` is the class
 -- of the weapon. Base items are skipped, and of several items that give the same weapon the
 -- one whose ID comes first alphabetically is taken, so that the server and the clients agree.
--- The answer is remembered for every class until the schema is loaded again.
+-- The answer is remembered for every class until the project is loaded again.
 -- @param class [String weapon class]
 -- @return [Item item template, or nil if no item gives the weapon or the items plugin is not
 --   loaded]
@@ -132,7 +132,7 @@ end
 -- The physgun, gravity gun, tool gun and camera are always raised, and so is a weapon with
 -- the `always_raised` item field or the `AlwaysRaised` weapon field. A weapon with the
 -- `never_raised` item field or the `NeverRaised` weapon field is never raised. The answer is
--- remembered on the weapon until the schema is loaded again.
+-- remembered on the weapon until the project is loaded again.
 -- @param weapon [Weapon]
 -- @return [Boolean true if the weapon is always raised, false if it is never raised, nil if
 --   it can be raised and lowered]

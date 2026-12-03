@@ -236,7 +236,7 @@ en:
     slay: None of these players is alive.
     user_not_found: "Nobody with the Steam ID '{steam_id}' has ever joined this server."
   notification:
-    admin_hint: "Nobody can manage this server yet. To become its administrator, join it and run flc role set <your name> admin in this console, with the name in double quotes if it has spaces, or put your SteamID (STEAM_0:X:Y) under bolt_root_steamid in the config/settings.yml file of your schema and restart the server."
+    admin_hint: "Nobody can manage this server yet. To become its administrator, join it and run flc role set <your name> admin in this console, with the name in double quotes if it has spaces, or put your SteamID (STEAM_0:X:Y) under bolt_root_steamid in the config/settings.yml file of your project and restart the server."
     announcement: "[Announcement] {text}"
     character_permission:
       granted: "Your character has been granted the {permission} permission."

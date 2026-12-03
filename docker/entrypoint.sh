@@ -1,16 +1,16 @@
 #!/bin/bash
-# Entry point of the development image (Dockerfile.dev). Checks that the schema
+# Entry point of the development image (Dockerfile.dev). Checks that the project
 # and its packages are in place, writes the parts of the configuration that
-# depend on the containers into the config folder of the schema and starts the
-# server with the schema as its gamemode.
+# depend on the containers into the config folder of the project and starts the
+# server with the project as its gamemode.
 # The arguments are passed on to the server.
 set -euo pipefail
 
-schema=${FLUX_SCHEMA:-hl2rp}
+project=${FLUX_PROJECT:-hl2rp}
 environment=${FLUX_ENV:-development}
-gamemode=garrysmod/gamemodes/$schema
+gamemode=garrysmod/gamemodes/$project
 config=$gamemode/config
-checkout=/home/steam/schema
+checkout=/home/steam/project
 
 case "$environment" in
   development | production | test) ;;
@@ -21,15 +21,15 @@ case "$environment" in
     ;;
 esac
 
-if [ ! -f "$gamemode/$schema.txt" ]; then
-  echo "There is no \"$schema\" schema at $gamemode." >&2
-  echo "Point FLUX_SCHEMA_PATH at a checkout of it." >&2
+if [ ! -f "$gamemode/$project.txt" ]; then
+  echo "There is no \"$project\" project at $gamemode." >&2
+  echo "Point FLUX_PROJECT_PATH at a checkout of it." >&2
   exit 1
 fi
 
 if [ ! -f "$gamemode/packages/flux/boot.lua" ]; then
   echo "Flux is not installed at $gamemode/packages/flux." >&2
-  echo "Run \"fpkg link ../flux-ce\" or \"fpkg install\" in the schema checkout." >&2
+  echo "Run \"fpkg link ../flux-ce\" or \"fpkg install\" in the project checkout." >&2
   exit 1
 fi
 
@@ -46,7 +46,7 @@ fi
 # expands to nothing instead of to itself.
 shopt -s nullglob
 
-# The "packages" folder of the schema is covered by a tmpfs that holds the
+# The "packages" folder of the project is covered by a tmpfs that holds the
 # mounted packages. The folders that "fpkg install" put into the checkout are
 # linked into it from the read-only view of the checkout. Links of the checkout,
 # such as the ones "fpkg link" makes, point outside of the container and lead
@@ -78,9 +78,9 @@ for package in /home/steam/packages/*; do
   fi
 
   if [ -L "$checkout/packages/$id" ]; then
-    reason="packages/$id of the schema checkout is a link to outside of the container"
+    reason="packages/$id of the project checkout is a link to outside of the container"
   else
-    reason="$id is not installed in the schema checkout"
+    reason="$id is not installed in the project checkout"
   fi
 
   echo "$reason: using the $id package of the image."
@@ -90,7 +90,7 @@ done
 # The links that are left need the folder they point to on the host mounted.
 for id in "${dangling[@]}"; do
   if [ ! -e "$gamemode/packages/$id" ]; then
-    echo "Warning: packages/$id of the schema checkout is a link to $(readlink "$checkout/packages/$id"), outside of the container." >&2
+    echo "Warning: packages/$id of the project checkout is a link to $(readlink "$checkout/packages/$id"), outside of the container." >&2
     echo "Bind mount the folder it links to at" >&2
     echo "$PWD/$gamemode/packages/$id in docker-compose.override.yml." >&2
   fi
@@ -103,7 +103,7 @@ if [ ! -f "$gamemode/packages/gmsv_file/packagespec.lua" ]; then
   echo "The gmsv_file package, which Flux cannot start without, is not at $gamemode/packages/gmsv_file." >&2
 
   if [ -e "$gamemode/packages/gmsv_file" ]; then
-    echo "The folder there, a mount or a folder of the schema checkout, has no packagespec.lua and is used instead of the copy of the image." >&2
+    echo "The folder there, a mount or a folder of the project checkout, has no packagespec.lua and is used instead of the copy of the image." >&2
   else
     echo "The image has no copy of it either, rebuild it with \"docker compose build\"." >&2
   fi
@@ -111,7 +111,7 @@ if [ ! -f "$gamemode/packages/gmsv_file/packagespec.lua" ]; then
   exit 1
 fi
 
-# The "config" folder of the schema is covered by a tmpfs, so that the files
+# The "config" folder of the project is covered by a tmpfs, so that the files
 # written below stay out of the checkout. Start with a copy of its real files.
 mkdir -p "$config"
 
@@ -142,9 +142,9 @@ $environment:
   port: $port
 EOF
 
-echo "Starting the \"$schema\" schema in the $environment environment, database adapter: $adapter"
+echo "Starting the \"$project\" project in the $environment environment, database adapter: $adapter"
 
-args=(-norestart +hide_server 1 +gamemode "$schema")
+args=(-norestart +hide_server 1 +gamemode "$project")
 
 if [ -n "${FLUX_WORKSHOP_COLLECTION:-}" ]; then
   args+=(+host_workshop_collection "$FLUX_WORKSHOP_COLLECTION")

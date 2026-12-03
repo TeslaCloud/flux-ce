@@ -1,5 +1,5 @@
 --- Localization: translates phrases into the language of the player. The phrases come from the
--- YAML files in the `languages` folders of Flux, the schema and the plugins, where they are
+-- YAML files in the `languages` folders of Flux, the project and the plugins, where they are
 -- nested under the language code; the server reads the files and sends the phrases to the
 -- clients. A phrase is referred to by its path with dots, such as 'ui.hud.bar_text.respawn',
 -- and translated with the global `t` function, which also fills in the `{placeholders}` of the

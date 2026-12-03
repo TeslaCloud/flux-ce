@@ -1,6 +1,6 @@
 --- The command system: keeps the registered chat and console commands, completes what players
 -- type and runs the commands for them. Commands are `Command` objects. Every file in the
--- `commands` folder of a plugin or schema gets a `CMD` table to fill in (name, description,
+-- `commands` folder of a plugin or project gets a `CMD` table to fill in (name, description,
 -- syntax, argument types, permission, aliases, subcommands and the `on_run` callback) and is
 -- registered automatically under an ID taken from its file name; see `Command:on_run` and
 -- `Command:subcommand` for examples. Players run commands by typing them in the chat with a

@@ -22,7 +22,7 @@
 --
 -- Lines are grouped into categories, and a category names the factions whose members may use
 -- its lines, and optionally the rank they need in a faction. The plugin has no lines of its
--- own: the schema and other plugins add categories and lines from the `RegisterVoiceLines`
+-- own: the project and other plugins add categories and lines from the `RegisterVoiceLines`
 -- hook, out of a YAML file with `VoiceLines:load_file`, which documents the format, or with
 -- `VoiceLines:register_category` and `VoiceLines:register_line`:
 -- ```
@@ -39,7 +39,7 @@
 --     aliases = { 'gordon' }
 --   })
 --
---   -- A line can be added to a category of another plugin or of the schema as well.
+--   -- A line can be added to a category of another plugin or of the project as well.
 --   voice_lines:register_line('citizens', 'overhere', {
 --     sound = { male = 'vo/npc/male01/overhere01.wav', female = 'vo/npc/female01/overhere01.wav' },
 --     text = 'Over here!'
@@ -785,7 +785,7 @@ end
 -- `VoiceLines:register_category`, and every category a `lines` map of the command that says
 -- a line to the fields of `VoiceLines:register_line`:
 -- ```
--- function SCHEMA:RegisterVoiceLines(voice_lines)
+-- function PROJECT:RegisterVoiceLines(voice_lines)
 --   voice_lines:load_file(self:get_path()..'/voice_lines.yml')
 -- end
 -- ```
@@ -806,7 +806,7 @@ end
 --           - dwell on it
 -- ```
 -- @param path [String path of the file in the Lua search path, such as
---   'myschema/voice_lines.yml']
+--   'myproject/voice_lines.yml']
 -- @return [Boolean true if the file has been read]
 function VoiceLines:load_file(path)
   local files = Flux.shared.voice_line_files
@@ -824,12 +824,12 @@ function VoiceLines:load_file(path)
   return data != nil
 end
 
---- Lets the other plugins and the schema add their categories and lines once all of them are
+--- Lets the other plugins and the project add their categories and lines once all of them are
 -- loaded, and logs how many there are in development.
-function VoiceLines:SchemaLoaded()
-  --- Lets plugins and the schema add voice line categories and lines with
+function VoiceLines:ProjectLoaded()
+  --- Lets plugins and the project add voice line categories and lines with
   -- `VoiceLines:load_file`, `VoiceLines:register_category` and `VoiceLines:register_line`.
-  -- Called on both realms once all plugins and the schema have been loaded, and again on
+  -- Called on both realms once all plugins and the project have been loaded, and again on
   -- every code refresh, before the shared data is sent to the clients. Do not return
   -- anything from the handler, or the plugins after it are not asked.
   -- @param voice_lines [Map the VoiceLines library]

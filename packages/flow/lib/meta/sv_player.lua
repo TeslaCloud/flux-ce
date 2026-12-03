@@ -248,7 +248,7 @@ function player_meta:give_loadout(loadout)
 
   --- Called on the server once a player holds their loadout, after `Player:give_loadout` has
   -- stripped their weapons and given them the weapons of the loadout, which happens every
-  -- time a player spawns. This is where a plugin or schema gives the player the weapons of
+  -- time a player spawns. This is where a plugin or project gives the player the weapons of
   -- their faction, rank or job: a weapon given from an `AdjustPlayerLoadout` handler would
   -- be stripped right after, though its class can be added to the loadout there. Runs inside
   -- `Player:Spawn`, so whatever happens after the spawn, such as restoring saved ammo, sees

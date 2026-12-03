@@ -4,7 +4,7 @@
 -- and how many characters of it one player may have. Every character has one species, chosen
 -- when it is created and stored in the `species` column.
 --
--- Species are defined in the files of a `species` folder of a plugin or of the schema, where
+-- Species are defined in the files of a `species` folder of a plugin or of the project, where
 -- the object is available as SPECIES (see `Species.include_species`), and registered with
 -- `Species:register`. The `Species` functions look the registered species up. Other plugins
 -- read their own fields off a species, as Factions reads `default_faction`.
@@ -236,7 +236,7 @@ function Species.all()
 end
 
 --- Returns every registered species in the order in which they were first registered, which
--- puts the species of the framework before those of the schema.
+-- puts the species of the framework before those of the project.
 -- @return [List<Species>]
 function Species.get_list()
   return ordered
@@ -272,10 +272,10 @@ end
 --- Includes every file of a folder as a species definition. Each file gets the SPECIES global
 -- and the species is registered once the file has run. A file whose ID is not registered yet
 -- gets a fresh Species named after the file; a file whose ID is registered already gets the
--- registered species itself and amends it, so a schema changes a species of the framework
+-- registered species itself and amends it, so a project changes a species of the framework
 -- without replacing it.
 -- ```
--- -- species/sh_human.lua of a schema: reopens the human species of the framework.
+-- -- species/sh_human.lua of a project: reopens the human species of the framework.
 -- SPECIES.default_faction = 'citizen'
 -- SPECIES.random_names = {
 --   male = { first = { 'John', 'Paul' }, last = { 'Doe', 'Smith' } },

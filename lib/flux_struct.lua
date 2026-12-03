@@ -1,13 +1,13 @@
 --- Creates the `Flux` global together with `Flux.shared`, the table of data that the server
--- passes on to clients: the schema folder, plugin info, configs, dependencies and packages.
+-- passes on to clients: the project folder, plugin info, configs, dependencies and packages.
 -- On the client it also loads the UTF-8 and SFS libraries and the generated files from
 -- `_flux/client`.
 
 if !Flux then
   Flux = {
-    schema = engine.ActiveGamemode(),
+    project = engine.ActiveGamemode(),
     shared = {
-      schema_folder     = engine.ActiveGamemode(),
+      project_folder    = engine.ActiveGamemode(),
       plugin_info       = {},
       unloaded_plugins  = {},
       configs           = {},

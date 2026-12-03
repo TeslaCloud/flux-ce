@@ -1,13 +1,13 @@
-# Plugin profiles: named sets of framework plugins that a schema picks with `profile:` in its
-# <schema>.yml. A profile lists its plugins under `plugins` and may build on another profile
-# with `extends`, whose plugins come first. The schema adds plugins with `depends` (and, in
+# Plugin profiles: named sets of framework plugins that a project picks with `profile:` in its
+# <project>.yml. A profile lists its plugins under `plugins` and may build on another profile
+# with `extends`, whose plugins come first. The project adds plugins with `depends` (and, in
 # development, `depends_development`) and leaves profile plugins out with `exclude`; a plugin
-# that another loaded plugin depends on is loaded all the same. A schema without `profile`
+# that another loaded plugin depends on is loaded all the same. A project without `profile`
 # loads its `depends` alone. A `profiles.yml` or `profiles.local.yml` in the `config` folder of
-# the schema's gamemode is read after this file: its profiles are added to these, and one with
+# the project is read after this file: its profiles are added to these, and one with
 # the ID of a profile here replaces that whole profile.
 #
-# Opt-in plugins, in no profile, for a schema to add with `depends`:
+# Opt-in plugins, in no profile, for a project to add with `depends`:
 #   cinematics, combat, d20, gamemastery, levels, limbs, radios, srcdsproxy
 # Development tools, for `depends_development`: dev_hud, profiler
 # Libraries that load as dependencies of other plugins: areas (area_display, srcdsproxy; listed

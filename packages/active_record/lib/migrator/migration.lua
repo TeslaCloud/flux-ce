@@ -4,9 +4,9 @@
 -- migration up applies the changes; running it down reverts them, which happens
 -- automatically for a `change` made of reversible statements.
 --
--- The migrations of a schema live in its `db/migrate/` folder, where
+-- The migrations of a project live in its `db/migrate/` folder, where
 -- `flux generate migration` creates new ones; those of packages and plugins live in their
--- `migrations` folder and are copied into the schema's folder when the server starts. The
+-- `migrations` folder and are copied into the project's folder when the server starts. The
 -- class also keeps track of the migration that is running and prints its progress to the
 -- console.
 

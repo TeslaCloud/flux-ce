@@ -136,7 +136,7 @@ ru:
       loading:
         local_player: Инициализация...
         player_object: Ожидание создания данных клиента...
-        schema: Загрузка схемы и плагинов...
+        project: Загрузка проекта и плагинов...
       player_message:
         died: ВЫ МЕРТВЫ
         respawn:
@@ -152,7 +152,7 @@ ru:
         uncategorized: Прочее
       plugins:
         title: Плагины
-        schema: Схема
+        project: Проект
       credits:
         title: Авторы
     scoreboard:

@@ -5,19 +5,19 @@ pt-br:
       desc: Multiplicadores de dano, regeneração de vida, afogamento e registros de dano.
       scale_head:
         name: Multiplicador de dano na cabeça
-        desc: "Por quanto o dano de um acerto na cabeça é multiplicado. O modo de jogo base já o dobra por conta própria, então o dano acaba multiplicado pelo dobro deste valor: por 2 com o padrão de 1, por 4 com 2. O schema e outros plugins também podem alterar a escala dos acertos."
+        desc: "Por quanto o dano de um acerto na cabeça é multiplicado. O modo de jogo base já o dobra por conta própria, então o dano acaba multiplicado pelo dobro deste valor: por 2 com o padrão de 1, por 4 com 2. O projeto e outros plugins também podem alterar a escala dos acertos."
       scale_chest:
         name: Multiplicador de dano no peito
-        desc: "Por quanto o dano de um acerto no peito é multiplicado. O modo de jogo base não mexe nesses acertos, então este é o multiplicador inteiro: 1, o padrão, não muda nada. O schema e outros plugins também podem alterar a escala dos acertos."
+        desc: "Por quanto o dano de um acerto no peito é multiplicado. O modo de jogo base não mexe nesses acertos, então este é o multiplicador inteiro: 1, o padrão, não muda nada. O projeto e outros plugins também podem alterar a escala dos acertos."
       scale_stomach:
         name: Multiplicador de dano no estômago
-        desc: "Por quanto o dano de um acerto no estômago é multiplicado. O modo de jogo base não mexe nesses acertos, então este é o multiplicador inteiro: 1, o padrão, não muda nada. O schema e outros plugins também podem alterar a escala dos acertos."
+        desc: "Por quanto o dano de um acerto no estômago é multiplicado. O modo de jogo base não mexe nesses acertos, então este é o multiplicador inteiro: 1, o padrão, não muda nada. O projeto e outros plugins também podem alterar a escala dos acertos."
       scale_arms:
         name: Multiplicador de dano nos braços
-        desc: "Por quanto o dano de um acerto em um braço é multiplicado. O modo de jogo base já o reduz a um quarto por conta própria, então o dano acaba multiplicado por um quarto deste valor: por 0,25 com o padrão de 1, por 0,5 com 2. O schema e outros plugins também podem alterar a escala dos acertos."
+        desc: "Por quanto o dano de um acerto em um braço é multiplicado. O modo de jogo base já o reduz a um quarto por conta própria, então o dano acaba multiplicado por um quarto deste valor: por 0,25 com o padrão de 1, por 0,5 com 2. O projeto e outros plugins também podem alterar a escala dos acertos."
       scale_legs:
         name: Multiplicador de dano nas pernas
-        desc: "Por quanto o dano de um acerto em uma perna é multiplicado. O modo de jogo base já o reduz a um quarto por conta própria, então o dano acaba multiplicado por um quarto deste valor: por 0,25 com o padrão de 1, por 0,5 com 2. O schema e outros plugins também podem alterar a escala dos acertos."
+        desc: "Por quanto o dano de um acerto em uma perna é multiplicado. O modo de jogo base já o reduz a um quarto por conta própria, então o dano acaba multiplicado por um quarto deste valor: por 0,25 com o padrão de 1, por 0,5 com 2. O projeto e outros plugins também podem alterar a escala dos acertos."
       scale_fall:
         name: Multiplicador de dano de queda
         desc: Por quanto o dano de queda é multiplicado. 1 não muda nada, 0 desativa o dano de queda.

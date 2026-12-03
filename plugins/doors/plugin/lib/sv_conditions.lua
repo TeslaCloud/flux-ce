@@ -9,10 +9,10 @@ local istable = istable
 local isstring = isstring
 local pairs = pairs
 
---- How many levels of nodes the tree of conditions of a door may have. A schema may change it.
+--- How many levels of nodes the tree of conditions of a door may have. A project may change it.
 Doors.max_condition_depth = Doors.max_condition_depth or 8
 
---- How many condition nodes the tree of conditions of a door may have. A schema may change it.
+--- How many condition nodes the tree of conditions of a door may have. A project may change it.
 Doors.max_condition_nodes = Doors.max_condition_nodes or 64
 
 --- Copies the parameters of a condition node.

@@ -8,7 +8,7 @@ pt-br:
         desc: Desenha o estilo visual do servidor e os efeitos de tela, e aplica os batimentos cardíacos e o balanço da câmera. Desativado, a imagem e a visão ficam inalteradas para todos os jogadores.
       look:
         name: Estilo visual
-        desc: O estilo visual da imagem para todos os jogadores, pelo seu ID, como none, muted, warm, cold ou handheld. Schemas e plugins podem adicionar estilos próprios.
+        desc: O estilo visual da imagem para todos os jogadores, pelo seu ID, como none, muted, warm, cold ou handheld. Projetos e plugins podem adicionar estilos próprios.
       look_fade:
         name: Tempo de transição do estilo
         desc: Quantos segundos a imagem leva para mudar para um novo estilo visual.

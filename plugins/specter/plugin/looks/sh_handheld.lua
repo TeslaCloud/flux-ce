@@ -3,7 +3,7 @@
 -- sharpening, sensor grain, color fringes at the edges, light bloom and a soft vignette, and an
 -- exposure that follows the light a little, as that of such a camera does: up to a stop brighter
 -- in a really dark place and half a stop darker in a view full of bright light. It is the base
--- the looks of a schema start from.
+-- the looks of a project start from.
 
 LOOK.saturation = 0.78
 LOOK.contrast = 1.06

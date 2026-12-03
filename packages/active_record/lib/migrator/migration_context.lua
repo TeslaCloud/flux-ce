@@ -1,13 +1,13 @@
 --- Finds the migration files and decides which of them to run. A context looks for files
 -- named `<version>_<name>.lua` in its migration folders (the `db/migrate/` folder of the
--- active schema by default), wraps each one in an `ActiveRecord::MigrationProxy` and
+-- active project by default), wraps each one in an `ActiveRecord::MigrationProxy` and
 -- offers the operations behind the `flux db:*` tasks: `migrate`, `up`, `down`, `run`,
 -- `rollback`, `forward` and `migrations_status`. The migrations themselves are run by an
 -- `ActiveRecord::Migrator` that the context creates.
 --
 -- It also installs the migrations that packages and plugins ship in their `migrations`
 -- folder: those files are registered through the 'migrations' pipeline, and
--- `install_migrations` copies them into the schema's folder when the server starts. An
+-- `install_migrations` copies them into the project's folder when the server starts. An
 -- installed copy keeps the version of its source, and the version is recorded in the
 -- `ar_metadata` table, so deleting the copy and starting the server again recreates it
 -- under the version the database has already run.
@@ -93,15 +93,15 @@ class 'ActiveRecord::MigrationContext'
 local sources = {}
 local source_list = {}
 
---- Returns the folder the migrations of the active schema live in, relative to the Lua
+--- Returns the folder the migrations of the active project live in, relative to the Lua
 -- search path.
 -- @return [String e.g. 'reborn/db/migrate/']
 function ActiveRecord.MigrationContext.default_migrations_path()
-  return Flux.get_schema_folder()..'/db/migrate/'
+  return Flux.get_project_folder()..'/db/migrate/'
 end
 
 --- Registers a migration file of a package or plugin. Registered files are installed
--- into the schema's migrations folder by #install_migrations.
+-- into the project's migrations folder by #install_migrations.
 -- @param path [String path of the file, relative to the Lua search path]
 function ActiveRecord.MigrationContext.add_source(path)
   path = (path:gsub('^gamemodes/', ''))
@@ -131,7 +131,7 @@ function ActiveRecord.MigrationContext.parse_migration_filename(file_name)
 end
 
 --- Returns the scope a registered migration file is installed under: the name of the
--- package, plugin or schema folder it comes from.
+-- package, plugin or project folder it comes from.
 -- @param path [String path of the file]
 -- @return [String]
 function ActiveRecord.MigrationContext.scope_of(path)
@@ -149,7 +149,7 @@ end
 
 --- Creates a context, which provides the migrations of one or more folders.
 -- @param migrations_paths=nil [List<String> folders to look for migrations in, relative
---   to the Lua search path; the schema's 'db/migrate/' folder by default]
+--   to the Lua search path; the project's 'db/migrate/' folder by default]
 -- @return [ActiveRecord::MigrationContext(self)]
 function ActiveRecord.MigrationContext:init(migrations_paths)
   if isstring(migrations_paths) then
@@ -493,7 +493,7 @@ function ActiveRecord.MigrationContext:assume_migrated(keys)
   end
 end
 
---- Returns the version a new migration in the schema's migrations folder gets.
+--- Returns the version a new migration in the project's migrations folder gets.
 -- @return [String 14-digit version]
 function ActiveRecord.MigrationContext:next_migration_number()
   local last = self:last_migration()
@@ -554,7 +554,7 @@ local function installed_contents(contents, source, source_version, version)
   return '-- This migration comes from '..source..' (originally '..source_version..')\n'..contents
 end
 
---- Installs the migration files registered with .add_source into the schema's
+--- Installs the migration files registered with .add_source into the project's
 -- migrations folder (the first of the migration paths): each one is copied under the
 -- scope it came from, e.g. '20190309120000_create_admin_tables.admin.lua'. A migration
 -- whose name is already present under another scope is skipped. One whose copy from the same

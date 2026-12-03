@@ -95,7 +95,7 @@ function GM:PlayerSpawn(actor)
 
   --- GMod's `PlayerSetModel` hook, run by Flux on the server every time a player spawns,
   -- before the rest of their state is reset. The gamemode's handler applies the model
-  -- (see `GetPlayerModel` for changing it). A plugin or schema handler that returns a
+  -- (see `GetPlayerModel` for changing it). A plugin or project handler that returns a
   -- value replaces the gamemode's handler and has to set the model itself.
   -- @param actor [Player The player who is spawning]
   hook.Run('PlayerSetModel', actor)
@@ -650,7 +650,7 @@ end
 
 --- Lets the PlayerCanSwitchFlashlight hook decide whether a player may toggle their flashlight,
 -- and leaves the decision to the base gamemode when no handler returns anything. Plugin and
--- schema handlers of PlayerSwitchFlashlight run before this one and replace it when they
+-- project handlers of PlayerSwitchFlashlight run before this one and replace it when they
 -- return a value.
 -- @param actor [Player]
 -- @param on [Boolean whether the flashlight is being turned on]

@@ -2,7 +2,7 @@
 -- layer. The 'specter_look' config names the look of every player, and clients follow it when it
 -- arrives and whenever it changes, fading over 'specter_look_fade' seconds; `Specter:set_look`
 -- changes the look of the local player until the config changes again. A look that is named
--- before it is registered (a schema's looks are registered after Specter loads) is applied the
+-- before it is registered (a project's looks are registered after Specter loads) is applied the
 -- moment it is registered. The local player starts with the look the config names.
 
 if !Specter then

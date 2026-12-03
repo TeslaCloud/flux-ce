@@ -11,7 +11,7 @@ local Tasks = ActiveRecord.Tasks
 -- @return [Boolean]
 ActiveRecord.dump_schema_after_migration = true
 
---- Returns the migration context of the active schema, creating it if needed.
+--- Returns the migration context of the active project, creating it if needed.
 -- @return [ActiveRecord::MigrationContext]
 function Tasks.context()
   ActiveRecord.migration_context = ActiveRecord.migration_context or ActiveRecord.MigrationContext.new()
@@ -21,7 +21,7 @@ end
 --- Returns the path of the schema file, relative to the game folder.
 -- @return [String e.g. 'gamemodes/reborn/db/schema.lua']
 function Tasks.schema_path()
-  return 'gamemodes/'..Flux.get_schema_folder()..'/db/schema.lua'
+  return 'gamemodes/'..Flux.get_project_folder()..'/db/schema.lua'
 end
 
 --- Refreshes the models and regenerates the schema file once migrations have run, or writes it
@@ -169,7 +169,7 @@ function Tasks.schema_load()
 end
 
 --- Installs the migrations of the packages and plugins: copies the registered migrations into
--- the schema's folder (see ActiveRecord::MigrationContext#install_migrations) and warns about
+-- the project's folder (see ActiveRecord::MigrationContext#install_migrations) and warns about
 -- versions that have been run but have no file anymore. The connection does
 -- this on the server and in fpkg's tasks, before anything else uses the database. Until it has
 -- succeeded, the context counts as needing migration (see

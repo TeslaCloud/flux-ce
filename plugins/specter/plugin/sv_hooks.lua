@@ -2,9 +2,9 @@
 -- which follow the hooks of the Items and Characters plugins, and the check of the
 -- 'specter_look' config against the registered looks (see `lib/sv_specter.lua`).
 
---- Checks the 'specter_look' config once every plugin and the schema, and with them every look,
+--- Checks the 'specter_look' config once every plugin and the project, and with them every look,
 -- have loaded.
-function Specter:SchemaLoaded()
+function Specter:ProjectLoaded()
   self.looks_loaded = true
   self:check_look_config()
 end

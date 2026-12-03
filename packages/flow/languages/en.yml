@@ -115,7 +115,7 @@ en:
       loading:
         local_player: Preparing loading sequence, please wait...
         player_object: Waiting for the local player to be created, please wait...
-        schema: Loading schema and plugins, please wait...
+        project: Loading the project and plugins, please wait...
       player_message:
         died: YOU DIED
         respawn:
@@ -130,7 +130,7 @@ en:
         uncategorized: Other
       plugins:
         title: Plugins
-        schema: Schema
+        project: Project
       credits:
         title: Credits
     scoreboard:

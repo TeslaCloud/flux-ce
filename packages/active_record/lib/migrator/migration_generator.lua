@@ -2,7 +2,7 @@
 -- console command. The name of the migration decides what its `change` starts out with:
 -- a `create_table` for 'Create<Table>', `add_column` calls for 'Add<Columns>To<Table>'
 -- and `remove_column` calls for 'Remove<Columns>From<Table>'. The file is written into
--- the `db/migrate/` folder of the active schema under a new version.
+-- the `db/migrate/` folder of the active project under a new version.
 
 class 'ActiveRecord::MigrationGenerator'
 
@@ -127,7 +127,7 @@ function ActiveRecord.MigrationGenerator:render()
     'return '..self.name..'\n'
 end
 
---- Writes the migration file into the schema's migrations folder, with a new version.
+--- Writes the migration file into the project's migrations folder, with a new version.
 -- @param context=nil [ActiveRecord::MigrationContext context whose first path the file
 --   is written to; the default context if none is given]
 -- @return [String path of the file, relative to the game folder]

@@ -10,7 +10,7 @@
 --
 -- A config takes the first of these that applies, after a boot and after a code refresh alike:
 -- the value changed in game (`Config.change`), kept over refreshes and restarts; the value of
--- the `server.configuration` section of `settings.yml`; the value of the schema's .yml file;
+-- the `server.configuration` section of `settings.yml`; the value of the project's .yml file;
 -- the `default_value` of its definition. A config that was never changed in game, or that has
 -- been reset with `Config.reset`, follows its files and its definition whenever the server
 -- starts.
@@ -44,7 +44,7 @@
 -- value the files give.
 --
 -- `Config.set` and `Config.import` label where a config came from with one of the sources
--- defined here: `CONFIG_PLUGIN` (a plugin's config file), `CONFIG_SCHEMA` (the schema's config
+-- defined here: `CONFIG_PLUGIN` (a plugin's config file), `CONFIG_PROJECT` (the project's config
 -- file) or `CONFIG_FLUX` (the server configuration of Flux).
 --
 -- These are the settings of the server. The options of an individual player are kept on
@@ -60,7 +60,7 @@ local tostring = tostring
 
 mod 'Config'
 
-enumerate 'CONFIG_PLUGIN CONFIG_SCHEMA CONFIG_FLUX'
+enumerate 'CONFIG_PLUGIN CONFIG_PROJECT CONFIG_FLUX'
 
 local stored = Config.stored or {}
 Config.stored = stored
@@ -660,7 +660,7 @@ if SERVER then
   -- @param value [Any new value]
   -- @param hidden=nil [Boolean true to never send this config to clients; nil keeps the
   --   current setting]
-  -- @param from_config=nil [Number CONFIG_FLUX, CONFIG_SCHEMA or CONFIG_PLUGIN; only used to
+  -- @param from_config=nil [Number CONFIG_FLUX, CONFIG_PROJECT or CONFIG_PLUGIN; only used to
   --   label where a newly created config came from]
   function Config.set(key, value, hidden, from_config)
     if key != nil then
@@ -672,8 +672,8 @@ if SERVER then
 
         if PLUGIN then
           entry.added_by = PLUGIN:get_name()
-        elseif SCHEMA then
-          entry.added_by = 'Schema'
+        elseif PROJECT then
+          entry.added_by = 'Project'
         else
           entry.added_by = 'Flux'
         end
@@ -681,8 +681,8 @@ if SERVER then
         if isnumber(from_config) then
           if from_config == CONFIG_FLUX then
             entry.added_by = 'Flux Config'
-          elseif from_config == CONFIG_SCHEMA then
-            entry.added_by = 'Schema Config'
+          elseif from_config == CONFIG_PROJECT then
+            entry.added_by = 'Project Config'
           elseif PLUGIN and from_config == CONFIG_PLUGIN then
             entry.added_by = PLUGIN:get_name()..' Config'
           end
@@ -785,7 +785,7 @@ if SERVER then
 
   --- Puts a config back into the state of one that was never changed in game. Serverside only.
   -- The config takes the value its files give it, the one `Config.import` last set from
-  -- `settings.yml` or the schema's .yml file, else the default of its definition, and loses its
+  -- `settings.yml` or the project's .yml file, else the default of its definition, and loses its
   -- changed mark and its row in the database, so it follows its files and its definition from
   -- then on. Static configs are refused, and so is every config until the configs changed in
   -- game have been loaded. For a config that needs a restart that value becomes pending, kept in
@@ -1087,13 +1087,13 @@ end
 
 if SERVER then
   const plugin_keys = { depends = true, depends_development = true, profile = true, exclude = true }
-  const import_rank = { [CONFIG_PLUGIN] = 1, [CONFIG_SCHEMA] = 2, [CONFIG_FLUX] = 3 }
+  const import_rank = { [CONFIG_PLUGIN] = 1, [CONFIG_PROJECT] = 2, [CONFIG_FLUX] = 3 }
 
   --- Tells whether `Config.import` may set a config: not when it has been changed in game, and
-  -- not when a file of higher precedence has set it (`settings.yml` over the schema's .yml file
+  -- not when a file of higher precedence has set it (`settings.yml` over the project's .yml file
   -- over a plugin's), whatever order the files are imported in.
   -- @param key [String config key]
-  -- @param from_config [Number CONFIG_FLUX, CONFIG_SCHEMA or CONFIG_PLUGIN]
+  -- @param from_config [Number CONFIG_FLUX, CONFIG_PROJECT or CONFIG_PLUGIN]
   -- @return [Boolean]
   local function may_import(key, from_config)
     local entry = stored[key]
@@ -1107,13 +1107,13 @@ if SERVER then
   --- Imports config values from a YAML file or from a table and sets every one of them.
   -- Serverside only. The keys that choose plugins ('profile', 'depends', 'depends_development'
   -- and 'exclude') are skipped, and so is every config that has been changed in game or set by a
-  -- file of higher precedence (`settings.yml` over the schema's .yml file over a plugin's) and
+  -- file of higher precedence (`settings.yml` over the project's .yml file over a plugin's) and
   -- every key for which the ShouldConfigImport hook returns a non-nil value. The value of a defined
   -- config goes through `Config.validate` and is skipped with an error naming the key and the
   -- file if it does not pass; in development a key without a definition is reported, and set
   -- all the same.
   -- @param path [String/Map path to a YAML file, or a table of config key to value]
-  -- @param from_config=CONFIG_FLUX [Number CONFIG_FLUX, CONFIG_SCHEMA or CONFIG_PLUGIN]
+  -- @param from_config=CONFIG_FLUX [Number CONFIG_FLUX, CONFIG_PROJECT or CONFIG_PLUGIN]
   -- @return [Map the imported table, or nil if the file could not be read or path is
   --   neither a string nor a table]
   function Config.import(path, from_config)
@@ -1240,11 +1240,11 @@ function Config.read(path, _from_config)
   return config_table
 end
 
---- Reads the config definitions of every .yml file in a folder of a plugin, of the schema or
+--- Reads the config definitions of every .yml file in a folder of a plugin, of the project or
 -- of a package. The server reads the files with `Config.read` and keeps what they define in
 -- `Flux.shared.configs`, from where it reaches the clients, which read that copy instead of
 -- the files. Called by the plugin loader for the `config` folder of every plugin and of the
--- schema, and by the packages that define configs.
+-- project, and by the packages that define configs.
 -- ```
 -- Config.include_folder(FLUX_PATH..'plugins/doors/plugin/config')
 -- Config.include_folder(PACKAGE.__path__..'config')

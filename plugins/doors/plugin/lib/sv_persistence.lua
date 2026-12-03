@@ -405,7 +405,7 @@ end
 -- every door of the map. Called by `Doors:load`.
 function Doors:set_up_doors()
   --- Called on the server once per map: when the doors are loaded and the map has no stored
-  -- door yet. Lets a schema set the doors of the map up for the first time; the Doors plugin
+  -- door yet. Lets a project set the doors of the map up for the first time; the Doors plugin
   -- then inserts the row of every door of the map. Not called when the data load has failed.
   hook.Run('InitialDoorsLoad')
 

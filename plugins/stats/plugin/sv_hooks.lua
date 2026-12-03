@@ -278,7 +278,7 @@ end
 --- Raises the health a player regenerates at once by the `stats_endurance_recovery` config
 -- for every level of their endurance, and lowers it for every level below zero. Health
 -- comes in whole points, so the fraction that does not fit is kept for the next time.
--- Returning an amount keeps the handlers of the schema and of the plugins loaded later from
+-- Returning an amount keeps the handlers of the project and of the plugins loaded later from
 -- being asked, so nothing is returned for a player whose endurance changes nothing.
 -- @param target [Player player about to be healed]
 -- @param amount [Number health the player would gain]

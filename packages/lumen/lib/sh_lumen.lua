@@ -1,5 +1,5 @@
 --- Lumen builds Derma interfaces from templates. A template is a `.lumen` file in the
--- `views/lumen` folder of Flux, of the schema or of a plugin: Lua code with markup in it that
+-- `views/lumen` folder of Flux, of the project or of a plugin: Lua code with markup in it that
 -- returns a component, a function that takes a table of props and returns a tree of elements
 -- (see `Lumen.Compiler` for the markup). The server compiles the templates to Lua and sends
 -- them to the clients, where `Lumen.component` gives the component of a template by its ID,

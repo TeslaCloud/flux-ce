@@ -64,7 +64,7 @@ end
 
 --- Registers a setting. Called at file level by the code that owns the setting, or from the
 -- `RegisterClientSettings` hook when the setting depends on something that is only known
--- once every plugin and the schema have loaded. Registering an ID again replaces the setting
+-- once every plugin and the project have loaded. Registering an ID again replaces the setting
 -- but keeps its place in the menu.
 -- ```
 -- ClientSettings:register_setting('my_plugin_clock', {

@@ -6,7 +6,7 @@
 
 local theme_hooks = {}
 
---- Loads the default theme of the schema, or the 'factory' theme if there is none.
+--- Loads the default theme of the project, or the 'factory' theme if there is none.
 function theme_hooks:PlayerInitialized()
   Theme.load_default()
 end

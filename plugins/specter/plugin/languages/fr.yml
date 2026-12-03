@@ -8,7 +8,7 @@ fr:
         desc: "Dessine le style visuel du serveur et les effets d'écran, et applique les battements de cœur et le balancement de la tête. Désactivé, l'image et la vue restent inchangées pour tous les joueurs."
       look:
         name: "Style visuel"
-        desc: "Le style visuel de l'image pour tous les joueurs, par son identifiant, comme none, muted, warm, cold ou handheld. Les schémas et les plugins peuvent ajouter leurs propres styles."
+        desc: "Le style visuel de l'image pour tous les joueurs, par son identifiant, comme none, muted, warm, cold ou handheld. Les projets et les plugins peuvent ajouter leurs propres styles."
       look_fade:
         name: "Durée de transition du style"
         desc: "Combien de secondes l'image met à passer à un nouveau style visuel."

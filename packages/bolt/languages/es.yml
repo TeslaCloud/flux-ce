@@ -236,7 +236,7 @@ es:
     slay: Ninguno de estos jugadores está vivo.
     user_not_found: "Nadie con el Steam ID '{steam_id}' ha entrado nunca en este servidor."
   notification:
-    admin_hint: "Nadie puede administrar este servidor todavía. Para ser su administrador, entra en él y ejecuta flc role set <tu nombre> admin en esta consola, con el nombre entre comillas dobles si tiene espacios, o pon tu SteamID (STEAM_0:X:Y) en bolt_root_steamid en el archivo config/settings.yml de tu schema y reinicia el servidor."
+    admin_hint: "Nadie puede administrar este servidor todavía. Para ser su administrador, entra en él y ejecuta flc role set <tu nombre> admin en esta consola, con el nombre entre comillas dobles si tiene espacios, o pon tu SteamID (STEAM_0:X:Y) en bolt_root_steamid en el archivo config/settings.yml de tu proyecto y reinicia el servidor."
     announcement: "[Anuncio] {text}"
     character_permission:
       granted: "Se ha concedido a tu personaje el permiso {permission}."

@@ -6,7 +6,7 @@
 
 local PANEL = {}
 PANEL.prev_button = nil
-PANEL.schema_logo_offset = math.scale(450)
+PANEL.project_logo_offset = math.scale(450)
 PANEL.max_wide = 0
 
 --- Covers the screen, builds the sidebar and starts the theme's menu music unless the
@@ -52,18 +52,18 @@ function PANEL:Paint(w, h)
   end
 end
 
---- Animates the schema logo offset toward zero while a submenu is open and back otherwise.
+--- Animates the project logo offset toward zero while a submenu is open and back otherwise.
 function PANEL:Think()
   local menu_valid = IsValid(self.menu)
-  local offset = self.schema_logo_offset
+  local offset = self.project_logo_offset
 
   if offset > 0 and menu_valid then
-    self.schema_logo_offset = Lerp(FrameTime() * 8, offset, 0)
+    self.project_logo_offset = Lerp(FrameTime() * 8, offset, 0)
   elseif !menu_valid then
     local full_offset = math.scale(450)
 
     if offset < full_offset then
-      self.schema_logo_offset = Lerp(FrameTime() * 8, offset, full_offset)
+      self.project_logo_offset = Lerp(FrameTime() * 8, offset, full_offset)
     end
   end
 end

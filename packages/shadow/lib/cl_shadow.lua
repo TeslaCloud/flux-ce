@@ -9,7 +9,7 @@
 -- `Shadow.set_constants` and `Shadow.set_effect_constants` only send when they change, so a
 -- grid of equal boxes costs three engine calls per box.
 -- The compiled shaders travel inside `cl_shaders.lua`, which registers them under the namespace
--- `shadow`; plugins, schemas and other packages ship theirs the same way, built by
+-- `shadow`; plugins, projects and other packages ship theirs the same way, built by
 -- `scripts/build.py` into a `cl_shaders.lua` of their own that calls `Shadow.register_shaders`
 -- under their own namespace. `Shadow.mount` packs every registered build into a GMA archive in
 -- `data/shadow/` and mounts it, and `Shadow.create_material` and `Shadow.create_pass_material`
@@ -362,7 +362,7 @@ end
 -- of it from another file, and one whose namespace is not lowercase letters, digits and
 -- underscores starting with a letter, is reported once with `ErrorNoHalt` and ignored.
 -- @warning [Internal]
--- @param namespace [String the namespace of the owner: the id of its plugin, schema or package,
+-- @param namespace [String the namespace of the owner: the id of its plugin, project or package,
 --   unique among all of them]
 -- @param build [Map with the fields hash (String) and shaders (Map key `<name>_<suffix>` to
 --   String the .vcs file as base64)]

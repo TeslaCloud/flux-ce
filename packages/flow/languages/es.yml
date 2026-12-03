@@ -115,7 +115,7 @@ es:
       loading:
         local_player: Preparando la secuencia de carga, espera...
         player_object: Esperando a que se cree el jugador local, espera...
-        schema: Cargando el schema y los plugins, espera...
+        project: Cargando el proyecto y los plugins, espera...
       player_message:
         died: HAS MUERTO
         respawn:
@@ -130,7 +130,7 @@ es:
         uncategorized: Otros
       plugins:
         title: Plugins
-        schema: Schema
+        project: Proyecto
       credits:
         title: Créditos
     scoreboard:

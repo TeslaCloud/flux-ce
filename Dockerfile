@@ -1,6 +1,6 @@
-# The dependencies, the schema and the gmsv_file package are fetched in their own
+# The dependencies, the project and the gmsv_file package are fetched in their own
 # stages, so that changes to them do not invalidate the large server download
-# below. Build with "--no-cache-filter deps,schema,gmsv_file" to pull in their
+# below. Build with "--no-cache-filter deps,project,gmsv_file" to pull in their
 # newest versions.
 FROM alpine/git:2.54.1 AS deps
 RUN git clone --depth 1 https://github.com/TeslaCloud/flux-dependencies.git /deps
@@ -15,12 +15,12 @@ RUN mkdir /lua_shared && if [ -n "$LUA_SHARED_URL" ]; then \
       wget -q -O /lua_shared/lua_shared.so "$LUA_SHARED_URL"; \
     fi
 
-# SCHEMA is the folder name of the schema, which is its gamemode and the one the
+# PROJECT is the folder name of the project, which is its gamemode and the one the
 # server starts.
-FROM alpine/git:2.54.1 AS schema
-ARG SCHEMA_REPO=https://github.com/TeslaCloud/hl2rp.git
-ARG SCHEMA=hl2rp
-RUN git clone --depth 1 "$SCHEMA_REPO" "/schema/$SCHEMA"
+FROM alpine/git:2.54.1 AS project
+ARG PROJECT_REPO=https://github.com/TeslaCloud/hl2rp.git
+ARG PROJECT=hl2rp
+RUN git clone --depth 1 "$PROJECT_REPO" "/project/$PROJECT"
 
 # The Lua side of the "file" binary module, a dependency of Flux. The module
 # itself comes from the dependencies repo.
@@ -55,17 +55,17 @@ COPY --from=deps --chown=steam:steam /deps/garrysmod garrysmod
 # Replace the Lua library of the server, unless the build left it out.
 COPY --from=lua_shared --chown=steam:steam --chmod=755 /lua_shared/ bin/linux64/
 
-# The schema the image starts, see the ENTRYPOINT below.
-ARG SCHEMA=hl2rp
-ENV FLUX_SCHEMA=$SCHEMA
+# The project the image starts, see the ENTRYPOINT below.
+ARG PROJECT=hl2rp
+ENV FLUX_PROJECT=$PROJECT
 
-# The schema is the only gamemode. This checkout of Flux is its "flux" package,
+# The project is the only gamemode. This checkout of Flux is its "flux" package,
 # with the packages of Flux nested in it, and gmsv_file sits next to it. The
 # fonts of the fontawesome package go to the content folder of the gamemode.
-COPY --from=schema --chown=steam:steam /schema garrysmod/gamemodes
-COPY --chown=steam:steam . garrysmod/gamemodes/$SCHEMA/packages/flux
-COPY --from=gmsv_file --chown=steam:steam /gmsv_file garrysmod/gamemodes/$SCHEMA/packages/gmsv_file
-COPY --chown=steam:steam packages/fontawesome/content/ garrysmod/gamemodes/$SCHEMA/content/
+COPY --from=project --chown=steam:steam /project garrysmod/gamemodes
+COPY --chown=steam:steam . garrysmod/gamemodes/$PROJECT/packages/flux
+COPY --from=gmsv_file --chown=steam:steam /gmsv_file garrysmod/gamemodes/$PROJECT/packages/gmsv_file
+COPY --chown=steam:steam packages/fontawesome/content/ garrysmod/gamemodes/$PROJECT/content/
 
 # Flux writes generated files into lua/_flux, but cannot create the folder on
 # first boot. The server keeps its SQLite database in garrysmod/sv.db; the link
@@ -77,7 +77,7 @@ VOLUME /home/steam/sqlite
 
 EXPOSE 27015/udp 27015/tcp
 
-# The server always starts the schema of the image. The arguments after the image
+# The server always starts the project of the image. The arguments after the image
 # name in "docker run" replace the CMD.
-ENTRYPOINT ["/bin/sh", "-c", "exec ./srcds_run_x64 +gamemode \"$FLUX_SCHEMA\" \"$@\"", "srcds_run_x64"]
+ENTRYPOINT ["/bin/sh", "-c", "exec ./srcds_run_x64 +gamemode \"$FLUX_PROJECT\" \"$@\"", "srcds_run_x64"]
 CMD ["+map", "gm_construct", "+maxplayers", "64", "-tickrate", "30"]

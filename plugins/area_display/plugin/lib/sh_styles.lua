@@ -16,7 +16,7 @@ AreaDisplay.default_style = 'fade'
 -- from shared code, so that the server accepts it from the Area Tool. Registering an ID again
 -- replaces the style.
 -- ```
--- local style = { name = 'my_schema.area_styles.corner' }
+-- local style = { name = 'my_project.area_styles.corner' }
 --
 -- if CLIENT then
 --   function style:draw(display, alpha, scrw, scrh, offset)

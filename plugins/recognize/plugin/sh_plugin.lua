@@ -36,7 +36,7 @@
 
 PLUGIN:set_global('Recognition')
 
---- The longest name a character can introduce themselves under, in characters. A schema
+--- The longest name a character can introduce themselves under, in characters. A project
 -- may change it.
 Recognition.max_name_length = Recognition.max_name_length or 64
 

@@ -37,7 +37,7 @@
 --
 -- Players see the time and the date in the top right corner of the tab menu. In their client
 -- settings they can hide that clock and switch it to the 12-hour format; the
--- `ShouldDrawGameTime` hook lets a schema hide it, and the `PaintGameTimeClock` theme hook
+-- `ShouldDrawGameTime` hook lets a project hide it, and the `PaintGameTimeClock` theme hook
 -- lets a theme draw it.
 -- @module [GameTime]
 

@@ -41,7 +41,7 @@ const is_dragging = dragndrop.IsDragging
 
 mod 'Hotbar'
 
---- The key that drops the hovered item into the world. A plugin or the schema may set another
+--- The key that drops the hovered item into the world. A plugin or the project may set another
 -- `KEY_` code on the client.
 Hotbar.drop_key = Hotbar.drop_key or KEY_Q
 

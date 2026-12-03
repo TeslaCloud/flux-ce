@@ -1,9 +1,9 @@
---- The Plugins page of the Help tab: the schema, then every plugin with its author and its
+--- The Plugins page of the Help tab: the project, then every plugin with its author and its
 -- description.
 
 local card_style = { padding = { 8, 12 }, gap = 2, background = 'surface_raised', radius = 6 }
 
---- The card of the schema or of a plugin.
+--- The card of the project or of a plugin.
 -- @param props [Map name (String), author (String), description (String)]
 -- @return [Map the element]
 local function PluginCard(props)
@@ -22,14 +22,14 @@ return function(_props)
   local plugins = {}
 
   for path, plugin in SortedPairsByMemberValue(Plugin.all(), 'author') do
-    if istable(plugin) and !plugin:is_schema() then
+    if istable(plugin) and !plugin:is_project() then
       plugins[#plugins + 1] = { path = path, plugin = plugin }
     end
   end
 
   return <view style={{ gap = 8 }}>
-    <text style={{ font = 'menu_large' }}>{t'ui.help.plugins.schema'}</text>
-    <PluginCard name={SCHEMA:get_name()} author={SCHEMA:get_author()} />
+    <text style={{ font = 'menu_large' }}>{t'ui.help.plugins.project'}</text>
+    <PluginCard name={PROJECT:get_name()} author={PROJECT:get_author()} />
     <text style={{ font = 'menu_large', margin_top = 4 }}>{t'ui.help.plugins.title'}</text>
     {Lumen.map(plugins, function(entry)
       return <PluginCard key={entry.path} name={entry.plugin.name} author={entry.plugin.author}

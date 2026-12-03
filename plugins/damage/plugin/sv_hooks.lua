@@ -2,7 +2,7 @@
 -- `ResolvePlayerDamage`, `PrePlayerTakeDamage` and `PostPlayerTakeDamage` hooks around it,
 -- and drive the health regeneration, the drowning and the logs.
 -- The handlers of GMod's damage hooks change the damage in place and return nothing, so the
--- handlers of the schema, of other plugins and of the gamemode still run after them. The
+-- handlers of the project, of other plugins and of the gamemode still run after them. The
 -- exceptions are damage blocked through `ResolvePlayerDamage`, damage canceled through
 -- `PrePlayerTakeDamage` and damage that `Ragdoll:hits_hidden_body` refuses, which are blocked
 -- for everyone.
@@ -98,7 +98,7 @@ function Damage:EntityTakeDamage(entity, damage_info)
   -- Change `damage_info` in place to adjust the damage, or return false to cancel it.
   -- Runs from the Damage plugin's `EntityTakeDamage` handler, after `ResolvePlayerDamage`
   -- and the hit location and fall damage multipliers. The `EntityTakeDamage` handlers of the
-  -- schema and of the plugins loaded after this one run later and may still change or block
+  -- project and of the plugins loaded after this one run later and may still change or block
   -- the damage; use `PostPlayerTakeDamage` for what was dealt in the end.
   -- @param victim [Player The player about to take the damage]
   -- @param damage_info [CTakeDamageInfo The damage being dealt]

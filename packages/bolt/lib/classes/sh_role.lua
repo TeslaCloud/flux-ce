@@ -6,7 +6,7 @@
 -- actions with `can`, `cannot` and `allow_anything`; see `Role:register`. The role files are
 -- what decides which permissions each role has by default. A role file whose ID is already
 -- registered adds its permissions to that role (and to the roles based on it) instead of
--- defining a new one, so that a plugin or schema can give the existing roles the permissions
+-- defining a new one, so that a plugin or project can give the existing roles the permissions
 -- of its own commands. The actions that a role's own files allow or deny stay as they are
 -- when a base role gets new permissions (`own_permissions`, see `Role:set_own`), and the
 -- fields that a role file assigns are kept when the role inherits the others from its base

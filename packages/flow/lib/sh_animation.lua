@@ -1,5 +1,5 @@
 --- Animations for player models that are not built on the player animation set of Garry's Mod,
--- such as the NPC models that roleplay schemas use for their characters. Every such model is
+-- such as the NPC models that roleplay projects use for their characters. Every such model is
 -- assigned a model class with `Flux.Anim:set_model_class`, and every class has an animation
 -- table, registered with `Flux.Anim:register`, that maps movement states and weapon hold types
 -- to the activities or sequences of that kind of model. 'player' (the male citizen animations)

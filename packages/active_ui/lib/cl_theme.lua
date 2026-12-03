@@ -1,9 +1,9 @@
 --- Themes control how the Flux interface looks. A theme is a `ThemeBase` object that holds
 -- named colors, fonts, sounds, materials and options (sizes, positions and other values),
 -- callbacks that create panels, and overrides for the 'Flux' Derma skin. Themes are defined in
--- the `themes` folder of the schema or of a plugin, where every file gets a `THEME` table to
+-- the `themes` folder of the project or of a plugin, where every file gets a `THEME` table to
 -- fill in, and can name a `parent` theme to inherit from; 'factory' is the base theme that
--- ships with Flux. One theme is active at a time: the `default_theme` of the schema, or
+-- ships with Flux. One theme is active at a time: the `default_theme` of the project, or
 -- 'factory', is loaded once the local player has been initialized, and it is loaded again when
 -- the code is refreshed.
 --
@@ -414,10 +414,10 @@ function Theme.initialized()
   return Theme.has_initialized == true
 end
 
---- Loads the default theme of the schema, or the 'factory' theme if the schema has none, and
+--- Loads the default theme of the project, or the 'factory' theme if the project has none, and
 -- marks the theme library as initialized. Called by the `Theme` hook handlers once the
 -- local player has been initialized.
 function Theme.load_default()
-  Theme.load_theme((SCHEMA and SCHEMA.default_theme) or 'factory')
+  Theme.load_theme((PROJECT and PROJECT.default_theme) or 'factory')
   Theme.has_initialized = true
 end

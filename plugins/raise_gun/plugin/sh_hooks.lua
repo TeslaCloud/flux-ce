@@ -2,9 +2,9 @@
 -- raised animations and the lookup of the items that give weapons.
 
 --- Forgets which items give which weapons and what the weapons make of their raised state,
--- so that both are looked up again among the items of the schema and the plugins that have
+-- so that both are looked up again among the items of the project and the plugins that have
 -- just been loaded.
-function RaiseGun:SchemaLoaded()
+function RaiseGun:ProjectLoaded()
   self.weapon_items = {}
   self.fixed_state_generation += 1
 end

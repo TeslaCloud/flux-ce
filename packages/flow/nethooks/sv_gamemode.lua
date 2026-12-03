@@ -1,5 +1,5 @@
 --- Server-side receivers of the gamemode's network messages: the client's reports that it
--- has included the schema and created its local player (which run `PlayerSchemaLoaded`
+-- has included the project's code and created its local player (which run `PlayerProjectLoaded`
 -- and `PlayerInitialized`, once for each player) and the client's language, which is
 -- applied at most once a second: a report that comes sooner is applied when the second
 -- has passed, unless a later one replaces it.
@@ -7,16 +7,16 @@
 local IsValid = IsValid
 local CurTime = CurTime
 
-Cable.receive('fl_client_included_schema', function(actor)
-  if actor.fl_schema_loaded then return end
+Cable.receive('fl_client_included_project', function(actor)
+  if actor.fl_project_loaded then return end
 
-  actor.fl_schema_loaded = true
+  actor.fl_project_loaded = true
 
   --- Called on the server when the client of a player reports that it has included the
-  -- schema files, once for each player. `ClientSchemaLoaded` is its client-side
+  -- project's code, once for each player. `ClientProjectLoaded` is its client-side
   -- counterpart.
-  -- @param actor [Player The player whose client has loaded the schema]
-  hook.Run('PlayerSchemaLoaded', actor)
+  -- @param actor [Player The player whose client has loaded the project's code]
+  hook.Run('PlayerProjectLoaded', actor)
 end)
 
 Cable.receive('fl_player_created', function(actor)

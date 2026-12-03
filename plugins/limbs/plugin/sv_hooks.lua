@@ -1,7 +1,7 @@
 --- Server-side hooks of the Limbs plugin: they watch the damage that players take and turn
 -- it into limb damage, reset the limbs of players who die and let limbs recover over time.
 -- None of the damage handlers returns a value or changes the damage, so they work alongside
--- the damage handlers of the schema and of other plugins. The hit location comes from the
+-- the damage handlers of the project and of other plugins. The hit location comes from the
 -- `PostPlayerTakeDamage` hook of the Damage plugin, which carries it.
 
 local tick_count = engine.TickCount

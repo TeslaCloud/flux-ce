@@ -19,7 +19,7 @@
 -- over voice chat, cannot switch characters and has no weapons, as nobody on the ground
 -- has. With the `ragdoll_knockout_on_damage` config a melee hit (DMG_CLUB) that leaves a
 -- player at or below `ragdoll_knockout_health` knocks them out for
--- `ragdoll_knockout_time` seconds, so a schema only has to turn it on. The hooks
+-- `ragdoll_knockout_time` seconds, so a project only has to turn it on. The hooks
 -- `PlayerCanKnockOut`, `PlayerKnockedOut` and `PlayerWokeUp` go with it, and
 -- `Player:get_knockout_remaining` tells HUDs how long the player stays out.
 --

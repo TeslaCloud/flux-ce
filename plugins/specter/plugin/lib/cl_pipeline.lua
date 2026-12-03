@@ -6,7 +6,7 @@
 -- list of tables with the same fields in `passes`, drawn in that order. The fields of a pass:
 --
 -- * `shader`: the id of a Shadow shader (`'specter/grade'`, `'<namespace>/<name>'` of a plugin
---   or a schema), or a function `(effect, values)` that returns the id, or nil for no shader at
+--   or a project), or a function `(effect, values)` that returns the id, or nil for no shader at
 --   the moment. The function is called when the final values are computed, which happens on a
 --   frame only while something changes or fades, so that a pass switches between variants of
 --   its shader. A pass with a shader is drawn with

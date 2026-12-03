@@ -17,7 +17,7 @@
 -- who may trade.
 --
 -- A vendor can be limited to factions: a customer then needs one of the listed factions. A
--- schema restricts vendors further through the `PlayerCanUseVendor` hook. The vendor says a
+-- project restricts vendors further through the `PlayerCanUseVendor` hook. The vendor says a
 -- few phrases to its customer in the chat, each of which can be replaced in the editor.
 -- Their IDs are listed in `Vendors.phrases`: 'greeting' when the trade panel opens, 'refuse'
 -- when the customer may not trade, 'no_money' when the customer cannot afford an item,

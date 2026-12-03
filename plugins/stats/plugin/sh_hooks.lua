@@ -5,7 +5,7 @@
 -- `stats_determination_pain` config for every level of the player's determination, and
 -- strengthens them for every level below zero. Movement is predicted, which is why this
 -- handler is shared: both realms read the same networked level and config.
--- Returning a strength keeps the handlers of the schema and of the plugins loaded later
+-- Returning a strength keeps the handlers of the project and of the plugins loaded later
 -- from being asked, so nothing is returned for a player whose determination changes
 -- nothing.
 -- @param target [Player player the effect applies to]

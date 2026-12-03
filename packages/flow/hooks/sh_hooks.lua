@@ -4,10 +4,10 @@
 -- spawning props against the Flux permissions, play the animations defined by the
 -- `Flux.Anim` tables, draw the HUD and save the data. While doing so they run Flux's own
 -- hooks (`PlayerInitialized`, `PostPlayerSpawn`, `PlayerThink`, `LazyTick`, `HUDPaintAlive`
--- and so on, listed on the Hooks page), which are what plugins and schemas are meant to
+-- and so on, listed on the Hooks page), which are what plugins and projects are meant to
 -- implement instead of overriding the `GM` functions.
 --
--- Plugin and schema handlers of a hook are called before the handlers added with
+-- Plugin and project handlers of a hook are called before the handlers added with
 -- `hook.Add` and before the `GM` handler. The first handler that returns a non-nil value
 -- ends the call, so the remaining handlers, including the gamemode's, do not run: only
 -- return a value from a handler when the hook's documentation gives it a meaning. Hooks
@@ -66,11 +66,11 @@ function GM:Initialize()
 end
 
 --- Returns the gamemode name shown in the server browser: name_override if it is a string,
--- otherwise 'FL - ' followed by the schema name.
+-- otherwise 'FL - ' followed by the project name.
 -- @return [String]
 function GM:GetGameDescription()
   local name_override = self.name_override
-  return isstring(name_override) and name_override or 'FL - '..Flux.get_schema_name()
+  return isstring(name_override) and name_override or 'FL - '..Flux.get_project_name()
 end
 
 --- Does nothing, which disables the default ear grab animation while chatting.

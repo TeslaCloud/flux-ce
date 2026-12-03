@@ -6,7 +6,7 @@
 -- through the PluginIncludeFolder hook. It is part of the lib folder of the Stats plugin,
 -- which Flux includes before the other folders of the plugin and before its sh_plugin.lua, so
 -- the attributes folder of the Stats plugin is loaded this way too, as are those of the
--- plugins and the schema that load after it.
+-- plugins and the project that load after it.
 --
 -- What a character has of an attribute is kept in an `Attribute` record: a level and any
 -- number of boosts. A level changes only when it is set, by staff or by the code of a

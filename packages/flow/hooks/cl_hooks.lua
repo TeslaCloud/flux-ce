@@ -141,7 +141,7 @@ function GM:HUDDrawScoreBoard()
   -- the local player has been initialized; until then the loading screen is always drawn.
   -- @return [Boolean Return true to keep drawing the loading screen]
   if !IsValid(PLAYER) or !PLAYER:has_initialized() or hook.Run('ShouldDrawLoadingScreen') then
-    local text = t'ui.hud.loading.schema'
+    local text = t'ui.hud.loading.project'
     local percentage = 80
 
     if !Flux.local_player_created then

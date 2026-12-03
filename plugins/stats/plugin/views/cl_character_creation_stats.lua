@@ -72,7 +72,7 @@ function PANEL:PaintOver(w, h)
   local font = get_font('text_normal_large')
   local text_w, text_h = util.text_size(text, font)
   surface.DisableClipping(true)
-    draw.SimpleText(text, font, w - text_w, h - text_h, Theme.get_color('schema_text'))
+    draw.SimpleText(text, font, w - text_w, h - text_h, Theme.get_color('project_text'))
   surface.DisableClipping(false)
 end
 

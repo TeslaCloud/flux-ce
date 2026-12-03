@@ -6,7 +6,7 @@
 -- PluginIncludeFolder hook. It is part of the lib folder of the Stats plugin, which Flux
 -- includes before the other folders of the plugin and before its sh_plugin.lua, so the skills
 -- folder of the Stats plugin is loaded this way too, as are those of the plugins and the
--- schema that load after it. `SkillBase` is defined by lib/classes/sh_skill.lua, which Flux
+-- project that load after it. `SkillBase` is defined by lib/classes/sh_skill.lua, which Flux
 -- includes after this file but before the skills folder of any plugin.
 --
 -- What a character has of a skill is kept in a `Skill` record: its rank, from 0 to the `max`

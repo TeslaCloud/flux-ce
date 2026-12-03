@@ -5,7 +5,7 @@ en:
       desc: Cinematics plugin configuration
       intro:
         name: Character Intro
-        desc: Show the name and the description of the schema between cinematic bars when a player loads a character for the first time after joining.
+        desc: Show the name and the description of the project between cinematic bars when a player loads a character for the first time after joining.
   ui:
     hud:
       cinematics:

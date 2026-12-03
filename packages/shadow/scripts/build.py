@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Compiles the shaders of an owner (a plugin, a schema, a package or Shadow itself) and writes
+"""Compiles the shaders of an owner (a plugin, a project, a package or Shadow itself) and writes
 the Lua file that delivers them to the clients.
 
     build.py                      Shadow: shaders/ to lib/cl_shaders.lua, namespace shadow
     build.py plugins/specter      a plugin: shaders/ to plugin/lib/cl_shaders.lua, namespace
                                   the plugin id (the name of the folder)
-    build.py ~/code/hl2rp         a schema checkout: shaders/ to schema/lib/cl_shaders.lua,
-                                  namespace the schema id (the <id>.txt next to <id>.yml)
+    build.py ~/code/hl2rp         a project checkout: shaders/ to project/lib/cl_shaders.lua,
+                                  namespace the project id (the <id>.txt next to <id>.yml)
     build.py packages/foo         a package: shaders/ to lib/cl_shaders.lua, namespace the
                                   name of the folder
     build.py [owner] --shaders DIR --output FILE --namespace ID
@@ -465,7 +465,7 @@ def read_vcs(data):
     return payload[8:]
 
 
-def schema_id(root):
+def project_id(root):
     for game_file in sorted(root.glob('*.txt')):
         if (root / (game_file.stem + '.yml')).is_file():
             return game_file.stem
@@ -497,9 +497,9 @@ def resolve_owner(arguments):
         if (root / 'plugin').is_dir():
             output, namespace = root / 'plugin' / 'lib' / 'cl_shaders.lua', root.resolve().name
             title = 'the `%s` plugin' % namespace
-        elif (root / 'schema').is_dir():
-            output, namespace = root / 'schema' / 'lib' / 'cl_shaders.lua', schema_id(root)
-            title = 'the `%s` schema' % namespace
+        elif (root / 'project').is_dir():
+            output, namespace = root / 'project' / 'lib' / 'cl_shaders.lua', project_id(root)
+            title = 'the `%s` project' % namespace
         elif (root / 'packagespec.lua').is_file():
             output, namespace, module = root / 'lib' / 'cl_shaders.lua', root.resolve().name, package_global(root)
             title = ('the %s package' % module) if module else ('the `%s` package' % namespace)
@@ -509,7 +509,7 @@ def resolve_owner(arguments):
     namespace = arguments.namespace or namespace
 
     if shaders is None or output is None or namespace is None:
-        fail('%s is neither a plugin, a schema checkout nor a package; give --shaders, --output and --namespace'
+        fail('%s is neither a plugin, a project checkout nor a package; give --shaders, --output and --namespace'
              % (root if root is not None else 'no owner'))
 
     if not NAMESPACE.fullmatch(namespace):
@@ -615,8 +615,8 @@ def build(shaders, namespace, title, origin, module):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Compiles the shaders of a plugin, a schema or a package.')
-    parser.add_argument('owner', nargs='?', help='plugin folder, schema checkout or package folder; Shadow without')
+    parser = argparse.ArgumentParser(description='Compiles the shaders of a plugin, a project or a package.')
+    parser.add_argument('owner', nargs='?', help='plugin folder, project checkout or package folder; Shadow without')
     parser.add_argument('--shaders', help='folder of the sources (default: <owner>/shaders)')
     parser.add_argument('--output', help='generated Lua file (default: from the layout of the owner)')
     parser.add_argument('--namespace', help='namespace of the shaders (default: the id of the owner)')

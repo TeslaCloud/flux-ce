@@ -8,7 +8,7 @@ en:
         desc: "How many seconds pass between two hints, rounded up to whole minutes. Set to 0 to show no hints automatically."
   hint:
     forums:
-      You can visit the TeslaCloud forums to get support, download schemas and
+      You can visit the TeslaCloud forums to get support, download projects and
       chat with fellow Flux users!
     hints: These hints can be turned off in the Settings tab of the menu.
     tab: "Press the 'Show Scoreboard' key (default: TAB) to open Flux's menu."

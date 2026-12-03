@@ -119,7 +119,7 @@ local function assign_rank_model_classes(faction_table)
 end
 
 --- Checks the definitions of the factions and species once all of them have been registered,
--- since the species and factions folders of plugins and the schema load in no fixed order:
+-- since the species and factions folders of plugins and the project load in no fixed order:
 -- warns about a faction whose species is not registered, a faction with an NPC relation
 -- that is not a disposition and a species whose default_faction is not a registered faction
 -- of that species, and assigns the animation classes of the rank models. The plugin calls it

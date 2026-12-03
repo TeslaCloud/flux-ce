@@ -138,7 +138,7 @@ end
 -- player are known; those of other players read as healthy.
 -- ```
 -- if Limbs:get_damage(target, 'right_arm') >= 75 then
---   target:notify('my_schema.cannot_lift')
+--   target:notify('my_project.cannot_lift')
 -- end
 -- ```
 -- @param target [Player]

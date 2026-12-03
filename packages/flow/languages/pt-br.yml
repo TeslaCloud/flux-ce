@@ -115,7 +115,7 @@ pt-br:
       loading:
         local_player: Preparando a sequência de carregamento, aguarde...
         player_object: Esperando a criação do jogador local, aguarde...
-        schema: Carregando o schema e os plugins, aguarde...
+        project: Carregando o projeto e os plugins, aguarde...
       player_message:
         died: VOCÊ MORREU
         respawn:
@@ -130,7 +130,7 @@ pt-br:
         uncategorized: Outros
       plugins:
         title: Plugins
-        schema: Schema
+        project: Projeto
       credits:
         title: Créditos
     scoreboard:

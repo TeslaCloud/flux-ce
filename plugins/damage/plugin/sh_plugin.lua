@@ -6,7 +6,7 @@
 -- Hits are multiplied by hit location (`damage_scale_head`, `damage_scale_chest`,
 -- `damage_scale_stomach`, `damage_scale_arms`, `damage_scale_legs`), the hits on NPCs too
 -- while `damage_scale_npcs` is on, and falls by `damage_scale_fall`. The multipliers are
--- applied to the damage in place, on top of whatever the gamemode, the schema and other
+-- applied to the damage in place, on top of whatever the gamemode, the project and other
 -- plugins do in their own `ScalePlayerDamage`, `ScaleNPCDamage`, `GetPlayerFallDamage` and
 -- `EntityTakeDamage` handlers: the handlers of the plugin return nothing, so the others still
 -- run. `damage_health_regen` slowly heals hurt players, `damage_drowning` hurts players who stay under
@@ -20,7 +20,7 @@
 -- `Damage:get_limb_name` the phrase of its name. On the server, `Damage:get_hitgroup` tells
 -- where a player or an NPC has been hit by the damage being processed and
 -- `Damage:get_damage_scale` what the `ScalePlayerDamage` or `ScaleNPCDamage` handlers of the
--- plugin, of the plugins loaded after it, of the schema and of the gamemode have multiplied
+-- plugin, of the plugins loaded after it, of the project and of the gamemode have multiplied
 -- that hit by.
 --
 -- Other plugins take part through hooks. `AdjustEntityDamageScale` multiplies the hits on

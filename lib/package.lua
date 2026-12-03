@@ -5,7 +5,7 @@
 -- Individual packages are represented by PackageInstance objects.
 --
 -- Packages are looked up in an ordered list of search paths: the `packages` folder of the
--- project (the schema's gamemode folder), then `_flux/packages/`. A package that has a
+-- project (its gamemode folder), then `_flux/packages/`. A package that has a
 -- `packages` folder of its own, such as a development checkout of Flux, appends it to the list
 -- when it is included, so top-level packages win over nested ones. Clients find packages
 -- through the metadata the server sends them. The server registers the migrations of every
@@ -57,7 +57,7 @@ end
 -- A field may be given in its plural form, such as `authors` or `files`, and is stored under
 -- the singular one. Once the globals are set up, the dependencies are included, unless the
 -- specification is only being read (see `Package:read`). A package without a `global`, such
--- as the project manifest of a schema, creates none. The version requirement of a dependency
+-- as the project's own package, creates none. The version requirement of a dependency
 -- (`'~> 0.9'` below) is checked by fpkg when it installs the packages; at runtime only the
 -- name counts.
 -- ```
@@ -206,15 +206,16 @@ end
 
 local pending_migrations = {}
 
---- Registers the migrations in the `migrations` folder of a package, a plugin or the schema with
--- the 'migrations' pipeline, which installs them into the schema's `db/migrate` folder (see
--- `ActiveRecord::MigrationContext`). The server registers the folder of every package once the
--- package is in, and of every plugin and the schema as it includes their extra folders; fpkg's
--- tasks register the same folders in the same order (see `lib/tasks.lua`). The folders given
--- before ActiveRecord has registered the pipeline are kept and registered, in the order they
--- were given, as soon as it has. Does nothing for a folder without migrations.
+--- Registers the migrations in the `migrations` folder of a package, a plugin or the project's
+-- `project/` folder with the 'migrations' pipeline, which installs them into the project's
+-- `db/migrate` folder (see `ActiveRecord::MigrationContext`). The server registers the folder
+-- of every package once the package is in, and of every plugin and of the project's `project/`
+-- folder as it includes their extra folders; fpkg's tasks register the same folders in the
+-- same order (see `lib/tasks.lua`). The folders given before ActiveRecord has registered the
+-- pipeline are kept and registered, in the order they were given, as soon as it has. Does
+-- nothing for a folder without migrations.
 -- @realm [server]
--- @param folder [String folder of the package, plugin or schema, relative to the LUA search path]
+-- @param folder [String folder of the package, plugin or project, relative to the LUA search path]
 function Package:add_migrations(folder)
   pending_migrations[#pending_migrations + 1] = folder:ensure_end('/')..'migrations/'
 

@@ -5,7 +5,7 @@ es:
       desc: Configuración del plugin de cinemáticas
       intro:
         name: Introducción del personaje
-        desc: Muestra el nombre y la descripción del schema entre franjas cinematográficas cuando un jugador carga un personaje por primera vez tras conectarse.
+        desc: Muestra el nombre y la descripción del proyecto entre franjas cinematográficas cuando un jugador carga un personaje por primera vez tras conectarse.
   ui:
     hud:
       cinematics:

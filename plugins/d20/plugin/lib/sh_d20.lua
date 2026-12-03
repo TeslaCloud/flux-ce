@@ -50,7 +50,7 @@ end
 
 --- Checks whether a player attacks from a distance with the weapon they hold. The weapon
 -- item decides when it has a `weapon_type` that is `WEAPON_RANGED` or `WEAPON_MELEE` (enums
--- that a schema may define); otherwise a weapon that uses primary ammo is ranged and any
+-- that a project may define); otherwise a weapon that uses primary ammo is ranged and any
 -- other weapon, or no weapon at all, is melee.
 -- @param attacker [Player]
 -- @return [Boolean true for a ranged attack, false for a melee attack]

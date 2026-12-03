@@ -134,27 +134,27 @@ function Cinematics:get_current()
   return self.current
 end
 
---- Builds the intro cinematic out of the name, the description and the author of the schema
+--- Builds the intro cinematic out of the name, the description and the author of the project
 -- and queues it, unless the `GetCinematicIntroInfo` hook suppresses it.
 -- @param char_id=nil [Number ID of the character that has been loaded, passed on to the hook]
 -- @return [Map the queued cinematic, or nil if the intro has been suppressed or has no text]
 function Cinematics:play_intro(char_id)
   local intro = {
-    title = SCHEMA:get_name(),
-    subtitle = SCHEMA:get_description(),
+    title = PROJECT:get_name(),
+    subtitle = PROJECT:get_description(),
     text = 'ui.hud.cinematics.intro_credits',
-    arguments = { author = SCHEMA:get_author() },
+    arguments = { author = PROJECT:get_author() },
     duration = defaults.intro_duration,
     delay = defaults.intro_delay
   }
 
   --- Called on the client before the intro cinematic is queued, which happens when the local
   -- player loads a character for the first time since joining (unless the 'cinematics_intro'
-  -- config is off) and whenever `Cinematics:play_intro` is called. Lets a schema change,
+  -- config is off) and whenever `Cinematics:play_intro` is called. Lets a project change,
   -- replace or suppress the intro.
   -- @param intro [Map the cinematic about to be queued, with the fields that `Cinematics:add`
-  --   takes: title (name of the schema), subtitle (description of the schema), text (the
-  --   credits phrase), arguments (author of the schema for the phrase), duration and delay.
+  --   takes: title (name of the project), subtitle (description of the project), text (the
+  --   credits phrase), arguments (author of the project for the phrase), duration and delay.
   --   Handlers may change it in place]
   -- @param char_id [Number ID of the character that has been loaded, nil if the intro is
   --   played on request]

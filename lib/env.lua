@@ -3,7 +3,7 @@
 -- as a task of fpkg.
 -- `lib/start.lua` includes this file first. On the first boot it reads `FLUX_ENV` from the
 -- first file that exists of `config/environment.local.lua` and `config/environment.lua` of the
--- schema's gamemode folder and `config/environment.lua` of the Flux package (see
+-- project's folder and `config/environment.lua` of the Flux package (see
 -- `find_config_file`), and falls back to 'development' when the file returns nothing; in a task
 -- the `--env` flag of fpkg wins over the file. Any name other than 'development', 'production'
 -- and 'test' stops the boot with an error. `FLUX_ENV_PATH` holds the path of that file, and
@@ -68,9 +68,9 @@ if !add_client_env then
 end
 
 --- Finds a configuration file. The server's own config lives in the `config` folder of the
--- schema's gamemode and replaces the file that ships with Flux, file by file: the first that
--- exists of `<name>.local.<ext>` and `<name>.<ext>` there is used, else the file of the same
--- name in the `config` folder of the Flux package.
+-- project and replaces the file that ships with Flux, file by file: the first that exists of
+-- `<name>.local.<ext>` and `<name>.<ext>` there is used, else the file of the same name in the
+-- `config` folder of the Flux package.
 -- ```
 -- find_config_file('environment.lua', 'LUA') -- 'hl2rp/config/environment.lua'
 -- ```

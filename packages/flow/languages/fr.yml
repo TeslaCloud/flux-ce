@@ -115,7 +115,7 @@ fr:
       loading:
         local_player: "Préparation du chargement, veuillez patienter..."
         player_object: "En attente de la création du joueur local, veuillez patienter..."
-        schema: "Chargement du schéma et des plugins, veuillez patienter..."
+        project: "Chargement du projet et des plugins, veuillez patienter..."
       player_message:
         died: "VOUS ÊTES MORT"
         respawn:
@@ -130,7 +130,7 @@ fr:
         uncategorized: "Autres"
       plugins:
         title: "Plugins"
-        schema: "Schéma"
+        project: "Projet"
       credits:
         title: "Crédits"
     scoreboard:

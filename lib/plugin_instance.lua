@@ -1,7 +1,7 @@
---- PluginInstance is the object that represents a single plugin, or the schema.
+--- PluginInstance is the object that represents a single plugin, or the project.
 -- `Plugin.include` creates one for every plugin with the info from its `plugin.yml` and
--- exposes it as the `PLUGIN` global while the plugin's files are included; the schema's
--- instance is the `SCHEMA` global. The functions a plugin defines on this object become its
+-- exposes it as the `PLUGIN` global while the plugin's files are included; the project's
+-- instance is the `PROJECT` global. The functions a plugin defines on this object become its
 -- hook handlers once it is registered. The setters are meant to be called from the plugin's
 -- main file, and `PluginInstance:set_global` gives the plugin a global name of its own.
 
@@ -101,10 +101,10 @@ function PluginInstance:set_global(alias)
   end
 end
 
---- Checks whether this plugin object is the schema.
--- @return [Boolean true for the schema, nil for regular plugins]
-function PluginInstance:is_schema()
-  return self._is_schema
+--- Checks whether this plugin object is the project.
+-- @return [Boolean true for the project, nil for regular plugins]
+function PluginInstance:is_project()
+  return self._is_project
 end
 
 --- Converts the plugin to a string of the form '#<Plugin:name>'.

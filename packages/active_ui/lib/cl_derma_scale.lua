@@ -11,7 +11,7 @@
 --   'DebugFixed', 'DebugFixedSmall', 'BudgetLabel', 'ChatFont' and the spawn menu's
 --   'ContentHeader') are created again at the scaled size from the `RegisterFonts` hook, with
 --   the families and weights of Garry's Mod's own definitions, so they follow the same rebuilds
---   as the Flux fonts (load, schema load and resolution change).
+--   as the Flux fonts (load, project load and resolution change).
 -- * The sizes that the stock panel classes hardcode in their `Init`, `PerformLayout` and setup
 --   methods are patched on the class tables: `DermaScale.after` wraps a method and re-applies
 --   the scaled sizes once the original has run, `DermaScale.replace` swaps a method whose body

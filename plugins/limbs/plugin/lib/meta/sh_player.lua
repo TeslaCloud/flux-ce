@@ -8,7 +8,7 @@ local player_meta = FindMetaTable('Player')
 -- player are known.
 -- ```
 -- if actor:get_limb_damage('left_leg') > 50 then
---   actor:notify('my_schema.cannot_climb')
+--   actor:notify('my_project.cannot_climb')
 -- end
 -- ```
 -- @param limb [String limb ID: 'head', 'chest', 'stomach', 'left_arm', 'right_arm',

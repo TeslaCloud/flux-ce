@@ -1,5 +1,5 @@
 --- Client side of the interface hooks: the `GM` handlers that make Derma use the Flux skin,
--- create the fonts once the schema has loaded, create them again and reload the theme when the
+-- create the fonts once the project has loaded, create them again and reload the theme when the
 -- screen resolution changes, open the tab menu in place of the scoreboard, fill the tab menu
 -- and the player menu of the scoreboard, center the panels of the tab menu and flash the game
 -- window when the intro appears.
@@ -7,8 +7,8 @@
 local IsValid = IsValid
 local CurTime = CurTime
 
---- Creates the fonts once the schema has been loaded on the client.
-function GM:ClientSchemaLoaded()
+--- Creates the fonts once the project has been loaded on the client.
+function GM:ClientProjectLoaded()
   Font.create_fonts()
 end
 

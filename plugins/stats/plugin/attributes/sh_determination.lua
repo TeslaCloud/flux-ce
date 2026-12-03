@@ -2,7 +2,7 @@
 -- a new character picks at most 3 (superb). The level is the modifier it adds to a roll.
 -- Every level weakens the slowdown, the lower jumps and the aim drift that hurt limbs cause
 -- by the `stats_determination_pain` config. Levels below zero strengthen them.
--- The icon is a FontAwesome one, as the content of the schema has no image for this stat.
+-- The icon is a FontAwesome one, as the content of the project has no image for this stat.
 
 ATTRIBUTE.name = 'attribute.determination.title'
 ATTRIBUTE.description = 'attribute.determination.description'

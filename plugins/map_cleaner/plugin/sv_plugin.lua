@@ -173,7 +173,7 @@ function MapCleaner:clean()
 
   --- Called on the server after the map has been cleaned, that is when the framework loads its data
   -- and after every map cleanup. The removed entities are still being deleted by the engine
-  -- at this point and are gone on the next tick. A schema can use it to put its own
+  -- at this point and are gone on the next tick. A project can use it to put its own
   -- entities in place of what was removed.
   -- @param count [Number How many entities have been removed]
   hook.Run('MapCleaned', count)

@@ -7,7 +7,7 @@
 -- `ActiveRecord::Base#preload`.
 --
 -- The tables are described by migrations (`ActiveRecord::Migration`): files in the
--- schema's `db/migrate/` folder that change the database through the schema statements
+-- project's `db/migrate/` folder that change the database through the schema statements
 -- (`create_table`, `add_column`, `add_index` and so on). Pending migrations are run when
 -- the server starts, through the `flux db:*` console commands, or from the shell without the
 -- server through fpkg's tasks (`fpkg db:migrate`, see the package's `taskspec.lua`), all of

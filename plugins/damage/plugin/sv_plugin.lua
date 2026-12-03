@@ -154,7 +154,7 @@ function Damage:scale_hit(victim, hitgroup, damage_info)
     end
   end
 
-  --- Lets plugins and the schema multiply the damage of a bullet or melee hit on a player
+  --- Lets plugins and the project multiply the damage of a bullet or melee hit on a player
   -- or an NPC by its location. Called on the server from the Damage plugin's
   -- `ScalePlayerDamage` and `ScaleNPCDamage` handlers, after the 'damage_scale_' configs
   -- have been applied. Scale the damage in place. Like every multiplier of the
@@ -234,7 +234,7 @@ end
 
 --- Returns the hit location multiplier of the damage event that a player or an NPC is
 -- taking: every multiplier that the `ScalePlayerDamage` or `ScaleNPCDamage` handlers of the
--- plugin, of the plugins loaded after it, of the schema and of the gamemode have applied to
+-- plugin, of the plugins loaded after it, of the project and of the gamemode have applied to
 -- the hits of the event, the 'damage_scale_' configs and the `AdjustEntityDamageScale` hook
 -- included. A handler of `ResolvePlayerDamage` or of `EntityTakeDamage` that replaces the
 -- amount of the damage applies it to the amount it sets. Only meaningful inside of those

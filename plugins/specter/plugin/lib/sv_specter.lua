@@ -17,7 +17,7 @@
 -- are sent as they are and clamped by the client.
 --
 -- A 'specter_look' config that names a look that is not registered is reported on the server
--- console once every plugin and the schema have loaded, and again whenever it is set to such a
+-- console once every plugin and the project have loaded, and again whenever it is set to such a
 -- look; clients keep it and apply the look if and when one of that id is registered on their side.
 
 if !Specter then
@@ -146,7 +146,7 @@ function Specter:set_look_for(targets, id, fade)
 end
 
 --- Reports on the server console that the 'specter_look' config names a look that is not
--- registered, if it does. Called once every plugin and the schema have loaded, and when the
+-- registered, if it does. Called once every plugin and the project have loaded, and when the
 -- config is set afterward.
 function Specter:check_look_config()
   local id = Config.get('specter_look', 'none')

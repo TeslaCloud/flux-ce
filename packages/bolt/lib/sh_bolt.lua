@@ -122,7 +122,7 @@ end
 -- never replaced. A role that is stored is also registered as a usergroup of CAMI, see
 -- `Bolt:register_cami_usergroup`. Does nothing unless id is a string.
 -- ```
--- -- A schema plugin's roles/sh_user.lua: lets every player run the plugin's Report command.
+-- -- A project plugin's roles/sh_user.lua: lets every player run the plugin's Report command.
 -- function ROLE:define_permissions()
 --   can 'report'
 -- end

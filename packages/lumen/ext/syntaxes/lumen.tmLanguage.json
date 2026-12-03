@@ -165,7 +165,7 @@
         },
         {
           "name": "variable.language.realm.lumen",
-          "match": "\\b(?:CLIENT|SERVER|PLAYER|SCHEMA|PLUGIN|THEME|PANEL|GM|GAMEMODE)\\b"
+          "match": "\\b(?:CLIENT|SERVER|PLAYER|PROJECT|PLUGIN|THEME|PANEL|GM|GAMEMODE)\\b"
         }
       ]
     },

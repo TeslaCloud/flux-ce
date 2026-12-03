@@ -1,4 +1,4 @@
-# Development setup: a dedicated server that runs a checkout of a schema with this
+# Development setup: a dedicated server that runs a checkout of a project with this
 # checkout of Flux as its "flux" package, both mounted into the container, so that
 # changes to the code are picked up by the Lua refresh of the running server.
 #
@@ -6,19 +6,19 @@
 #   docker compose --profile postgres up    PostgreSQL
 #   docker compose --profile mariadb up     MariaDB
 #
-# The schema checkout is mounted at garrysmod/gamemodes/<schema>. Its "packages"
+# The project checkout is mounted at garrysmod/gamemodes/<project>. Its "packages"
 # folder is covered by an empty tmpfs, and this checkout is mounted at
-# packages/flux inside it, so whatever packages/flux is in the schema checkout (a
+# packages/flux inside it, so whatever packages/flux is in the project checkout (a
 # link made by "fpkg link ../flux-ce", relative or absolute, a copy, or nothing),
 # the server always loads this checkout. The entry point links the other package
-# folders that "fpkg install" put into the schema checkout into the tmpfs.
+# folders that "fpkg install" put into the project checkout into the tmpfs.
 #
 # The packages of the binary modules, gmsv_file and gmsv_pg, are part of the
 # image. The entry point uses the copy of the image for each one that is neither
-# a folder of the schema checkout nor mounted, so they need neither a link nor a
-# mount. Other links of the schema checkout, made with "fpkg link", point outside
+# a folder of the project checkout nor mounted, so they need neither a link nor a
+# mount. Other links of the project checkout, made with "fpkg link", point outside
 # of the container: add a bind mount of the folder each one resolves to on the
-# host to /home/steam/flux_server/garrysmod/gamemodes/<schema>/packages/<id> in
+# host to /home/steam/flux_server/garrysmod/gamemodes/<project>/packages/<id> in
 # docker-compose.override.yml. The entry point names the ones it misses.
 #
 # The server is published on FLUX_PORT of every address of the host. It is kept
@@ -35,8 +35,8 @@
 #
 # Settings, taken from the environment or from an .env file next to this one:
 #
-#   FLUX_SCHEMA                 folder name of the schema (hl2rp)
-#   FLUX_SCHEMA_PATH            checkout of the schema (../<FLUX_SCHEMA>)
+#   FLUX_PROJECT                folder name of the project (hl2rp)
+#   FLUX_PROJECT_PATH           checkout of the project (../<FLUX_PROJECT>)
 #   FLUX_ENV                    Flux environment: development (the default),
 #                               production or test; any other name stops the start
 #   FLUX_MAP                    map to start on (gm_construct)
@@ -63,7 +63,7 @@
 # docker-compose.override.yml next to this file, which Compose merges in and Git
 # ignores.
 #
-# Docker creates the mount points "packages" and "config" in the schema checkout,
+# Docker creates the mount points "packages" and "config" in the project checkout,
 # owned by root, when the checkout has no such folders; create them first. Nothing
 # else is written into it apart from what the server itself writes there, such as
 # db/.
@@ -80,7 +80,7 @@ services:
     tty: true
     stdin_open: true
     environment:
-      FLUX_SCHEMA: ${FLUX_SCHEMA:-hl2rp}
+      FLUX_PROJECT: ${FLUX_PROJECT:-hl2rp}
       FLUX_ENV: ${FLUX_ENV:-development}
       FLUX_WORKSHOP_COLLECTION: ${FLUX_WORKSHOP_COLLECTION-1683881254}
     command: ["+map", "${FLUX_MAP:-gm_construct}", "+maxplayers", "128", "-tickrate", "30"]
@@ -89,30 +89,30 @@ services:
       - "${FLUX_PORT:-27015}:27015/tcp"
     volumes:
       - type: bind
-        source: ${FLUX_SCHEMA_PATH:-../${FLUX_SCHEMA:-hl2rp}}
-        target: /home/steam/flux_server/garrysmod/gamemodes/${FLUX_SCHEMA:-hl2rp}
+        source: ${FLUX_PROJECT_PATH:-../${FLUX_PROJECT:-hl2rp}}
+        target: /home/steam/flux_server/garrysmod/gamemodes/${FLUX_PROJECT:-hl2rp}
         bind:
           create_host_path: false
-      # The schema checkout once more, read-only, for the entry point to copy its
+      # The project checkout once more, read-only, for the entry point to copy its
       # config files from and to compare its packages with the mounted ones.
       - type: bind
-        source: ${FLUX_SCHEMA_PATH:-../${FLUX_SCHEMA:-hl2rp}}
-        target: /home/steam/schema
+        source: ${FLUX_PROJECT_PATH:-../${FLUX_PROJECT:-hl2rp}}
+        target: /home/steam/project
         read_only: true
         bind:
           create_host_path: false
-      - .:/home/steam/flux_server/garrysmod/gamemodes/${FLUX_SCHEMA:-hl2rp}/packages/flux
+      - .:/home/steam/flux_server/garrysmod/gamemodes/${FLUX_PROJECT:-hl2rp}/packages/flux
       - ./docker/sqlite:/home/steam/sqlite
       - data:/home/steam/flux_server/garrysmod/data
       # Workshop downloads. They fail when garrysmod/cache is a mount instead.
       - workshop:/home/steam/flux_server/steam_cache
     tmpfs:
-      # The packages folder of the schema checkout is replaced by an empty one,
+      # The packages folder of the project checkout is replaced by an empty one,
       # which this checkout and the other mounted packages are put into.
-      - /home/steam/flux_server/garrysmod/gamemodes/${FLUX_SCHEMA:-hl2rp}/packages:uid=${FLUX_UID:-1000},gid=${FLUX_UID:-1000},mode=755
-      # The config folder of the schema is replaced by a copy that the entry point
+      - /home/steam/flux_server/garrysmod/gamemodes/${FLUX_PROJECT:-hl2rp}/packages:uid=${FLUX_UID:-1000},gid=${FLUX_UID:-1000},mode=755
+      # The config folder of the project is replaced by a copy that the entry point
       # adds the database and environment settings to, see docker/entrypoint.sh.
-      - /home/steam/flux_server/garrysmod/gamemodes/${FLUX_SCHEMA:-hl2rp}/config:uid=${FLUX_UID:-1000},gid=${FLUX_UID:-1000},mode=755
+      - /home/steam/flux_server/garrysmod/gamemodes/${FLUX_PROJECT:-hl2rp}/config:uid=${FLUX_UID:-1000},gid=${FLUX_UID:-1000},mode=755
     depends_on:
       postgres:
         condition: service_healthy

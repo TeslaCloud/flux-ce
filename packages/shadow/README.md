@@ -4,9 +4,9 @@ Shadow draws the primitives of the Flux user interface with pixel shaders: boxes
 per corner, lines, circles, rings, sectors and SVG images, with borders, drop and inset shadows,
 glows, scanlines, textures and blurred backgrounds as options. A draw is one or a few engine
 draws, cheaper than the stock rounded box; [Costs](#costs) lists what each one costs and the few
-cases that allocate. It is a client-only package with the global `Shadow`. Plugins, schemas and
+cases that allocate. It is a client-only package with the global `Shadow`. Plugins, projects and
 other packages ship compiled shaders of their own through it and draw full-screen passes with it,
-see [Shipping shaders](#shipping-shaders-from-a-plugin-or-a-schema) and
+see [Shipping shaders](#shipping-shaders-from-a-plugin-or-a-project) and
 [Full-screen passes](#full-screen-passes).
 
 Two rules cover most of what there is to know:
@@ -252,7 +252,7 @@ for every frame.
 ### Shadow.mount()
 
 Mounts every registered build of shaders that is not mounted yet (Shadow's own and those of
-plugins, schemas and packages, see [Shipping shaders](#shipping-shaders-from-a-plugin-or-a-schema)),
+plugins, projects and packages, see [Shipping shaders](#shipping-shaders-from-a-plugin-or-a-project)),
 each packed into a GMA archive of its own in `data/shadow/`, deletes the archives of earlier
 sessions and returns whether Shadow's own shaders are available (`Shadow.available`). It runs
 whenever an owner registers its shaders; after that, the draw functions of Shadow run it while
@@ -693,9 +693,9 @@ which needs `vkd3d-compiler` on `PATH` or Nix (`nix shell nixpkgs#vkd3d`).
 `python3 scripts/build.py --check` exits with 1 when `lib/cl_shaders.lua` is out of date and with
 2 when a shader fails to build. The same script builds the shaders of any other owner, see below.
 
-## Shipping shaders from a plugin or a schema
+## Shipping shaders from a plugin or a project
 
-Any plugin, schema or package ships pixel and vertex shaders of its own with one build command;
+Any plugin, project or package ships pixel and vertex shaders of its own with one build command;
 the generated Lua file is the only line of Lua it needs. Shadow mounts them next to its own and
 makes materials of them.
 
@@ -704,19 +704,19 @@ makes materials of them.
 | owner | sources | generated file | namespace |
 |---|---|---|---|
 | plugin | `plugins/<id>/shaders/` | `plugins/<id>/plugin/lib/cl_shaders.lua` | the plugin id |
-| schema | `<schema>/shaders/` | `<schema>/schema/lib/cl_shaders.lua` | the schema id (`<id>.txt` next to `<id>.yml`) |
+| project | `<project>/shaders/` | `<project>/project/lib/cl_shaders.lua` | the project id (`<id>.txt` next to `<id>.yml`) |
 | package | `packages/<id>/shaders/` | `packages/<id>/lib/cl_shaders.lua` | the package id |
 
-`shaders/` sits next to `plugin/` (or `schema/`), outside what Flux loads. It holds
+`shaders/` sits next to `plugin/` (or `project/`), outside what Flux loads. It holds
 `<name>_ps20b.hlsl` for a pixel shader and `<name>_vs20.hlsl` for a vertex shader, at its top
 level, and any `*.h` (or other) files they include. The namespace is the id of its owner,
 lowercase letters, digits and underscores starting with a letter, and has to be unique among the
-packages, the plugins and the schema: Shadow keeps a namespace for the file that registered it
+packages, the plugins and the project: Shadow keeps a namespace for the file that registered it
 first and ignores, with an error, a registration of it from any other file.
 
 ### Building
 
-From the Flux checkout, for one of its plugins and for a schema checked out next to it:
+From the Flux checkout, for one of its plugins and for a project checked out next to it:
 
 ```
 python3 packages/shadow/scripts/build.py plugins/specter
@@ -724,8 +724,8 @@ python3 packages/shadow/scripts/build.py ../hl2rp
 python3 packages/shadow/scripts/build.py plugins/specter --check
 ```
 
-From a schema project that has Flux in `packages/flux` (installed or linked), run from the schema
-checkout, for the schema and for one of its plugins:
+From a project that has Flux in `packages/flux` (installed or linked), run from the project
+checkout, for the project and for one of its plugins:
 
 ```
 python3 packages/flux/packages/shadow/scripts/build.py .
@@ -733,8 +733,8 @@ python3 packages/flux/packages/shadow/scripts/build.py plugins/<id>
 python3 packages/flux/packages/shadow/scripts/build.py . --check
 ```
 
-The argument is the folder of the owner; the script tells a plugin (it has `plugin/`), a schema
-checkout (`schema/`) and a package (`packagespec.lua`) apart. An owner with another layout gives
+The argument is the folder of the owner; the script tells a plugin (it has `plugin/`), a project
+checkout (`project/`) and a package (`packagespec.lua`) apart. An owner with another layout gives
 `--shaders <folder> --output <file> --namespace <id>`, which also override what the folder implies.
 For every source it prints the name, the instruction count, the count of float constant registers
 and the bytes, fails with exit code 2 on an error or on a shader beyond the limits of its profile
@@ -758,7 +758,7 @@ Shadow's headers with the owner's folder copied over them.
 ### The one line of Lua
 
 The generated `cl_shaders.lua` calls `Shadow.register_shaders(namespace, build)` itself. It lies
-in the `lib/` folder of the plugin or schema, which Flux includes on its own, and the `cl_` prefix
+in the `lib/` folder of the plugin or project, which Flux includes on its own, and the `cl_` prefix
 sends it to the clients and runs it there only; so nothing else is needed. A package, which
 loads only the files its `packagespec.lua` lists, adds it to `s.cl_files`; it depends on `flux`,
 so it loads after Shadow. On every refresh of

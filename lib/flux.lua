@@ -1,11 +1,11 @@
 --- Core of the Flux package, included as a dependency by its package specification.
 -- Sets `Flux.development` from the environment constants of `lib/env.lua`, loads the
 -- `Pipeline`, `Plugin` and `Config` libraries, provides the version of Flux, debug output and
--- the loaded schema (its folder, name, information and inclusion) and reloads the
--- dependencies of the package on a code refresh. `boot.lua` includes the schema once every
--- package is in.
+-- the loaded project (its folder, name, information and the inclusion of its code) and reloads
+-- the dependencies of the package on a code refresh. `boot.lua` includes the project's code
+-- once every package is in.
 -- On the server it also reads `settings.yml` and `database.yml`, each found with
--- `Flux.find_config`, into the `Settings` and `DatabaseSettings` globals and shares the schema
+-- `Flux.find_config`, into the `Settings` and `DatabaseSettings` globals and shares the project
 -- information with clients.
 
 AddCSLuaFile()
@@ -41,69 +41,69 @@ if !Pipeline or !Plugin or !Config then
   require_relative 'config'
 end
 
---- Gets the folder of the currently loaded schema.
--- @return [String the schema folder; the client falls back to the active gamemode if it is
+--- Gets the folder of the currently loaded project.
+-- @return [String the project folder; the client falls back to the active gamemode if it is
 --   not known yet]
-function Flux.get_schema_folder()
+function Flux.get_project_folder()
   if SERVER then
-    return Flux.schema
+    return Flux.project
   else
-    return Flux.shared.schema_folder or engine.ActiveGamemode()
+    return Flux.shared.project_folder or engine.ActiveGamemode()
   end
 end
 
---- Gets the name of the currently loaded schema.
--- @return [String the schema name, or 'Unknown' if it cannot be determined]
-function Flux.get_schema_name()
-  return SCHEMA and SCHEMA:get_name() or Flux.schema or 'Unknown'
+--- Gets the name of the currently loaded project.
+-- @return [String the project name, or 'Unknown' if it cannot be determined]
+function Flux.get_project_name()
+  return PROJECT and PROJECT:get_name() or Flux.project or 'Unknown'
 end
 
---- Includes the files of the currently loaded schema. On the client, shortly afterward
--- notifies the server and runs the ClientSchemaLoaded hook.
-function Flux.include_schema()
+--- Includes the code of the currently loaded project. On the client, shortly afterward
+-- notifies the server and runs the ClientProjectLoaded hook.
+function Flux.include_project()
   if SERVER then
-    return Plugin.include_schema()
+    return Plugin.include_project()
   else
-    Plugin.include_schema()
+    Plugin.include_project()
 
     timer.Simple(0.2, function()
-      Cable.send('fl_client_included_schema', true)
-      --- Called on the client shortly after the schema files have been included, right after
-      -- the server has been told about it (which runs `PlayerSchemaLoaded` there). The
+      Cable.send('fl_client_included_project', true)
+      --- Called on the client shortly after the project's code has been included, right after
+      -- the server has been told about it (which runs `PlayerProjectLoaded` there). The
       -- gamemode's handler creates the fonts.
-      hook.Run('ClientSchemaLoaded')
+      hook.Run('ClientProjectLoaded')
     end)
   end
 end
 
---- Gets the table containing the information about the currently loaded schema. The server
--- reads it from the schema's gamemode .txt file once and caches it; the client uses the
+--- Gets the table containing the information about the currently loaded project. The server
+-- reads it from the project's gamemode .txt file once and caches it; the client uses the
 -- copy shared by the server.
--- @return [Map schema info with the name, author, description, version and folder fields]
-function Flux.get_schema_info()
+-- @return [Map project info with the name, author, description, version and folder fields]
+function Flux.get_project_info()
   if SERVER then
-    if Flux.schema_info then return Flux.schema_info end
+    if Flux.project_info then return Flux.project_info end
 
-    local schema_folder = string.lower(Flux.get_schema_folder())
-    local schema_data = util.KeyValuesToTable(
-      File.read('gamemodes/'..schema_folder..'/'..schema_folder..'.txt')
+    local project_folder = string.lower(Flux.get_project_folder())
+    local project_data = util.KeyValuesToTable(
+      File.read('gamemodes/'..project_folder..'/'..project_folder..'.txt')
     ) or {}
 
-    if schema_data['Gamemode'] then
-      schema_data = schema_data['Gamemode']
+    if project_data['Gamemode'] then
+      project_data = project_data['Gamemode']
     end
 
-    Flux.schema_info = {
-      name        = schema_data['title'] or 'Undefined',
-      author      = schema_data['author'] or 'Undefined',
-      description = schema_data['description'] or 'Undefined',
-      version     = schema_data['version'] or 'Undefined',
-      folder      = schema_folder
+    Flux.project_info = {
+      name        = project_data['title'] or 'Undefined',
+      author      = project_data['author'] or 'Undefined',
+      description = project_data['description'] or 'Undefined',
+      version     = project_data['version'] or 'Undefined',
+      folder      = project_folder
     }
 
-    return Flux.schema_info
+    return Flux.project_info
   else
-    return Flux.shared.schema_info
+    return Flux.shared.project_info
   end
 end
 
@@ -130,9 +130,9 @@ end
 if !SERVER then return end
 
 --- Finds a configuration file. The server's own config lives in the `config` folder of the
--- schema's gamemode and replaces the file that ships with Flux, file by file: the first that
--- exists of `<name>.local.<ext>` and `<name>.<ext>` there is used, else the file of the same
--- name in the `config` folder of the Flux package.
+-- project and replaces the file that ships with Flux, file by file: the first that exists of
+-- `<name>.local.<ext>` and `<name>.<ext>` there is used, else the file of the same name in the
+-- `config` folder of the Flux package.
 -- ```
 -- Flux.find_config('settings.yml') -- 'gamemodes/hl2rp/config/settings.local.yml'
 -- ```
@@ -145,7 +145,7 @@ function Flux.find_config(file_name)
 end
 
 --- Reads a YAML file that holds a map, such as `settings.yml`, a `plugin.yml` or the .yml file of
--- the schema. A file that is empty or holds nothing but comments reads as an empty map.
+-- the project. A file that is empty or holds nothing but comments reads as an empty map.
 -- ```
 -- Flux.read_yaml(Flux.find_config('settings.yml'))
 -- ```
@@ -179,4 +179,4 @@ DatabaseSettings  = Flux.read_yaml(Flux.find_config('database.yml'))
 
 AddCSLuaFile('_flux/environment.lua')
 
-Flux.shared.schema_info = Flux.get_schema_info()
+Flux.shared.project_info = Flux.get_project_info()

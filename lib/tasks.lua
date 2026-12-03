@@ -8,14 +8,14 @@
 -- as the server does, up to `active_record`: that is what tasks need, while the packages after
 -- it need the game. Reading the specification of `flux` gives `Flux.get_version` its version and
 -- adds the folder of its packages to the search paths. Last it registers the migrations of the
--- plugins and of the schema the server loads (see `Plugin.walk_schema`). No gamemode, plugin or
--- schema code runs and the database is not connected.
+-- plugins the server loads and of the project's `project/` folder (see `Plugin.walk_project`). No
+-- gamemode, plugin or project code runs and the database is not connected.
 -- Returns true once Flux is booted; an error in a stage is reported and stops the boot.
 
 if !include(FLUX_PATH..'lib/start.lua') then return false end
 
 Package:walk(engine.ActiveGamemode(), folder -> Package:add_migrations(folder))
 Package:include_dependencies(Package:read('flux'), 'active_record')
-Plugin.walk_schema(folder -> Package:add_migrations(folder))
+Plugin.walk_project(folder -> Package:add_migrations(folder))
 
 return true

@@ -2,7 +2,7 @@
 -- `surface.CreateFont` and remembers the data of the font, which lets `Font.size` derive a
 -- copy of any created font at another size on demand (named 'name:size', with the extra font
 -- data appended when there is any), so that the interface can ask for a scaled font wherever
--- it draws text. All fonts are created by `Font.create_fonts` once the schema has loaded on
+-- it draws text. All fonts are created by `Font.create_fonts` once the project has loaded on
 -- the client and again whenever the screen resolution changes. It creates the built-in
 -- Roboto family ('flRoboto', 'flRobotoCondensed' and so on) and then runs the `RegisterFonts`
 -- theme hook and the `RegisterFonts` hook. Plugins create their fonts from a `RegisterFonts`
@@ -226,7 +226,7 @@ function Font.create_fonts()
 
   Theme.hook('RegisterFonts')
   --- Called on the client every time the fonts are created again: when the gamemode loads,
-  -- once the schema has loaded and after a change of the screen resolution. The built-in fonts
+  -- once the project has loaded and after a change of the screen resolution. The built-in fonts
   -- exist at this point and the `RegisterFonts` theme hook of the active theme has run. Create
   -- your own fonts here with `Font.create`.
   hook.Run('RegisterFonts')

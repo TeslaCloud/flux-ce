@@ -4,7 +4,7 @@
 --
 -- A setting is registered with `ClientSettings:register_setting`, at file level by the code
 -- that owns it, or from the `RegisterClientSettings` hook when it depends on something that
--- is only known once every plugin and the schema have loaded. It has a type, a category, a
+-- is only known once every plugin and the project have loaded. It has a type, a category, a
 -- name and a description, and optionally a function that decides whether the player sees it
 -- in the menu. The types that come with the package are 'boolean', 'number', 'choice' and
 -- 'string', whose settings have a default value and optionally a function that is called when

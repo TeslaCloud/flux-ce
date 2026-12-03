@@ -16,11 +16,11 @@
 -- The client settings of every effect that names them are registered by Specter in the
 -- 'settings.categories.specter' category, under the master switch 'specter_effects', which turns
 -- off every effect that has a player switch. They are registered from the RegisterClientSettings
--- hook, once every plugin and the schema have loaded, by rising `settings_order` of their effects
+-- hook, once every plugin and the project have loaded, by rising `settings_order` of their effects
 -- and then by effect id, so that the menu does not follow the order in which files are
 -- included; an effect registered later gets its settings at once, after the others. Their phrases
 -- follow the effect id: 'settings.specter.<effect id>.name' and '.desc' for the switch, and
--- 'settings.specter.<effect id>.strength.name' and '.desc' for the strength slider; a schema or a
+-- 'settings.specter.<effect id>.strength.name' and '.desc' for the strength slider; a project or a
 -- plugin whose effect has settings adds these phrases to its own language files. The settings are
 -- named '<effect id>_effect' and '<effect id>_effect_strength' by convention. The switch of an
 -- effect is on until the player turns it off, or, for an effect with `opt_in`, off until they turn
@@ -64,7 +64,7 @@ Specter.update_list = update_list
 Specter.settings_ready = false
 
 --- The numbers the built-in effects are built from, by name, declared in the `defaults` of their
--- effect files; a schema may change any of them. It exists on the client only.
+-- effect files; a project may change any of them. It exists on the client only.
 Specter.defaults = defaults
 
 local function is_switch_visible(setting)
@@ -149,7 +149,7 @@ end
 --- Registers the master switch, then the settings of every registered effect, its `extra_settings`
 -- included, by rising `settings_order` and effect id; the settings of effects registered
 -- afterward are registered when their effect is. Called from the RegisterClientSettings hook, once
--- every plugin and the schema have loaded and again after a refresh of the code; the menu keeps
+-- every plugin and the project have loaded and again after a refresh of the code; the menu keeps
 -- the place of a setting that is registered again.
 function Specter:register_settings()
   ClientSettings:register_setting(master_setting, {
@@ -178,7 +178,7 @@ function Specter:register_settings()
   self.settings_ready = true
 end
 
---- Adds numbers to `Specter.defaults` that it does not have yet, so that values a schema has
+--- Adds numbers to `Specter.defaults` that it does not have yet, so that values a project has
 -- changed survive a refresh of the code.
 -- @param numbers [Map names to numbers]
 function Specter:add_defaults(numbers)
@@ -378,7 +378,7 @@ end
 --
 -- The frame: `order` (Number, 1000 by default) places the passes of the effect among those of
 -- the others and its `update` among the other updates, by id where orders are equal (the module
--- overview lists the orders open to plugins and schemas), and `first_person` (Boolean) draws the
+-- overview lists the orders open to plugins and projects), and `first_person` (Boolean) draws the
 -- passes only while `Specter:is_first_person()` holds. The passes are `shader`, `constants` and
 -- the other fields of a pass on the effect itself, or a list of them in `passes`, with the
 -- render targets they draw into in `targets` (see `lib/cl_pipeline.lua`).

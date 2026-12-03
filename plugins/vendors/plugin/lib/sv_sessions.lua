@@ -22,7 +22,7 @@ Cable.check_networked_string('fl_vendor_change')
 
 --- Checks whether a player may trade with a vendor. The PlayerCanUseVendor hook decides
 -- first; if it has no opinion, the player needs one of the factions of the vendor, unless
--- the vendor has none. A schema that restricts vendors further does so through the hook.
+-- the vendor has none. A project that restricts vendors further does so through the hook.
 -- @param actor [Player]
 -- @param vendor [Entity]
 -- @return [Boolean, String error phrase given by the hook, Map arguments of the phrase]

@@ -1,5 +1,5 @@
 --- Humans, the one species the framework ships: gendered characters with a name and a
--- description of their own, in the citizen models of Half-Life 2. A schema reopens the species
+-- description of their own, in the citizen models of Half-Life 2. A project reopens the species
 -- with a `species/sh_human.lua` of its own to give it other models, random names or a default
 -- faction.
 

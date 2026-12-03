@@ -11,7 +11,7 @@
 -- shown, the plugin tries again a minute later. The same hint is not shown twice in a row
 -- as long as there is another one to show.
 --
--- The interval is the 'hints_interval' config, in seconds, five minutes by default; a schema
+-- The interval is the 'hints_interval' config, in seconds, five minutes by default; a project
 -- or a plugin can override it from code with `Hints:set_interval`, and an interval of zero
 -- turns the automatic hints off. Because the check runs once a minute, the interval is in
 -- effect rounded up to whole minutes.
@@ -102,7 +102,7 @@ end
 
 --- Removes a registered hint, so that it is no longer picked.
 -- ```
--- -- The schema has no use for the hint about the forums.
+-- -- The project has no use for the hint about the forums.
 -- Hints:remove('forums')
 -- ```
 -- @param id [String identifier of the hint]
@@ -248,12 +248,12 @@ function Hints:OneMinute()
   end
 end
 
---- Lets the other plugins and the schema register their hints once all of them are loaded.
-function Hints:SchemaLoaded()
-  --- Lets plugins and the schema register their hints with `Hints:add`.
-  -- Called on the client once all plugins and the schema have been loaded, and again on
+--- Lets the other plugins and the project register their hints once all of them are loaded.
+function Hints:ProjectLoaded()
+  --- Lets plugins and the project register their hints with `Hints:add`.
+  -- Called on the client once all plugins and the project have been loaded, and again on
   -- every code refresh. Only the Hints plugin runs it, so a handler does not have to check
-  -- whether `Hints` exists. The handler of the schema runs after those of the plugins and
+  -- whether `Hints` exists. The handler of the project runs after those of the plugins and
   -- can take their hints out with `Hints:remove`. Do not return anything from the handler,
   -- or the plugins after it are not asked.
   hook.Run('RegisterHints')

@@ -1,5 +1,5 @@
 --- Entry point of Bolt, the admin mod of Flux, run on both realms: roles, permissions, bans,
--- and the commands and menus that manage them. Bolt is a package, so every schema has it, and
+-- and the commands and menus that manage them. Bolt is a package, so every project has it, and
 -- it is the provider of the permission checks of Flux.
 -- Every player has a role (`user`, `assistant`, `gamemaster` or `admin` out of the box): a
 -- `Role` with an immunity level and a set of allowed permissions. A permission is an ID
@@ -41,10 +41,10 @@
 -- characters), the staff page (everybody with a role above `user`, connected or not), the ban
 -- list and the config editor.
 --
--- Plugins and the schema extend Bolt by registering permissions, by shipping role files in a
+-- Plugins and the project extend Bolt by registering permissions, by shipping role files in a
 -- `roles` folder, and by adding pages to the admin panel from the `AddAdminMenuItems` hook. A
 -- role file whose ID is already registered adds its permissions to that role, which is how a
--- plugin or schema with several commands gives the existing roles their permissions. A
+-- plugin or project with several commands gives the existing roles their permissions. A
 -- plugin with a single command sets the command's `permission` field instead.
 --
 -- Bolt speaks CAMI, the interface through which admin mods and addons share usergroups and

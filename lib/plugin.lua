@@ -1,6 +1,6 @@
---- Plugin loads plugins and the schema and dispatches hooks to them.
+--- Plugin loads plugins and the project's code and dispatches hooks to them.
 -- A plugin is a folder with a `plugin.yml` and a `plugin` subfolder, or a single .lua file;
--- the schema is loaded in much the same way and takes part in hooks like one more plugin.
+-- the project is loaded in much the same way and takes part in hooks like one more plugin.
 -- While a plugin is being included the `PLUGIN` global holds its `PluginInstance`.
 --
 -- The root of a plugin's `plugin` folder holds only Lua files of two kinds: its main file
@@ -15,8 +15,8 @@
 -- `items`, `species` or `factions`. The files of a folder are included in alphabetical
 -- order, each in the realm its `cl_`, `sh_` or `sv_` prefix names, so a library cannot rely
 -- on anything the main file sets up while it loads, and a network message handler uses the
--- plugin's global only inside its callback. The schema has the same layout in its `schema`
--- folder, with `sh_schema.lua`, `cl_schema.lua` and `sv_schema.lua` in place of the plugin
+-- plugin's global only inside its callback. The project has the same layout in its `project`
+-- folder, with `sh_project.lua`, `cl_project.lua` and `sv_project.lua` in place of the plugin
 -- files; its main file is included before its extra folders.
 --
 -- Every function of a registered plugin is put into the hook cache under its name, and
@@ -25,17 +25,17 @@
 -- a hook without the gamemode's own handlers, and `Plugin.add_hooks` registers a table of
 -- handlers that does not belong to a plugin.
 --
--- Framework plugins load only when the schema or another plugin depends on them. The .yml
--- file of the schema names a `profile` from `profiles.yml`, a named set of plugins such as
--- `roleplay` or `sandbox` (the profiles of Flux, with those of a `profiles.yml` in the schema's
+-- Framework plugins load only when the project or another plugin depends on them. The .yml
+-- file of the project names a `profile` from `profiles.yml`, a named set of plugins such as
+-- `roleplay` or `sandbox` (the profiles of Flux, with those of a `profiles.yml` in the project's
 -- `config` folder over them by ID, see `Flux.find_config`), adds plugins with `depends` and
 -- `depends_development` and leaves profile plugins out with `exclude` (see
--- `Plugin.resolve_schema_depends`). `Plugin.walk_schema` makes the same decisions in the same
+-- `Plugin.resolve_project_depends`). `Plugin.walk_project` makes the same decisions in the same
 -- order without including anything, which is how fpkg's tasks find the migrations of the
 -- plugins.
 --
 -- A plugin whose plugin.yml names another `environment` is not loaded, and neither is a plugin
--- that depends on a plugin that is missing or was not loaded; the schema goes without a plugin
+-- that depends on a plugin that is missing or was not loaded; the project goes without a plugin
 -- that was left out for one of its own dependencies. Plugins are referred to by the name they
 -- are required by in `depends`: the name of the folder, or the file name of a single-file
 -- plugin without the realm prefix and the extension (see `Plugin.normalize_id`).
@@ -96,7 +96,7 @@ local function is_framework_path(path)
   return path:start_with(FLUX_PATH) or path:start_with('_flux/')
 end
 
---- Returns all registered plugins, the schema included.
+--- Returns all registered plugins, the project included.
 -- @return [Map plugin path to plugin object]
 function Plugin.all()
   return stored
@@ -365,21 +365,21 @@ end
 
 --- Registers a plugin: caches its hooks, calls its OnPluginLoaded method, stores it under
 -- its path and marks it as loaded.
--- On the server this also imports the schema's .yml config when the schema is registered,
+-- On the server this also imports the project's .yml config when the project is registered,
 -- and shares the info of single-file plugins with clients.
 -- @param obj [Plugin plugin object to register]
 function Plugin.register(obj)
   Plugin.cache_functions(obj)
 
   if SERVER then
-    if SCHEMA == obj then
-      local folder_name = obj.folder:trim_end('/schema')
+    if PROJECT == obj then
+      local folder_name = obj.folder:trim_end('/project')
       local file_path = 'gamemodes/'..folder_name..'/'..folder_name..'.yml'
 
       if file.Exists(file_path, 'GAME') then
         Flux.dev_print('Importing config: '..file_path)
 
-        Config.import(file_path, CONFIG_SCHEMA)
+        Config.import(file_path, CONFIG_PROJECT)
       end
     end
 
@@ -397,7 +397,7 @@ function Plugin.register(obj)
       }
     end
 
-    local id = SCHEMA != obj and Plugin.normalize_id(obj.id)
+    local id = PROJECT != obj and Plugin.normalize_id(obj.id)
 
     if id and Flux.shared.unloaded_plugins then
       Flux.shared.unloaded_plugins[id] = nil
@@ -414,7 +414,7 @@ end
 
 --- Loads a plugin whose info has been read: requires its dependencies, then includes its extra
 -- folders and its main file and registers it. Part of `Plugin.include`, which keeps the plugin
--- on the stack of plugins being included while this runs. While `Plugin.walk_schema` runs, the
+-- on the stack of plugins being included while this runs. While `Plugin.walk_project` runs, the
 -- plugin is passed to its callback and marked as loaded instead.
 -- @param id [String plugin ID]
 -- @param path [String plugin folder or .lua file]
@@ -475,7 +475,7 @@ end
 -- path has loaded already. In development the keys of plugin.yml that the loader does not know
 -- and a `depends` that is not a list are reported. An error raised while the plugin loads is
 -- raised again once the plugin has left the stack of plugins being included, which
--- `Plugin.include_schema` also empties when it starts.
+-- `Plugin.include_project` also empties when it starts.
 -- @param path [String plugin folder or .lua file, relative to the LUA search path]
 -- @return [Map plugin info, or nil if the plugin was not loaded (already loaded, wrong
 --   environment or missing dependency)]
@@ -574,38 +574,38 @@ function Plugin.include(path)
   return result
 end
 
---- Works out the plugins a schema depends on from the keys of its .yml file: the plugins of
+--- Works out the plugins a project depends on from the keys of its .yml file: the plugins of
 -- its `profile`, defined in `config/profiles.yml` and preceded by those of the profiles it
 -- extends, then its `depends` and, in development, its `depends_development`, without the
 -- plugins named in the `exclude` list. An `exclude`, `depends` or `depends_development` that is
 -- not a list is ignored with a development notice, and so is an `exclude` entry that names a
--- plugin nothing lists. Each plugin is listed once, where it is first named. A schema
+-- plugin nothing lists. Each plugin is listed once, where it is first named. A project
 -- without a profile depends on its `depends` alone. The plugins load in the order of the list,
 -- each after the plugins of its own `depends`, so an excluded plugin still loads when a plugin
 -- that loads depends on it.
 -- ```
--- Plugin.resolve_schema_depends({ profile = 'roleplay', depends = { 'radios' } }, profiles)
+-- Plugin.resolve_project_depends({ profile = 'roleplay', depends = { 'radios' } }, profiles)
 -- -- { '3d_texts', 'chatbox', ..., 'raise_gun', 'radios' }
 -- ```
--- @param schema_yml [Map the parsed .yml file of the schema]
+-- @param project_yml [Map the parsed .yml file of the project]
 -- @param profiles=nil [Map the parsed profiles, by profile ID]
 -- @param development=false [Boolean whether to add the depends_development plugins]
 -- @return [List<String> the plugin names, nil when a profile is not defined or extends itself
 --   through its chain of `extends`; String the ID of that profile]
-function Plugin.resolve_schema_depends(schema_yml, profiles, development)
+function Plugin.resolve_project_depends(project_yml, profiles, development)
   local resolved, seen, excluded = {}, {}, {}
 
   profiles = profiles or {}
 
   for _, key in ipairs({ 'exclude', 'depends', 'depends_development' }) do
-    local list = schema_yml[key]
+    local list = project_yml[key]
 
     if list != nil and !istable(list) then
-      Flux.dev_print("Ignoring the schema's "..key..', which is not a list: '..tostring(list))
+      Flux.dev_print("Ignoring the project's "..key..', which is not a list: '..tostring(list))
     end
   end
 
-  local exclude = istable(schema_yml.exclude) and schema_yml.exclude or {}
+  local exclude = istable(project_yml.exclude) and project_yml.exclude or {}
 
   for _, name in ipairs(exclude) do
     excluded[name] = true
@@ -622,7 +622,7 @@ function Plugin.resolve_schema_depends(schema_yml, profiles, development)
     end
   end
 
-  local profile_id = schema_yml.profile
+  local profile_id = project_yml.profile
   local chain, visited = {}, {}
 
   while profile_id do
@@ -641,15 +641,15 @@ function Plugin.resolve_schema_depends(schema_yml, profiles, development)
     add(profile.plugins)
   end
 
-  add(schema_yml.depends)
+  add(project_yml.depends)
 
   if development then
-    add(schema_yml.depends_development)
+    add(project_yml.depends_development)
   end
 
   for _, name in ipairs(exclude) do
     if excluded[name] == true then
-      Flux.dev_print("The schema excludes the '"..tostring(name)
+      Flux.dev_print("The project excludes the '"..tostring(name)
         .."' plugin, which neither its profile nor its depends list")
     end
   end
@@ -658,16 +658,16 @@ function Plugin.resolve_schema_depends(schema_yml, profiles, development)
 end
 
 --- Reads the plugin profiles: those of the `profiles.yml` of Flux, with the profiles of a
--- `profiles.yml` or `profiles.local.yml` in the `config` folder of the schema's gamemode over
--- them by ID, a schema profile replacing the whole profile of Flux with the same ID.
+-- `profiles.yml` or `profiles.local.yml` in the `config` folder of the project over them
+-- by ID, a project profile replacing the whole profile of Flux with the same ID.
 -- @return [Map profiles by ID, List<String> the files read, Map the file each profile comes from]
 local function read_profiles()
   local flux_file = 'gamemodes/'..FLUX_PATH..'config/profiles.yml'
-  local schema_file = Flux.find_config('profiles.yml')
+  local project_file = Flux.find_config('profiles.yml')
   local profiles, files, origins = {}, { flux_file }, {}
 
-  if schema_file != flux_file then
-    files[2] = schema_file
+  if project_file != flux_file then
+    files[2] = project_file
   end
 
   for _, profile_file in ipairs(files) do
@@ -680,16 +680,16 @@ local function read_profiles()
   return profiles, files, origins
 end
 
---- Names the file that makes a schema depend on a plugin, for the error when the plugin is
--- missing: the .yml file of the schema or the profile that lists the plugin.
--- @param schema_yml [Map the parsed .yml file of the schema]
+--- Names the file that makes a project depend on a plugin, for the error when the plugin is
+-- missing: the .yml file of the project or the profile that lists the plugin.
+-- @param project_yml [Map the parsed .yml file of the project]
 -- @param profiles [Map the parsed profiles, by profile ID]
 -- @param origins [Map the file each profile comes from, by profile ID]
 -- @param name [String plugin name]
--- @param file_path [String path of the .yml file of the schema]
+-- @param file_path [String path of the .yml file of the project]
 -- @return [String]
-local function dependency_source(schema_yml, profiles, origins, name, file_path)
-  local profile_id = schema_yml.profile
+local function dependency_source(project_yml, profiles, origins, name, file_path)
+  local profile_id = project_yml.profile
   local visited = {}
 
   while isstring(profile_id) and istable(profiles[profile_id]) and !visited[profile_id] do
@@ -706,136 +706,136 @@ local function dependency_source(schema_yml, profiles, origins, name, file_path)
   return file_path
 end
 
---- Requires the plugins the schema depends on, see `Plugin.resolve_schema_depends`. On the
--- server they are read from the .yml file of the schema and the profiles, and in development
+--- Requires the plugins the project depends on, see `Plugin.resolve_project_depends`. On the
+-- server they are read from the .yml file of the project and the profiles, and in development
 -- the resolved list is printed; the client takes the list the server has shared. A dependency
 -- left out for a missing dependency of its own is skipped. A profile that is not defined and a
 -- dependency that cannot be found throw an error.
--- @param schema_info [Map schema info, see Flux.get_schema_info]
-function Plugin.require_schema_depends(schema_info)
-  local schema_path = schema_info.folder
-  local file_path = 'gamemodes/'..schema_path..'/'..schema_path..'.yml'
+-- @param project_info [Map project info, see Flux.get_project_info]
+function Plugin.require_project_depends(project_info)
+  local project_path = project_info.folder
+  local file_path = 'gamemodes/'..project_path..'/'..project_path..'.yml'
   local deps = {}
-  local schema_yml, profiles, origins
+  local project_yml, profiles, origins
 
   if SERVER and file.Exists(file_path, 'GAME') then
-    Flux.dev_print('Reading and loading schema dependencies from '..file_path)
+    Flux.dev_print('Reading and loading project dependencies from '..file_path)
 
     local profile_files, missing_profile
 
-    schema_yml = Flux.read_yaml(file_path)
+    project_yml = Flux.read_yaml(file_path)
     profiles, profile_files, origins = read_profiles()
-    deps, missing_profile = Plugin.resolve_schema_depends(schema_yml, profiles, IS_DEVELOPMENT)
+    deps, missing_profile = Plugin.resolve_project_depends(project_yml, profiles, IS_DEVELOPMENT)
 
     if !deps then
       local profile_ids = table.GetKeys(profiles)
 
       table.sort(profile_ids)
 
-      error("Unable to load the schema! The plugin profile '"..tostring(missing_profile).."' that "..file_path
+      error("Unable to load the project! The plugin profile '"..tostring(missing_profile).."' that "..file_path
         ..' asks for is not defined in '..table.concat(profile_files, ' or ')..', or extends itself!\n'
         ..'Defined profiles: '..table.concat(profile_ids, ', ')..'\n', 0)
     end
 
-    Flux.dev_print('Schema plugins: '..table.concat(deps, ', '))
+    Flux.dev_print('Project plugins: '..table.concat(deps, ', '))
 
-    Flux.shared.schema_info.depends = {}
+    Flux.shared.project_info.depends = {}
 
     for _, dependency in ipairs(deps) do
       if !dependency:start_with('sv_') then
-        table.insert(Flux.shared.schema_info.depends, dependency)
+        table.insert(Flux.shared.project_info.depends, dependency)
       end
     end
   elseif CLIENT then
-    deps = Flux.shared.schema_info.depends
+    deps = Flux.shared.project_info.depends
   end
 
   for _, dependency in ipairs(istable(deps) and deps or {}) do
     if !Plugin.require(dependency) and !Plugin.is_unavailable(dependency) then
-      local source = schema_yml and dependency_source(schema_yml, profiles, origins, dependency, file_path)
+      local source = project_yml and dependency_source(project_yml, profiles, origins, dependency, file_path)
 
-      error("Unable to load the schema! The '"..tostring(dependency).."' plugin"
+      error("Unable to load the project! The '"..tostring(dependency).."' plugin"
         ..(source ? ', listed in '..source..',' : '')..' was found neither in '..FLUX_PATH
-        ..'plugins/ nor in '..schema_path..'/plugins/, nor is it a package!\n', 0)
+        ..'plugins/ nor in '..project_path..'/plugins/, nor is it a package!\n', 0)
     end
   end
 end
 
---- Includes the active schema: loads its dependencies, sh_schema.lua, extra folders and
--- plugins, then registers it. Sets the SCHEMA global.
--- A dependency of the schema that is left out for a missing dependency of its own does not
--- stop the schema from loading. The dependencies come from `Plugin.resolve_schema_depends`,
+--- Includes the code of the active project: loads its dependencies, sh_project.lua, extra
+-- folders and plugins, then registers it. Sets the PROJECT global.
+-- A dependency of the project that is left out for a missing dependency of its own does not
+-- stop the project from loading. The dependencies come from `Plugin.resolve_project_depends`,
 -- and in development the resolved list is printed.
 -- A profile that is not defined and a dependency that cannot be found throw an error, which
--- stops the boot. Runs the PreLoadPlugins, PluginsLoaded and SchemaLoaded hooks.
-function Plugin.include_schema()
-  local schema_info = Flux.get_schema_info()
-  local schema_path = schema_info.folder
-  local schema_folder = schema_path..'/schema'
+-- stops the boot. Runs the PreLoadPlugins, PluginsLoaded and ProjectLoaded hooks.
+function Plugin.include_project()
+  local project_info = Flux.get_project_info()
+  local project_path = project_info.folder
+  local project_folder = project_path..'/project'
 
   include_stack = {}
 
-  --- Called at the start of `Plugin.include_schema`, before the dependencies of the schema,
-  -- the schema itself and its plugins are included.
+  --- Called at the start of `Plugin.include_project`, before the dependencies of the project,
+  -- the project's code and its plugins are included.
   -- Runs on both the server and the client, on boot and again on every code refresh.
   hook.Run('PreLoadPlugins')
 
-  Plugin.require_schema_depends(schema_info)
+  Plugin.require_project_depends(project_info)
 
-  SCHEMA = PluginInstance.new(schema_info.name, schema_info)
-  SCHEMA._is_schema = true
+  PROJECT = PluginInstance.new(project_info.name, project_info)
+  PROJECT._is_project = true
 
-  require_relative(schema_folder..'/sh_schema')
+  require_relative(project_folder..'/sh_project')
 
-  Plugin.include_folders(schema_folder)
-  Plugin.include_plugins(schema_path..'/plugins')
+  Plugin.include_folders(project_folder)
+  Plugin.include_plugins(project_path..'/plugins')
 
-  --- Called once the schema's `sh_schema.lua`, its extra folders and all of its plugins have
-  -- been included, right before the schema itself is registered.
+  --- Called once the project's `sh_project.lua`, its extra folders and all of its plugins have
+  -- been included, right before the project itself is registered.
   -- Runs on both the server and the client. Plugins commonly use it to run registration hooks
   -- of their own, since every plugin is able to answer them by now. On the first load the
-  -- schema's functions are not in the hook cache yet at this point; the schema can use
-  -- SchemaLoaded instead.
+  -- project's functions are not in the hook cache yet at this point; the project can use
+  -- ProjectLoaded instead.
   hook.Run('PluginsLoaded')
 
-  if schema_info.name and schema_info.author then
-    MsgC(Color(255, 255, 0), schema_info.name)
-    MsgC(Color(0, 255, 100), ' by '..schema_info.author..' has been loaded!\n')
+  if project_info.name and project_info.author then
+    MsgC(Color(255, 255, 0), project_info.name)
+    MsgC(Color(0, 255, 100), ' by '..project_info.author..' has been loaded!\n')
   end
 
-  SCHEMA:register()
+  PROJECT:register()
 
-  --- Called at the end of `Plugin.include_schema`, once all plugins have been loaded and the
-  -- schema has been registered.
+  --- Called at the end of `Plugin.include_project`, once all plugins have been loaded and the
+  -- project has been registered.
   -- Runs on both the server and the client.
-  hook.Call('SchemaLoaded', GM)
+  hook.Call('ProjectLoaded', GM)
 end
 
---- Walks what `Plugin.include_schema` would load, in the same order and with the same
--- decisions (profiles, the `depends` and `exclude` of the schema, the `depends`,
+--- Walks what `Plugin.include_project` would load, in the same order and with the same
+-- decisions (profiles, the `depends` and `exclude` of the project, the `depends`,
 -- `depends_development` and `environment` of every plugin.yml, single-file plugins and the
--- search paths), without running any plugin or schema code and without hooks.
+-- search paths), without running any plugin or project code and without hooks.
 -- The callback gets the folder whose extra folders the server would include: that of every
 -- plugin that loads (a single-file plugin passes its file), of every package a plugin depends
--- on and of the schema, at the point where the server includes them. fpkg's tasks register
+-- on and of the project, at the point where the server includes them. fpkg's tasks register
 -- the migrations of the plugins with it. The plugins count as loaded afterward, so this is
 -- meant for a Lua state that has included no plugin, such as that of a task.
 -- ```
--- Plugin.walk_schema(folder -> Package:add_migrations(folder))
+-- Plugin.walk_project(folder -> Package:add_migrations(folder))
 -- ```
 -- @realm [server]
 -- @param callback [Function called with the folder, relative to the LUA search path and
 --   without a trailing slash]
-function Plugin.walk_schema(callback)
-  local schema_info = Flux.get_schema_info()
+function Plugin.walk_project(callback)
+  local project_info = Flux.get_project_info()
 
   include_stack = {}
   walker = callback
 
   local success, exception = pcall(function()
-    Plugin.require_schema_depends(schema_info)
-    callback(schema_info.folder..'/schema')
-    Plugin.include_plugins(schema_info.folder..'/plugins')
+    Plugin.require_project_depends(project_info)
+    callback(project_info.folder..'/project')
+    Plugin.include_plugins(project_info.folder..'/plugins')
   end)
 
   walker = nil
@@ -855,7 +855,7 @@ do
 
   --- Makes sure that a plugin (or a package) is loaded, including it if it has not been yet.
   -- Plugins are looked up in the `plugins` folder of the Flux package, the `_flux/plugins`
-  -- folder and the `plugins` folder of the schema, single-file plugins by their file name with
+  -- folder and the `plugins` folder of the project, single-file plugins by their file name with
   -- or without the realm prefix and the extension. On a lite refresh the plugins of the
   -- framework are not included again. A plugin that is being included further up the chain of
   -- dependencies is reported as a cyclic dependency, and a package that fails to load as an
@@ -887,7 +887,7 @@ do
       local search_paths = {
         FLUX_PATH..'plugins/',
         '_flux/plugins/'..Flux.get_version()..'/',
-        Flux.get_schema_folder()..'/plugins/'
+        Flux.get_project_folder()..'/plugins/'
       }
 
       for _, search_path in ipairs(search_paths) do
@@ -1068,17 +1068,17 @@ function Plugin.add_extra(extra)
 end
 
 --- Includes all extra folders (lib, classes, config, entities, themes and so on) of a
--- plugin or schema. A plugin can take over a folder by returning a non-nil value from the
+-- plugin or project. A plugin can take over a folder by returning a non-nil value from the
 -- PluginIncludeFolder hook.
--- @param folder [String plugin or schema folder, without a trailing slash]
+-- @param folder [String plugin or project folder, without a trailing slash]
 function Plugin.include_folders(folder)
   for _, extra in ipairs(extras) do
-    --- Called for every extra folder of a plugin or of the schema before Flux includes it: the
+    --- Called for every extra folder of a plugin or of the project before Flux includes it: the
     -- default ones such as 'lib' or 'config' and those added with `Plugin.add_extra`.
     -- Lets a plugin load the folders it has added in its own way, as the items, characters
     -- and factions plugins do. Runs on both the server and the client, whether the folder exists or not.
     -- @param extra [String name of the extra folder, relative to the plugin's folder]
-    -- @param folder [String folder of the plugin or schema, without a trailing slash]
+    -- @param folder [String folder of the plugin or project, without a trailing slash]
     -- @return [Boolean Return any value other than nil to take the folder over, so that Flux
     --   does not include it itself]
     if Plugin.call('PluginIncludeFolder', extra, folder) == nil then
@@ -1114,7 +1114,7 @@ do
   Plugin.old_hook_call = old_hook_call
 
   if Flux.development then
-    --- Overrides hook.Call so that plugin and schema hooks from the hook cache are called
+    --- Overrides hook.Call so that plugin and project hooks from the hook cache are called
     -- before the regular hooks. Development variant: handlers are run with pcall, failures
     -- are printed and reported through the HookErrored hook.
     -- @param name [String hook name]
@@ -1134,7 +1134,7 @@ do
             error_with_traceback(tostring(a))
 
             if name != 'HookErrored' then
-              --- Called when a handler from the hook cache (a plugin's, the schema's or one
+              --- Called when a handler from the hook cache (a plugin's, the project's or one
               -- added with `Plugin.add_hooks`) throws an error.
               -- Only runs outside of the production environment, where these handlers are
               -- called through pcall. An error inside of an HookErrored handler does not run
@@ -1154,7 +1154,7 @@ do
       return old_hook_call(name, gm, ...)
     end
   else
-    --- Overrides hook.Call so that plugin and schema hooks from the hook cache are called
+    --- Overrides hook.Call so that plugin and project hooks from the hook cache are called
     -- before the regular hooks. Production variant: handlers are called without pcall.
     -- @param name [String hook name]
     -- @param gm [Map gamemode table, or nil to skip gamemode hooks]
@@ -1180,7 +1180,7 @@ do
 
   --- Calls a hook and returns what its handlers returned.
   -- This function DOES NOT call GM: (gamemode) hooks!
-  -- It only calls plugin, schema and hook.Add'ed hooks!
+  -- It only calls plugin, project and hook.Add'ed hooks!
   -- @param name [String hook name]
   -- @param ... [Vararg arguments to pass to the handlers]
   -- @return [Any values returned by the first handler that returned non-nil]

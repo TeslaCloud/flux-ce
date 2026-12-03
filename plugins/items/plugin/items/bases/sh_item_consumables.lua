@@ -1,6 +1,6 @@
 --- ItemConsumable is the base class for items that are consumed, such as food and drinks.
 -- It has no effect of its own: using the item runs the `PrePlayerConsumeItem` and
--- `PlayerConsumeItem` hooks, where plugins and schemas apply the effect, and the item is
+-- `PlayerConsumeItem` hooks, where plugins and projects apply the effect, and the item is
 -- then removed. A derived item only has to set its appearance; `use_text` renames the use
 -- option of its menu.
 

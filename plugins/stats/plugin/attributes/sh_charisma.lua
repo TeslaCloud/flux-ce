@@ -2,7 +2,7 @@
 -- to 5 (legendary); a new character picks at most 3 (superb). The level is the modifier it
 -- adds to a roll. Every level lowers the prices vendors ask of the character by the
 -- `stats_charisma_prices` config. Levels below zero raise them.
--- The icon is a FontAwesome one, as the content of the schema has no image for this stat.
+-- The icon is a FontAwesome one, as the content of the project has no image for this stat.
 
 ATTRIBUTE.name = 'attribute.charisma.title'
 ATTRIBUTE.description = 'attribute.charisma.description'

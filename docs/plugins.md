@@ -1,14 +1,14 @@
-# Writing plugins and schemas
+# Writing plugins and projects
 
-This is the one page to read before you write a plugin or a schema for Flux. It walks through a small plugin, Notes, which lets characters write notes with a `/note` command, and shows every kind of file Flux loads by convention with a short example. Each example follows a file of the same kind in this repository, linked as further reading.
+This is the one page to read before you write a plugin or a project for Flux. It walks through a small plugin, Notes, which lets characters write notes with a `/note` command, and shows every kind of file Flux loads by convention with a short example. Each example follows a file of the same kind in this repository, linked as further reading.
 
 Run a server in the `development` environment while you work, such as the stack of [Docker (development)](../readme.md#docker-development): it reloads your code as you save it and prints what it loads.
 
 ## Where a plugin lives
 
-A plugin is a folder (or a [single file](#a-single-file-plugin)) in `plugins/` of a schema or of Flux. Its folder name is its ID, in snake_case words (`spawn_points`, `door_keys`), and the name other plugins and `<schema>.yml` use for it. Every plugin in the schema's `plugins/` folder loads; the plugins of Flux load when the schema's `<schema>.yml` or another plugin asks for them (see [Plugins](../readme.md#plugins) in the readme).
+A plugin is a folder (or a [single file](#a-single-file-plugin)) in `plugins/` of a project or of Flux. Its folder name is its ID, in snake_case words (`spawn_points`, `door_keys`), and the name other plugins and `<project>.yml` use for it. Every plugin in the project's `plugins/` folder loads; the plugins of Flux load when the project's `<project>.yml` or another plugin asks for them (see [Plugins](../readme.md#plugins) in the readme).
 
-`fpkg new plugin notes`, run in a schema, creates `plugins/notes/` with a `plugin.yml`, the main file, a client and a server hook file, a config key and its English phrases: a working plugin to start from. `fpkg new plugin notes --minimal` writes the single file `sh_notes.lua` instead.
+`fpkg new plugin notes`, run in a project, creates `plugins/notes/` with a `plugin.yml`, the main file, a client and a server hook file, a config key and its English phrases: a working plugin to start from. `fpkg new plugin notes --minimal` writes the single file `sh_notes.lua` instead.
 
 ## Folder layout
 
@@ -121,7 +121,7 @@ function Notes:PlayerCanSpawnProp(actor, _model)
 end
 ```
 
-**The first handler that returns anything other than nil ends the hook:** its value is the result, and the handlers after it are not called, the schema's (which run after every plugin's), those added with `hook.Add` and the gamemode's included. So return a value only when you mean to decide, as `return false` does above, and return nothing from a handler that only reacts or changes something in place. A stray `return true` hides the event from everyone after you.
+**The first handler that returns anything other than nil ends the hook:** its value is the result, and the handlers after it are not called, the project's (which run after every plugin's), those added with `hook.Add` and the gamemode's included. So return a value only when you mean to decide, as `return false` does above, and return nothing from a handler that only reacts or changes something in place. A stray `return true` hides the event from everyone after you.
 
 Flux runs a hook of its own with `hook.Run('NoteWritten', actor, note)`, with a doc comment right above the call that says when it runs, its parameters and what a return value does, as in `Notes:write` above. The names of Flux's hooks follow a grammar: `PlayerCan<Verb><Object>` for a veto (false denies), `Should<Verb><Object>` for a decision, `Get<Thing>` for a value, `Adjust<Thing>` for a change made in place, `Pre<Verb><Object>` and `Post<Verb><Object>` around an action, `<Subject><Verb>ed` when something has happened. Never start one with `On`.
 
@@ -185,7 +185,7 @@ configs:
     default_value: 500
 ```
 
-The key starts with the plugin's ID and sits in a category named after it. The types are `number`, `boolean`, `string`, `table`, `color` and `dropdown`, which the config editor shows as a list of the `choices` of the definition, or of those a `GetConfigChoices(key, definition)` hook returns on the client. Read the value with `Config.get('notes_max_length')`; the `ConfigChanged` hook runs with `key, old_value, new_value` when it changes. Staff change configs in game; a schema sets them in its `<schema>.yml` (`notes_max_length: 300`). The flags `hidden`, `static`, `private` and `needs_restart` are described at the top of [`packages/flow/config/config.yml`](../packages/flow/config/config.yml). See [`plugins/hints/plugin/config/config.yml`](../plugins/hints/plugin/config/config.yml).
+The key starts with the plugin's ID and sits in a category named after it. The types are `number`, `boolean`, `string`, `table`, `color` and `dropdown`, which the config editor shows as a list of the `choices` of the definition, or of those a `GetConfigChoices(key, definition)` hook returns on the client. Read the value with `Config.get('notes_max_length')`; the `ConfigChanged` hook runs with `key, old_value, new_value` when it changes. Staff change configs in game; a project sets them in its `<project>.yml` (`notes_max_length: 300`). The flags `hidden`, `static`, `private` and `needs_restart` are described at the top of [`packages/flow/config/config.yml`](../packages/flow/config/config.yml). See [`plugins/hints/plugin/config/config.yml`](../plugins/hints/plugin/config/config.yml).
 
 ## Phrases
 
@@ -236,7 +236,7 @@ end
 return CreateNotes
 ```
 
-Flux installs it into the schema's `db/migrate/` and runs it when the server starts, or when you run `fpkg db:migrate` in the schema's folder, which needs no server (see [Migrations](../readme.md#migrations) in the readme). The model, `plugin/models/note.lua`, and the relation it adds to the `Character` model of the Characters plugin, `plugin/models/character.lua`:
+Flux installs it into the project's `db/migrate/` and runs it when the server starts, or when you run `fpkg db:migrate` in the project's folder, which needs no server (see [Migrations](../readme.md#migrations) in the readme). The model, `plugin/models/note.lua`, and the relation it adds to the `Character` model of the Characters plugin, `plugin/models/character.lua`:
 
 ```lua
 --- A note that a `Character` has written, stored in the `notes` table.
@@ -291,7 +291,7 @@ Message names start with `fl_`. For requests that expect an answer, `MVC.request
 
 ## Items
 
-With the Items plugin loaded, every file in an `items/` folder is an item, named after the file. `items/sh_bandage.lua` of a schema:
+With the Items plugin loaded, every file in an `items/` folder is an item, named after the file. `items/sh_bandage.lua` of a project:
 
 ```lua
 --- A bandage that gives back 2 health a second for 5 seconds.
@@ -308,7 +308,7 @@ ITEM.health_regen = 2
 ITEM.health_delay = 1
 ```
 
-`ITEM:base_off` takes over a base from [`plugins/items/plugin/items/bases/`](../plugins/items/plugin/items/bases): `usable` (define `ITEM:use(actor)`), `consumable`, `medical`, `weapon`, `wearable` and others. The fields and callbacks an item can have are listed at the top of [`plugins/items/plugin/lib/classes/sh_item.lua`](../plugins/items/plugin/lib/classes/sh_item.lua). Compare `schema/items/sh_medical_bandage.lua` of HL2RP.
+`ITEM:base_off` takes over a base from [`plugins/items/plugin/items/bases/`](../plugins/items/plugin/items/bases): `usable` (define `ITEM:use(actor)`), `consumable`, `medical`, `weapon`, `wearable` and others. The fields and callbacks an item can have are listed at the top of [`plugins/items/plugin/lib/classes/sh_item.lua`](../plugins/items/plugin/lib/classes/sh_item.lua). Compare `project/items/sh_medical_bandage.lua` of HL2RP.
 
 An `equipable` item takes effect while it is equipped. Clothing that sets `ITEM.equip_inv` to an equipment inventory, such as `'equipment_torso'`, is equipped by being put into that inventory. Every other equipable item, a weapon, a radio, a flashlight, is equipped by being put on the hotbar, the row of numbered slots at the bottom of the screen: it stays in the main inventory or the pockets and is shown on the hotbar as well, and it is unequipped when it is taken off or leaves the player. Any item with a use action can be pinned to the hotbar too. One slot of the hotbar is in the hands; primary attack with an item in the hands that is not a weapon runs its client-side `on_hotbar_use` callback. A pinned item is used by it; an equipped item does nothing unless it defines the callback, and a use action that it has stays in its menu. The radio is switched on and off with it, and HL2RP's flashlight switches the light:
 
@@ -351,7 +351,7 @@ The library behind the hotbar is described at the top of [`plugins/items/plugin/
 
 ## Species
 
-With the Characters plugin loaded, every file in a `species/` folder is a species, named after the file. A species is what a character is: it owns the models, whether characters have a gender, a name and a description of their own, their random names and how many characters of it a player may have. The first stage of character creation offers one option per species, and is left out when there is only one. Flux ships one species, `human`, in [`plugins/characters/plugin/species/sh_human.lua`](../plugins/characters/plugin/species/sh_human.lua). A file whose ID is registered already reopens that species instead of replacing it, so `species/sh_human.lua` of a schema amends the human of Flux:
+With the Characters plugin loaded, every file in a `species/` folder is a species, named after the file. A species is what a character is: it owns the models, whether characters have a gender, a name and a description of their own, their random names and how many characters of it a player may have. The first stage of character creation offers one option per species, and is left out when there is only one. Flux ships one species, `human`, in [`plugins/characters/plugin/species/sh_human.lua`](../plugins/characters/plugin/species/sh_human.lua). A file whose ID is registered already reopens that species instead of replacing it, so `species/sh_human.lua` of a project amends the human of Flux:
 
 ```lua
 --- Humans of the city: the citizens of Flux with random names, members of the citizen
@@ -405,7 +405,7 @@ ITEM.faction = 'police'
 ITEM.faction_rank = 'recruit'
 ```
 
-`model_group` dresses the wearer in the model of the same name in the `police` model folder: the last folder of the path of their model is replaced, so `models/<pack>/citizens/male01.mdl` becomes `models/<pack>/police/male01.mdl`, and `equip_model_classes` gives those models their animation classes, by the gender of the species model they replace. This needs a model whose last folder is named in letters. The human models Flux ships are in `models/humans/group01/`, which has no counterpart: no police model is found for them, no class is assigned, and a wearer would get the model of the item itself. `valid_model_group`, a pattern that the path of the wearer's model has to contain, keeps the uniform to the models that have a `police` counterpart; the example assumes a schema whose human species uses models of a pack in `citizens` folders.
+`model_group` dresses the wearer in the model of the same name in the `police` model folder: the last folder of the path of their model is replaced, so `models/<pack>/citizens/male01.mdl` becomes `models/<pack>/police/male01.mdl`, and `equip_model_classes` gives those models their animation classes, by the gender of the species model they replace. This needs a model whose last folder is named in letters. The human models Flux ships are in `models/humans/group01/`, which has no counterpart: no police model is found for them, no class is assigned, and a wearer would get the model of the item itself. `valid_model_group`, a pattern that the path of the wearer's model has to contain, keeps the uniform to the models that have a `police` counterpart; the example assumes a project whose human species uses models of a pack in `citizens` folders.
 
 A whitelist restricts nobody: a player with the police whitelist gets a character creation option that starts a human with the kit. When the `default_faction` of a species is whitelisted, the option of that species is only offered to players with that whitelist and to players who may bypass creation limits (`PlayerCanBypassCreationLimits`). A faction that is neither a default of its species nor whitelisted is joined through its items only, and `/setfaction` hands out kits. To show members under something other than the template, a faction overrides `get_display_name`, here with the badge number kept in the data of the badge:
 
@@ -420,7 +420,7 @@ function FACTION:get_display_name(target, _name, _rank_table)
 end
 ```
 
-The real name of the character never changes; `Player:name()` shows the display name and `Player:name(true)` the real one. The other fields, the ranks and the callbacks are described in [`plugins/factions/plugin/lib/classes/sh_faction.lua`](../plugins/factions/plugin/lib/classes/sh_faction.lua). Compare `schema/factions/sh_cca.lua` of HL2RP.
+The real name of the character never changes; `Player:name()` shows the display name and `Player:name(true)` the real one. The other fields, the ranks and the callbacks are described in [`plugins/factions/plugin/lib/classes/sh_faction.lua`](../plugins/factions/plugin/lib/classes/sh_faction.lua). Compare `project/factions/sh_cca.lua` of HL2RP.
 
 ## A single-file plugin
 
@@ -444,9 +444,9 @@ end
 
 See [`plugins/sh_auto_walk.lua`](../plugins/sh_auto_walk.lua).
 
-## Schemas
+## Projects
 
-A schema has the layout of a plugin in its `schema/` folder, with `sh_schema.lua`, `cl_schema.lua` and `sv_schema.lua` in place of the plugin files and `SCHEMA` in place of `PLUGIN`: `function SCHEMA:PlayerSpawn(actor)` handles a hook. Unlike a plugin's main file, `sh_schema.lua` runs before the folders of the schema. Its `<schema>.yml` picks the plugins of Flux and sets config values, and its `db/` folder is written by the server: never edit it by hand. `fpkg new schema <name>` creates a working schema; [HL2RP](https://github.com/TeslaCloud/hl2rp) is the full example. Behavior that would be the same in any schema belongs in a plugin.
+A project has the layout of a plugin in its `project/` folder, with `sh_project.lua`, `cl_project.lua` and `sv_project.lua` in place of the plugin files and `PROJECT` in place of `PLUGIN`: `function PROJECT:PlayerSpawn(actor)` handles a hook. Unlike a plugin's main file, `sh_project.lua` runs before the folders of the project. Its `<project>.yml` picks the plugins of Flux and sets config values, and its `db/` folder is written by the server: never edit it by hand. `fpkg new project <name>` creates a working project; [HL2RP](https://github.com/TeslaCloud/hl2rp) is the full example. Behavior that would be the same in any project belongs in a plugin.
 
 ## Where to find things
 
@@ -465,11 +465,11 @@ Before writing a function, look for it: Flux has more than it seems.
 
 ## Linting and the reference
 
-[proofreader](https://github.com/Meow/proofreader) checks the style of Flux and fixes what it can; it reads the nearest `.proofreader.yml`, which `fpkg new schema` writes. Install it with `cargo install --locked --git https://github.com/Meow/proofreader`, then:
+[proofreader](https://github.com/Meow/proofreader) checks the style of Flux and fixes what it can; it reads the nearest `.proofreader.yml`, which `fpkg new project` writes. Install it with `cargo install --locked --git https://github.com/Meow/proofreader`, then:
 
 ```sh
 proofreader plugins/notes          # list the offenses
 proofreader --fix plugins/notes    # fix what can be fixed
 ```
 
-[fdoc](https://github.com/Meow/fdoc) builds the reference of your own code the way it builds Flux's, from its doc comments: `fdoc . -o ../my-schema-reference` in the schema's folder, then open `index.html` there. Always pass `-o`: the default output folder of fdoc is the `docs` folder of the source.
+[fdoc](https://github.com/Meow/fdoc) builds the reference of your own code the way it builds Flux's, from its doc comments: `fdoc . -o ../my-project-reference` in the project's folder, then open `index.html` there. Always pass `-o`: the default output folder of fdoc is the `docs` folder of the source.

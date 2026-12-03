@@ -1,6 +1,6 @@
 --- Factions makes every character a member of a faction, which is also the team of its player.
 -- A faction is a `Faction` object, normally defined in a file of the factions folder of a
--- schema or plugin. It is what a character is recognized as: an organization with a name, a
+-- project or plugin. It is what a character is recognized as: an organization with a name, a
 -- color, ranks, a loadout, maximum health and armor, NPC relations, stat bonuses and the
 -- name its members are shown under. Every faction belongs to one species of the Characters
 -- plugin, `human` by default.

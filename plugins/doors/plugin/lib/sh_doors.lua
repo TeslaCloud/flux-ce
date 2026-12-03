@@ -25,13 +25,13 @@ Doors.title_types = title_types
 
 --- How far from a door (in units, from the eyes of the player to the nearest point of the
 -- door, see `Player:is_in_reach`) a player can open its menu, lock or unlock it, buy, sell
--- and manage it and, for staff, edit its settings. A schema may change it. The longest
+-- and manage it and, for staff, edit its settings. A project may change it. The longest
 -- text an owner can put on a door and how many characters can have access to one door are
 -- the doors_text_length and doors_access_entries configs.
 Doors.use_distance = Doors.use_distance or 160
 
 --- The title type that draws the status of ownable doors that have never been given a
--- title type. A schema may change it.
+-- title type. A project may change it.
 Doors.default_title_type = Doors.default_title_type or 'center'
 
 --- Registers a door property that is stored with the door and can optionally be edited in the

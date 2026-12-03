@@ -1,4 +1,4 @@
---- The layers of equipped items. An equipable item of any plugin or schema whose definition has
+--- The layers of equipped items. An equipable item of any plugin or project whose definition has
 -- `specter_layer`, a Map of parameter values or the id of a look (what `Specter:set_layer`
 -- takes), gives the player who has it equipped that layer for as long as it is equipped, fading
 -- in and out over half a second. The layer id is 'item_<instance id>', so two equipped items
@@ -18,9 +18,9 @@
 -- A value for a parameter that is not registered on the client when the layer arrives is
 -- dropped there, and stays dropped if the parameter is registered later, so the effect that
 -- declares the parameter is registered on the client before the item is equipped: an effect file
--- of a plugin or of the schema always is.
+-- of a plugin or of the project always is.
 --
--- A gas mask item of a schema whose lens effect owns the 'gas_mask' parameter:
+-- A gas mask item of a project whose lens effect owns the 'gas_mask' parameter:
 -- ```
 -- ITEM:base_off 'wearable'
 -- ITEM.name = 'item.gas_mask.name'

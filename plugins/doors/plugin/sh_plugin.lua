@@ -23,7 +23,7 @@
 -- Plugins add properties with `Doors:register_property` from the `RegisterDoorProperties` hook
 -- and title types with `Doors:register_title_type` from `RegisterDoorTitleTypes`.
 -- `PlayerCanLockDoor` grants the right to lock a door, `PlayerUseDoor` reports that a door is
--- used, and `InitialDoorsLoad` lets a schema set the doors up on a map that has no stored
+-- used, and `InitialDoorsLoad` lets a project set the doors up on a map that has no stored
 -- door yet. `PlayerCanBuyDoor`, `PlayerCanSellDoor` and `PlayerCanChangeDoorAccess` can refuse
 -- what players do with ownable doors, `DoorOwnerChanged` and `DoorAccessChanged` report
 -- the changes, and `GetDoorAccessName` names the owner of a door and the characters on its
