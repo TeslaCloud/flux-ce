@@ -4,7 +4,9 @@
 -- `invalid` callback receives the column, the id of the validation that failed and the message
 -- given to the validation, if any. The validations of a column run one after another in the
 -- order in which `validates` has put them, the columns in the order of their first `validates`
--- call, and the first that fails ends the save.
+-- call, and the first that fails ends the save. The validations of one `validates` call run in the
+-- order in which they have been registered with `add`: the built-in ones in the order of the list
+-- below, then the others in the order of their `add` calls.
 --
 -- The built-in validations, by id, with the setting that `validates` takes for each:
 -- - `presence = true`: the value is not nil.
@@ -14,31 +16,42 @@
 --   `min_length = 2` and `max_length = 30` are the same as `length` with only that bound.
 -- - `numericality = true` or `{ only_integer = true, greater_than = 0, greater_than_or_equal_to =
 --   0, equal_to = 1, less_than = 10, less_than_or_equal_to = 10, other_than = 5, odd = true, even
---   = true, within = { 1, 10 } }`: the value is a number, or text that reads as one, and meets
---   every condition given.
+--   = true, within = { 1, 10 } }`: the value is a finite number, or text that is a decimal number
+--   without spaces around it (digits with an optional sign, decimal point and exponent; not
+--   hexadecimal, inf or nan), and meets every condition given; with `only_integer` a number
+--   without a fraction, or text of digits with an optional sign.
 -- - `comparison = { greater_than = 'starts_at', ... }` with the keys of numericality's
 --   comparisons: the value compares so with the other side, which is another column of the
 --   object when it is a String, what a Function returns when given the object, and the value as
---   it is otherwise. A nil on either side, or two sides of different types, fail.
+--   it is otherwise. The value of a datetime or timestamp column, on either side, and text
+--   compared with one are read as unix times (see time_from_timestamp), so that the forms of
+--   different databases compare right; a function may return either. A `created_at` or
+--   `updated_at` column of the table that is nil, as on an object that has not been saved,
+--   compares as the current time, which the save writes into it. A nil on either side otherwise,
+--   or two sides of different types, fail.
 -- - `inclusion = { 'small', 'large' }` or `{ within = { ... } }`: the value is one of the list.
 -- - `exclusion`: the same, with the value not in the list.
 -- - `format = '^%d+$'` or `{ with = '^%a', without = '%s' }`: the value, as text, matches the Lua
 --   pattern given as `with` and not the one given as `without`. A pattern matches anywhere in
 --   the text unless it is anchored with ^ and $. nil fails.
 -- - `uniqueness = true` or `{ case_sensitive = true }`: no other row of the table holds the same
---   value, ignoring case unless `case_sensitive` is true, on MySQL as well, whose text columns
---   ignore case otherwise; a nil value passes. It runs a query, which the save waits for, outside
---   of a transaction until a later frame. Two saves at once can both pass it: only a unique index
---   of the database keeps two rows from holding the same value.
+--   value, ignoring case unless `case_sensitive` is true, on MySQL as well, where the two sides
+--   are then compared as bytes, as its text columns ignore case otherwise; a nil value passes. It
+--   runs a query, which the save waits for, outside of a transaction until a later frame. Two
+--   saves at once can both pass it: only a unique index of the database keeps two rows from
+--   holding the same value.
 --
 -- The keys are `within` rather than `in`, which is a word of Lua. Every validation takes
 -- `allow_nil = true`, which lets a nil value pass it, and `message`, the text that the callback of
 -- the save gets when it fails; both can be given in its settings or once for every validation of
--- the `validates` call. More can be registered with `add`.
+-- the `validates` call. A setting of the wrong shape, an unknown option and an unknown
+-- validation raise an error in `validates`. More can be registered with `add`.
 
 class 'ActiveRecord::Validator'
 
 ActiveRecord.Validator.validators = {}
+ActiveRecord.Validator.ranks = {}
+ActiveRecord.Validator.setting_checks = {}
 
 local function run_validation(model, column, v_opts, v_id, success_callback, error_callback)
   local function process_next()
@@ -130,28 +143,66 @@ function ActiveRecord.Validator:validate_model(model, success_callback, error_ca
 end
 
 --- Registers a validator, which can then be used with ActiveRecord::Base#validates.
--- A validator has to call exactly one of the two callbacks it is given.
+-- A validator has to call exactly one of the two callbacks it is given. Among the
+-- validations of one #validates call, it runs after those registered before it; registering an
+-- id again keeps its place.
 -- ```
--- ActiveRecord.Validator:add('presence', function(model, column, val, opts, success, fail)
---   if model[column] != nil then
+-- ActiveRecord.Validator:add('multiple_of', function(model, column, step, opts, success, fail)
+--   if isnumber(model[column]) and model[column] % step == 0 then
 --     success(model)
 --   else
---     fail(model, column, 'presence')
+--     fail(model, column, 'multiple_of')
 --   end
--- end)
+-- end, |step| -> !isnumber(step) ? 'takes a number' : nil)
 -- ```
 -- @param id [String name of the validation, the key used in the options of #validates]
 -- @param callback [Function receives the model, the column name, the value given for
 --   this validation, all validation options of the column, a success callback and an
 --   error callback]
+-- @param check=nil [Function receives the value given for this validation in #validates and
+--   returns the text of the error that #validates raises when the value is of the wrong shape,
+--   or nil when it is right]
 -- @return [ActiveRecord::Validator(self)]
-function ActiveRecord.Validator:add(id, callback)
+function ActiveRecord.Validator:add(id, callback, check)
+  if !self.ranks[id] then
+    self.ranks[id] = table.Count(self.ranks) + 1
+  end
+
   self.validators[id] = callback
+  self.setting_checks[id] = check
+
   return self
+end
+
+--- Returns the place of a validation among those of one ActiveRecord::Base#validates call: the
+-- order of the first #add call of its id.
+-- @param id [String]
+-- @return [Number, or nil for an id that is not registered]
+function ActiveRecord.Validator:rank(id)
+  return self.ranks[id]
+end
+
+--- Returns the text of the error that ActiveRecord::Base#validates raises for the value given for
+-- a validation, or nil if the validation is registered and the value is of the right shape.
+-- @param id [Any the key used in the options of #validates]
+-- @param value [Any]
+-- @return [String]
+function ActiveRecord.Validator:setting_error(id, value)
+  if !self.validators[id] then
+    return 'there is no validation named '..tostring(id)
+  end
+
+  local check = self.setting_checks[id]
+  local error_text = check and check(value)
+
+  return error_text and 'the '..id..' validation '..error_text or nil
 end
 
 local comparisons = {}
 local no_settings = {}
+local shared_settings = { allow_nil = true, message = true }
+local time_types = { datetime = true, timestamp = true }
+local filled_by_save = { created_at = true, updated_at = true }
 
 comparisons.greater_than = |value, other| -> value > other
 comparisons.greater_than_or_equal_to = |value, other| -> value >= other
@@ -182,6 +233,65 @@ local function length_fits(length, settings)
     and (!settings.is or length == settings.is) and (!range or (length >= range[1] and length <= range[2]))
 end
 
+--- Returns the text of the error for a table of settings that holds a key that is neither one of
+-- the allowed ones, allow_nil, message nor, for a list, an index.
+local function unknown_setting(settings, allowed, list)
+  for key in pairs(settings) do
+    if !allowed[key] and !shared_settings[key] and !(list and isnumber(key)) then
+      return 'has no option '..tostring(key)
+    end
+  end
+end
+
+--- Returns the text of the error for a setting that is true or a table of the given options.
+local function check_switch(value, allowed)
+  if value == true then return end
+
+  if !istable(value) then
+    return 'takes true or a table of options'
+  end
+
+  return unknown_setting(value, allowed or no_settings)
+end
+
+local function is_range(range)
+  return istable(range) and isnumber(range[1]) and isnumber(range[2])
+end
+
+--- Reads a number as numericality does: a finite number, or text of a decimal number without
+-- spaces around it, and with only_integer a number without a fraction or text of digits.
+local function read_number(value, only_integer)
+  local number = nil
+
+  if isnumber(value) then
+    number = value
+  elseif !isstring(value) then
+    return
+  elseif only_integer then
+    number = value:find('^[+-]?%d+$') and tonumber(value)
+  else
+    local mantissa = value:gsub('[eE][+-]?%d+$', '', 1)
+
+    number = (mantissa:find('^[+-]?%d+%.?%d*$') or mantissa:find('^[+-]?%.%d+$')) and tonumber(value)
+  end
+
+  if !number or number != number or number == math.huge or number == -math.huge then return end
+
+  if only_integer and number % 1 != 0 then return end
+
+  return number
+end
+
+--- Returns a value as comparison compares it: text in a datetime or timestamp column, or compared
+-- with one, as a unix time.
+local function comparable(value, column_type)
+  if time_types[column_type] and isstring(value) then
+    return time_from_timestamp(value)
+  end
+
+  return value
+end
+
 local function listed(list, value)
   for i = 1, #list do
     if list[i] == value then return true end
@@ -196,7 +306,7 @@ ActiveRecord.Validator:add('presence', function(model, column, _val, _opts, succ
   else
     error_callback(model, column, 'presence')
   end
-end)
+end, check_switch)
 
 ActiveRecord.Validator:add('absence', function(model, column, _val, _opts, success_callback, error_callback)
   if model[column] == nil then
@@ -204,7 +314,7 @@ ActiveRecord.Validator:add('absence', function(model, column, _val, _opts, succe
   else
     error_callback(model, column, 'absence')
   end
-end)
+end, check_switch)
 
 ActiveRecord.Validator:add('length', function(model, column, val, _opts, success_callback, error_callback)
   if length_fits(value_length(model[column]), val) then
@@ -212,6 +322,22 @@ ActiveRecord.Validator:add('length', function(model, column, val, _opts, success
   else
     error_callback(model, column, 'length')
   end
+end, function(settings)
+  if !istable(settings) or !(settings.minimum or settings.maximum or settings.is or settings.within) then
+    return 'takes a table of minimum, maximum, is or within'
+  end
+
+  for _, key in ipairs({ 'minimum', 'maximum', 'is' }) do
+    if settings[key] != nil and !isnumber(settings[key]) then
+      return 'takes a number for '..key
+    end
+  end
+
+  if settings.within != nil and !is_range(settings.within) then
+    return 'takes a list of two numbers for within'
+  end
+
+  return unknown_setting(settings, { minimum = true, maximum = true, is = true, within = true })
 end)
 
 ActiveRecord.Validator:add('min_length', function(model, column, val, _opts, success_callback, error_callback)
@@ -220,7 +346,7 @@ ActiveRecord.Validator:add('min_length', function(model, column, val, _opts, suc
   else
     error_callback(model, column, 'min_length')
   end
-end)
+end, |minimum| -> !isnumber(minimum) ? 'takes a number' : nil)
 
 ActiveRecord.Validator:add('max_length', function(model, column, val, _opts, success_callback, error_callback)
   if value_length(model[column]) <= val then
@@ -228,19 +354,18 @@ ActiveRecord.Validator:add('max_length', function(model, column, val, _opts, suc
   else
     error_callback(model, column, 'max_length')
   end
-end)
+end, |maximum| -> !isnumber(maximum) ? 'takes a number' : nil)
 
 ActiveRecord.Validator:add('numericality', function(model, column, val, _opts, success_callback, error_callback)
-  local value = model[column]
-  local number = isnumber(value) and value or (isstring(value) and tonumber(value)) or nil
   local settings = istable(val) and val or no_settings
-  local valid = number != nil and number == number
+  local number = read_number(model[column], settings.only_integer)
+  local valid = number != nil
 
   if valid then
     local range = settings.within
 
-    valid = !(settings.only_integer and number % 1 != 0) and !(settings.odd and number % 2 != 1)
-      and !(settings.even and number % 2 != 0) and !(range and (number < range[1] or number > range[2]))
+    valid = !(settings.odd and number % 2 != 1) and !(settings.even and number % 2 != 0)
+      and !(range and (number < range[1] or number > range[2]))
 
     for key, compare in pairs(comparisons) do
       if valid and settings[key] != nil then
@@ -254,10 +379,29 @@ ActiveRecord.Validator:add('numericality', function(model, column, val, _opts, s
   else
     error_callback(model, column, 'numericality')
   end
+end, function(settings)
+  local error_text = check_switch(settings, {
+    only_integer = true, odd = true, even = true, within = true, greater_than = true, greater_than_or_equal_to = true,
+    equal_to = true, less_than = true, less_than_or_equal_to = true, other_than = true
+  })
+
+  if error_text or settings == true then return error_text end
+
+  for key in pairs(comparisons) do
+    if settings[key] != nil and !isnumber(settings[key]) then
+      return 'takes a number for '..key
+    end
+  end
+
+  if settings.within != nil and !is_range(settings.within) then
+    return 'takes a list of two numbers for within'
+  end
 end)
 
 ActiveRecord.Validator:add('comparison', function(model, column, val, _opts, success_callback, error_callback)
-  local value = model[column]
+  local schema = model:get_schema()
+  local column_type = schema[column]?.type
+  local value = comparable(model[column], column_type)
   local valid = value != nil
 
   for key, compare in pairs(comparisons) do
@@ -265,12 +409,23 @@ ActiveRecord.Validator:add('comparison', function(model, column, val, _opts, suc
 
     if valid and other != nil then
       if isstring(other) then
-        other = model[other]
-      elseif isfunction(other) then
-        other = other(model)
+        local other_type = schema[other]?.type
+        local other_value = model[other]
+
+        if other_value == nil and filled_by_save[other] and time_types[other_type] then
+          other_value = os.time()
+        end
+
+        other = comparable(other_value, other_type)
+      else
+        if isfunction(other) then
+          other = other(model)
+        end
+
+        other = comparable(other, column_type)
       end
 
-      valid = type(other) == type(value) and compare(value, other)
+      valid = other != nil and type(other) == type(value) and compare(value, other)
     end
   end
 
@@ -279,6 +434,19 @@ ActiveRecord.Validator:add('comparison', function(model, column, val, _opts, suc
   else
     error_callback(model, column, 'comparison')
   end
+end, function(settings)
+  if !istable(settings) then
+    return 'takes a table of comparisons'
+  end
+
+  for key in pairs(comparisons) do
+    if settings[key] != nil then
+      return unknown_setting(settings, comparisons)
+    end
+  end
+
+  return 'takes at least one of greater_than, greater_than_or_equal_to, equal_to, less_than, '
+    ..'less_than_or_equal_to and other_than'
 end)
 
 ActiveRecord.Validator:add('inclusion', function(model, column, val, _opts, success_callback, error_callback)
@@ -287,6 +455,12 @@ ActiveRecord.Validator:add('inclusion', function(model, column, val, _opts, succ
   else
     error_callback(model, column, 'inclusion')
   end
+end, function(settings)
+  if !istable(settings) or !(istable(settings.within) or settings[1] != nil) then
+    return 'takes a list, or a table with a list as within'
+  end
+
+  return unknown_setting(settings, { within = true }, true)
 end)
 
 ActiveRecord.Validator:add('exclusion', function(model, column, val, _opts, success_callback, error_callback)
@@ -295,6 +469,12 @@ ActiveRecord.Validator:add('exclusion', function(model, column, val, _opts, succ
   else
     error_callback(model, column, 'exclusion')
   end
+end, function(settings)
+  if !istable(settings) or !(istable(settings.within) or settings[1] != nil) then
+    return 'takes a list, or a table with a list as within'
+  end
+
+  return unknown_setting(settings, { within = true }, true)
 end)
 
 ActiveRecord.Validator:add('format', function(model, column, val, _opts, success_callback, error_callback)
@@ -312,6 +492,16 @@ ActiveRecord.Validator:add('format', function(model, column, val, _opts, success
   else
     error_callback(model, column, 'format')
   end
+end, function(settings)
+  if isstring(settings) then return end
+
+  local with, without = istable(settings) and settings.with, istable(settings) and settings.without
+
+  if !(isstring(with) or isstring(without)) or (with and !isstring(with)) or (without and !isstring(without)) then
+    return 'takes a Lua pattern, or a table with a pattern as with or without'
+  end
+
+  return unknown_setting(settings, { with = true, without = true })
 end)
 
 ActiveRecord.Validator:add('uniqueness', function(model, column, val, opts, success_callback, error_callback)
@@ -326,7 +516,7 @@ ActiveRecord.Validator:add('uniqueness', function(model, column, val, opts, succ
   if !opts.case_sensitive and !(istable(val) and val.case_sensitive) then
     m = model:where('lower('..column..') = ?', string.lower(tostring(model[column])))
   elseif ActiveRecord.adapter:is_mysql() then
-    m = model:where('BINARY '..column..' = ?', tostring(model[column]))
+    m = model:where('CAST('..column..' AS BINARY) = CAST(? AS BINARY)', tostring(model[column]))
   else
     m = model:where(column, tostring(model[column]))
   end
@@ -340,4 +530,4 @@ ActiveRecord.Validator:add('uniqueness', function(model, column, val, opts, succ
   end):rescue(function()
     success_callback(model)
   end)
-end)
+end, |settings| -> check_switch(settings, { case_sensitive = true }))

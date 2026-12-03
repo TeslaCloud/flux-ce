@@ -2313,40 +2313,30 @@ function ActiveRecord.Base:invalid(column, err_code, message)
 end
 
 --- @ignore
--- The order in which the validations given to one call of #validates run: the built-in ones by
--- rank, so that a missing value fails presence before anything else, then the others by id.
-local validation_ranks = {
-  presence = 1, absence = 2, length = 3, min_length = 4, max_length = 5, numericality = 6, comparison = 7,
-  inclusion = 8, exclusion = 9, format = 10, uniqueness = 11
-}
-
---- @ignore
 -- The keys of the options of #validates that are no validation of their own.
 local shared_options = { allow_nil = true, message = true, case_sensitive = true }
 
 local function validation_before(a, b)
-  local rank_a, rank_b = validation_ranks[a] or 100, validation_ranks[b] or 100
-
-  if rank_a != rank_b then
-    return rank_a < rank_b
-  end
-
-  return tostring(a) < tostring(b)
+  return ActiveRecord.Validator:rank(a) < ActiveRecord.Validator:rank(b)
 end
 
 --- Specifies validations for a column, which #save runs before it writes anything (see
 -- ActiveRecord::Validator for every validation and its settings). The validations of one call
 -- run in a fixed order whatever the order of the keys: presence, absence, length, min_length,
 -- max_length, numericality, comparison, inclusion, exclusion, format and uniqueness, then those
--- registered with ActiveRecord::Validator#add by id; those of a later call run after them. The
--- columns run in the order of their first call. The first that fails ends the save, whose
--- callback gets false and the message of the validation, or '<column> failed the <id>
--- validation' without one. A validation given false is left out.
+-- registered with ActiveRecord::Validator#add in the order of their registration; those of a
+-- later call run after them. The columns run in the order of their first call. The first that
+-- fails ends the save, whose callback gets false and the message of the validation, or
+-- '<column> failed the <id> validation' without one. A validation given false is left out. An
+-- unknown validation, an unknown option or a setting of the wrong shape raises an error at the
+-- caller of #validates.
 -- ```
 -- Bounty:validates('reason', { presence = true, length = { maximum = 120 } })
 -- Bounty:validates('reward', { numericality = { only_integer = true, greater_than = 0 }, message = 'Invalid reward' })
 -- Bounty:validates('expires_at', { comparison = { greater_than = 'created_at' }, allow_nil = true })
 -- ```
+-- The last line refuses an expiry time that is not later than the time the bounty was created
+-- at, which is the current time for a bounty that has not been saved yet.
 -- @param column [String]
 -- @param options [Map validation ids mapped to their settings, e.g. { min_length = 4 }, along with
 --   allow_nil (let a nil value pass every validation of the call) and message (the error text
@@ -2355,20 +2345,29 @@ end
 -- @return [ActiveRecord::Base(self)]
 function ActiveRecord.Base:validates(column, options)
   local validations = self.validations
-  local current_options = validations[column]
   local ids = {}
+
+  for option, value in pairs(options) do
+    if !shared_options[option] and value != false then
+      local error_text = ActiveRecord.Validator:setting_error(option, value)
+
+      if error_text then
+        error('validates - '..tostring(column)..': '..error_text, 2)
+      end
+
+      ids[#ids + 1] = option
+    end
+  end
+
+  local current_options = validations[column]
 
   if !current_options then
     current_options = {}
     validations[#validations + 1] = column
   end
 
-  for option in pairs(options) do
-    if option == 'case_sensitive' then
-      current_options.case_sensitive = options.case_sensitive
-    elseif !shared_options[option] and options[option] != false then
-      ids[#ids + 1] = option
-    end
+  if options.case_sensitive != nil then
+    current_options.case_sensitive = options.case_sensitive
   end
 
   table.sort(ids, validation_before)
