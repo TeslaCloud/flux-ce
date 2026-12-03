@@ -67,6 +67,7 @@ fr:
     name: "Français"
   notification:
     console: "Console"
+    database_restarted: "La base de données du serveur a redémarré et a pu perdre ce qui s'est passé dans les derniers instants. La carte se recharge dans {delay} secondes pour la relire."
     player_disconnected: "{player} s'est déconnecté du serveur."
   operator:
     less: "Inférieur"

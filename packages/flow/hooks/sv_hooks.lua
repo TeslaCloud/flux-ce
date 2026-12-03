@@ -69,6 +69,26 @@ function GM:DatabaseConnected()
   Flux.load_data()
 end
 
+--- Reloads the map 10 seconds after the database has turned out to have restarted (see
+-- `ActiveRecord::Adapters::Abstract#database_restarted`), so that the data in memory, which may not
+-- match the database anymore, is read from it afresh; until then nothing is saved. Tells the
+-- players first, and says in the console what happens. Does nothing while the server shuts down or
+-- changes the map already.
+-- @param _reason [String the error that the queries fail with until then]
+function GM:DatabaseRestarted(_reason)
+  if Flux.shutting_down then return end
+
+  local delay = 10
+
+  print('Flux - The database has restarted: reloading the map in '..delay..' seconds to read it again.')
+
+  Flux.Player:broadcast('notification.database_restarted', { delay = delay })
+
+  timer.Simple(delay, function()
+    RunConsoleCommand('changelevel', game.GetMap())
+  end)
+end
+
 --- Sets up a newly connected player: assigns the flux_player class, restores their saved
 -- data and announces the spawn to all clients. Bots are marked as initialized right away
 -- instead.

@@ -83,6 +83,7 @@ function ActiveRecord.Adapters.Abstract:init()
   self._transaction_timeout = self.default_transaction_timeout
   self._pool_backoff = 0
   self._unreachable_until = 0
+  self._refusal = nil
 end
 
 --- Sets whether a failed query raises a Lua error, on top of being printed. The migrator
@@ -476,6 +477,10 @@ end
 -- so that an outage does not hold the server on every transaction.
 -- @return [Any the connection; nil and the error text when there is none]
 function ActiveRecord.Adapters.Abstract:checkout_connection()
+  if self._refusal then
+    return nil, self._refusal
+  end
+
   if SysTime() < self._unreachable_until then
     return nil, 'ActiveRecord - The database could not be reached; transactions fail at once for another '
       ..math.ceil(self._unreachable_until - SysTime())..' second(s)'
@@ -516,12 +521,15 @@ end
 
 --- Checks whether a connection of the pool can run queries after something on it has failed (see
 -- #connection_usable), and makes the pool back off when it cannot because the database did not
--- answer. Says no at once while the pool backs off and for a connection that has been given up
--- on (see #mark_lost).
+-- answer. Says no at once, as for a database that did not answer, while the pool backs off, for a
+-- connection that has been given up on (see #mark_lost) and once the database has restarted (see
+-- #database_restarted).
 -- @param connection [Any]
 -- @return [Boolean whether it can, Boolean whether the database answered]
 function ActiveRecord.Adapters.Abstract:verify_connection(connection)
-  if SysTime() < self._unreachable_until or self._lost_connections[connection] then return false, false end
+  if self._refusal or SysTime() < self._unreachable_until or self._lost_connections[connection] then
+    return false, false
+  end
 
   local usable, answered = self:connection_usable(connection)
 
@@ -597,7 +605,8 @@ function ActiveRecord.Adapters.Abstract:connection_lost(connection)
   return self._lost_connections[connection] == true
 end
 
---- Ends the back-off of the pool once a transaction has begun, see #mark_unreachable.
+--- Ends the back-off of the pool once a transaction has begun and once the adapter has connected,
+-- see #mark_unreachable.
 function ActiveRecord.Adapters.Abstract:mark_reachable()
   self._pool_backoff = 0
   self._unreachable_until = 0
@@ -879,7 +888,8 @@ function ActiveRecord.Adapters.Abstract:pending_before(sequence, table_name, rec
 end
 
 --- Sends a raw SQL string to the database through #send_query, unless the queries are
--- watched and one of them has failed (see #watch_queries).
+-- watched and one of them has failed (see #watch_queries), or the database has restarted (see
+-- #database_restarted), which fails the watch and the query at once (see #refuse_query).
 -- Values are best kept out of the SQL itself and passed as bindings instead, which take
 -- the place of the #placeholder of the adapter in the query and need no escaping.
 -- @param query [String SQL to run]
@@ -901,6 +911,12 @@ end
 -- @return [Any whatever #send_query returns; nothing for a query that is not sent]
 function ActiveRecord.Adapters.Abstract:raw_query(query, callback, query_type, bindings, error_callback, table_name,
                                                   record_id)
+  if self._refusal then
+    self:fail_watch(self._refusal)
+
+    return self:refuse_query(error_callback)
+  end
+
   if table_name == nil and query_type != 'transaction' then
     ActiveRecord.Transaction.wait_for_pending()
   end
@@ -951,6 +967,56 @@ function ActiveRecord.Adapters.Abstract:report_failure(query, error_text, error_
   end
 
   return self:query_failed(query, error_text, raise)
+end
+
+--- Fails a query that is not sent, or whose answer is not used, because the database has restarted
+-- (see #database_restarted): calls its error callback with the reason and keeps it in the
+-- last_error field, without printing it, as every query of the adapter fails the same way from then
+-- on. Raises the reason while #raise_errors is on.
+-- @param error_callback=nil [Function called with the reason]
+-- @param raise=true [Boolean false to never raise, as from a callback that the database module
+--   runs asynchronously]
+function ActiveRecord.Adapters.Abstract:refuse_query(error_callback, raise)
+  local reason = self._refusal
+
+  self.last_error = reason
+
+  if raise != false and self._raise_errors then
+    error(reason, 0)
+  end
+
+  call_error_callback(self, error_callback, reason)
+end
+
+--- Stops all traffic to a database that has started again since the adapter connected to it, as
+-- the adapters with asynchronous commits find out (see ActiveRecord::Adapters::Pg#connect): it
+-- may have lost the last commits, so that what the server holds in memory may not match it anymore.
+-- From then on every query fails at once without being sent (see #raw_query and #refuse_query),
+-- reads included, the transactions fail at their checkout and roll back in memory, and the
+-- connections of the pool are not used anymore. Prints in the console what has happened, once,
+-- and runs the `DatabaseRestarted` hook, whose handler in the gamemode reloads the map.
+-- @param description [String what the adapter has found out]
+function ActiveRecord.Adapters.Abstract:database_restarted(description)
+  if self._refusal then return end
+
+  self._refusal = 'ActiveRecord - Not sent: the database has restarted since the server connected to it ('
+    ..tostring(description)..'), and nothing is sent to it until the map is loaded again'
+
+  ErrorNoHalt('ActiveRecord - THE DATABASE HAS RESTARTED: '..tostring(description)..'.\n'
+    ..'It may have lost the last commits before it went down, so that what this server holds in memory may not '
+    ..'match it anymore. Nothing more is sent to it from this map: every query fails at once, reads included, and '
+    ..'every transaction rolls back in memory. Loading the map again reads the database afresh.\n')
+
+  --- Called on the server, once, when the database turns out to have started again since the
+  -- server connected to it, which the PostgreSQL adapter finds out while it commits without
+  -- waiting for the disk: the database may have lost the last commits before it went down. By
+  -- then the adapter sends nothing more to it, every query fails at once and every transaction
+  -- rolls back in memory, until the map is loaded again. The gamemode's handler tells the
+  -- players and reloads the map after a few seconds; a handler that returns a value keeps it
+  -- from doing so.
+  -- @param reason [String the error that the queries fail with from then on]
+  -- @realm [server]
+  hook.Run('DatabaseRestarted', self._refusal)
 end
 
 --- Calls the callback of a query that has succeeded. An error raised by the callback does not
@@ -1060,11 +1126,12 @@ function ActiveRecord.Adapters.Abstract:is_result(result)
   return istable(result) and #result > 0
 end
 
---- Called when the database connects successfully. Runs ActiveRecord's startup in sync
--- mode, fires the 'DatabaseConnected' hook once it has succeeded and opens the first connection
--- of the pool (see #fill_pool).
+--- Called when the database connects successfully. Ends the back-off of the pool (see
+-- #mark_unreachable), runs ActiveRecord's startup in sync mode, fires the 'DatabaseConnected'
+-- hook once it has succeeded and opens the first connection of the pool (see #fill_pool).
 function ActiveRecord.Adapters.Abstract:on_connected()
   self._connected = true
+  self:mark_reachable()
   self:sync(true)
 
   if ActiveRecord.on_connected() then

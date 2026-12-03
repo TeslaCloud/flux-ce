@@ -67,6 +67,7 @@ en:
     name: English
   notification:
     console: Console
+    database_restarted: "The database of the server has restarted and may have lost what happened in the last moments. The map reloads in {delay} seconds to read it again."
     player_disconnected: "{player} has disconnected from the server."
   operator:
     less: Less

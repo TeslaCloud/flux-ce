@@ -67,6 +67,7 @@ pt-br:
     name: "Português (Brasil)"
   notification:
     console: Console
+    database_restarted: "O banco de dados do servidor foi reiniciado e pode ter perdido o que aconteceu nos últimos instantes. O mapa será recarregado em {delay} segundos para lê-lo de novo."
     player_disconnected: "{player} se desconectou do servidor."
   operator:
     less: Menor

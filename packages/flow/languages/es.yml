@@ -67,6 +67,7 @@ es:
     name: Español
   notification:
     console: Consola
+    database_restarted: "La base de datos del servidor se ha reiniciado y puede haber perdido lo ocurrido en los últimos instantes. El mapa se recarga en {delay} segundos para leerla de nuevo."
     player_disconnected: "{player} se ha desconectado del servidor."
   operator:
     less: Menor

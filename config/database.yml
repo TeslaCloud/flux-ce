@@ -28,7 +28,7 @@
 # PG is for PostgreSQL, if you happen to run your server on a VPS/VDS,
 # it is highly recommended that you install PostgreSQL since it provides
 # better performance when dealing with larger data sets.
-# PostgreSQL 14 and newer is supported.
+# PostgreSQL 15 and newer is supported.
 #
 # Additionally both MySQL and PostgreSQL support database constraints and
 # indexes that make complex database operations that Flux performs safer
@@ -67,10 +67,11 @@
 # PostgreSQL has written each one to disk, which makes a burst of saves many
 # times faster. That connection writes everything but transactions: every
 # plain save, the items, the item that a purchase or a trade gives or takes
-# included, and the migrations. Only what a transaction writes, such as the
-# money and the stock of a purchase, both sides of a transfer of money, or
-# the door and the money of a door trade, runs on the other connections,
-# which always wait for the disk.
+# included, and the migrations that the game server runs. The migrations of
+# fpkg's tasks always wait for the disk. Only what a transaction writes,
+# such as the money and the stock of a purchase, both sides of a transfer of
+# money, or the door and the money of a door trade, runs on the other
+# connections, which always wait for the disk.
 # The trade: a crash of PostgreSQL or of the machine it runs on can lose
 # what the first connection wrote in the last 0.6 seconds (three times the
 # wal_writer_delay of PostgreSQL, which is 0.2 seconds by default). The
@@ -78,15 +79,29 @@
 # made: a change is undone, a new record is gone and a deleted record is
 # there again. A crash or restart of the game server alone loses nothing
 # that has been committed.
-# A game server that keeps running after such a crash makes it worse, as
-# what it holds in memory does not match the database any more: an undone
-# change is not written again until that column changes, the later saves of
-# a record that is gone change a row that is not there without an error, and
-# PostgreSQL can give the ids of the records that are gone to new ones,
-# which the records still in memory then write over. So restart the game
-# server after a crash of PostgreSQL or of its machine. That does not bring
-# the lost writes back, but the server then works from what the database
-# holds.
+# A game server that kept running after such a crash would make it worse, as
+# what it holds in memory would not match the database anymore: an undone
+# change would not be written again until that column changes, the later
+# saves of a record that is gone would change a row that is not there, and
+# PostgreSQL can give the ids of the records that are gone to others, which
+# the records still in memory would then write over. So the game server
+# checks, before it sends anything on a connection that it opens again, that
+# PostgreSQL has neither started again nor recovered from a crash since it
+# connected (the crash of a single process of PostgreSQL makes it recover
+# without starting again). When it has, after a crash or a clean restart, or
+# after a restore or a switch to another server, the game server sends
+# nothing more to it, tells the players and reloads the map 10 seconds
+# later, to work from what the database holds. That does not bring the lost
+# writes back. A connection lost to the network, or ended by PostgreSQL
+# while it keeps running, is opened again and nothing else happens. The
+# check errs on the safe side: an administrator who resets the statistics of
+# the WAL archiver, with pg_stat_reset_shared('archiver') or, from
+# PostgreSQL 17 on, with pg_stat_reset_shared() and no argument, which
+# resets all the shared statistics, makes the map reload once, and so does a
+# check that fails with an error at the server, as under a statement_timeout
+# too short for it or when PostgreSQL runs out of memory. The check needs a
+# gmsv_pg newer than 2.1.0; with an older one every save waits for the disk,
+# and the server says so in its console.
 # Set it to false (or no or off) to make every save wait for the disk. It
 # takes true or false only: any other value, such as "false" in quotes or 0,
 # makes every save wait as well, and the server says so in its console.
