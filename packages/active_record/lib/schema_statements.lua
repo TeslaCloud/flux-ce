@@ -124,7 +124,11 @@ function Statements.apply_references(table_name, query)
   end
 end
 
---- Creates a database table. The 'id' primary key is added automatically.
+--- Creates a database table. The 'id' primary key is added automatically. A check constraint
+-- whose name the metadata records for another table raises an error before anything is sent,
+-- with force as well, so a schema dump loaded with force into a database whose metadata holds
+-- one of its constraint names for another table stops at the first table of the dump that gives
+-- the name.
 -- ```
 -- create_table('logs', function(t)
 --   t:text 'body'
@@ -1284,6 +1288,25 @@ function Statements.add_index(table_name, columns, options)
   })
 end
 
+--- Returns the name of the index that remove_index drops when given the same arguments: the
+-- name given, or the name of the index of the column(s) given (see index_name).
+-- @param table_name [String]
+-- @param options [String/List<String>/Map the options of remove_index]
+-- @return [String, or nil if neither a name nor a column is given]
+function Statements.remove_index_name(table_name, options)
+  if isstring(options) then
+    return Statements.index_name(table_name, { options })
+  elseif !istable(options) then
+    return
+  elseif options.name then
+    return options.name
+  elseif options.column then
+    return Statements.index_name(table_name, to_column_list(options.column))
+  elseif options[1] then
+    return Statements.index_name(table_name, options)
+  end
+end
+
 --- Drops an index and removes it from the metadata.
 -- ```
 -- remove_index('users', 'steam_id')
@@ -1295,22 +1318,8 @@ end
 -- @param options [String/List<String>/Map column name, list of column names, or a table
 --   with name or column(s) and optionally if_exists]
 function Statements.remove_index(table_name, options)
-  local index_name = nil
-  local if_exists = false
-
-  if isstring(options) then
-    index_name = Statements.index_name(table_name, { options })
-  elseif istable(options) then
-    if options.name then
-      index_name = options.name
-    elseif options.column then
-      index_name = Statements.index_name(table_name, to_column_list(options.column))
-    elseif options[1] then
-      index_name = Statements.index_name(table_name, options)
-    end
-
-    if_exists = options.if_exists == true
-  end
+  local index_name = Statements.remove_index_name(table_name, options)
+  local if_exists = istable(options) and options.if_exists == true
 
   if !index_name then
     error('remove_index - no index name or columns given for table '..tostring(table_name)..'!', 0)

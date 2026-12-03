@@ -323,12 +323,15 @@ function ActiveRecord.CommandRecorder:revert(callback)
   end
 end
 
---- Checks whether a drop_table of a table comes after a position of a list of statements.
+--- Checks whether a drop_table of a table comes after a position of a list of statements,
+-- following the rename_table statements between them.
 local function dropped_after(commands, table_name, position)
   for index = position + 1, #commands do
     local entry = commands[index]
 
-    if entry.command == 'drop_table' and entry.args[1] == table_name then
+    if entry.command == 'rename_table' and entry.args[1] == table_name then
+      table_name = entry.args[2]
+    elseif entry.command == 'drop_table' and entry.args[1] == table_name then
       return true
     end
   end
@@ -336,15 +339,23 @@ local function dropped_after(commands, table_name, position)
   return false
 end
 
---- Runs the recorded statements in order. A remove_index of a table that a later drop_table of
--- the recorded statements drops is left out: dropping the table drops its indexes, and MySQL
--- refuses to drop an index on its own that a foreign key of the table needs.
+--- Runs the recorded statements in order. On MySQL, a remove_index of a table that a later
+-- drop_table of the recorded statements drops, under its name or a name that a rename_table
+-- between them gives it, only removes the index from the metadata, so that a later add_index
+-- can use its name: dropping the table drops its indexes, and MySQL refuses to drop an index on
+-- its own that a foreign key of the table needs. The other databases drop the index, which frees
+-- its name, unique in the whole database there, for an add_index before the drop_table.
 function ActiveRecord.CommandRecorder:replay()
   local commands = self.commands
+  local mysql = ActiveRecord.adapter:is_mysql()
 
   for index, entry in ipairs(commands) do
-    if entry.command != 'remove_index' or !dropped_after(commands, entry.args[1], index) then
-      ActiveRecord.ddl(entry.command, unpack(entry.args, 1, entry.args.n))
+    local args = entry.args
+
+    if mysql and entry.command == 'remove_index' and dropped_after(commands, args[1], index) then
+      ActiveRecord.forget_metadata('index', ActiveRecord.SchemaStatements.remove_index_name(args[1], args[2]))
+    else
+      ActiveRecord.ddl(entry.command, unpack(args, 1, args.n))
     end
   end
 end
