@@ -75,14 +75,18 @@
 # what the first connection wrote in the last 0.6 seconds (three times the
 # wal_writer_delay of PostgreSQL, which is 0.2 seconds by default). The
 # database itself comes back consistent, as if those writes had never been
-# made. A crash or restart of the game server alone loses nothing that has
-# been committed. But if the game server keeps running after such a crash,
-# a lost change stays lost until that column changes again, a record whose
-# first save was lost is gone for good, as its later saves change a row that
-# is not there without an error, a deleted record comes back, and PostgreSQL
-# can give the ids of the records whose first save was lost to other ones,
+# made: a change is undone, a new record is gone and a deleted record is
+# there again. A crash or restart of the game server alone loses nothing
+# that has been committed.
+# A game server that keeps running after such a crash makes it worse, as
+# what it holds in memory does not match the database any more: an undone
+# change is not written again until that column changes, the later saves of
+# a record that is gone change a row that is not there without an error, and
+# PostgreSQL can give the ids of the records that are gone to new ones,
 # which the records still in memory then write over. So restart the game
-# server after a crash of PostgreSQL or of its machine.
+# server after a crash of PostgreSQL or of its machine. That does not bring
+# the lost writes back, but the server then works from what the database
+# holds.
 # Set it to false (or no or off) to make every save wait for the disk. It
 # takes true or false only: any other value, such as "false" in quotes or 0,
 # makes every save wait as well, and the server says so in its console.

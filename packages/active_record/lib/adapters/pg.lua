@@ -215,10 +215,10 @@ function ActiveRecord.Adapters.Pg:connect_timeout()
 end
 
 --- Returns the connection parameters that the primary connection adds to its address and login,
--- which the pg module keeps when it opens a lost connection again: `options='-c
--- synchronous_commit=off'` when the database settings leave out `async_commit` or set it to
--- true, and nil when they set it to false. Any other value counts as false and is named in a line
--- of the console.
+-- which the pg module keeps when it opens a lost connection again:
+-- `options='-c synchronous_commit=off'` when the database settings leave out `async_commit` or
+-- set it to true, and nil when they set it to false. Any other value counts as false, and
+-- #connect names it in a line of the console.
 --
 -- A commit on the primary connection then returns before PostgreSQL has written it to disk,
 -- which PostgreSQL does within three times its `wal_writer_delay`, 0.6 seconds by default. This
@@ -235,7 +235,11 @@ end
 -- again; a lost insert is gone for good, as the later saves of the record update a row that is
 -- not there and report success; a lost delete comes back; and PostgreSQL can hand out the ids of
 -- lost inserts again, so that the records still in memory write over the rows that get them.
--- Restarting the game server after a crash of PostgreSQL or of its machine avoids all of it.
+-- Restarting the game server after a crash of PostgreSQL or of its machine makes its memory match
+-- the database again, so that nothing is written into rows that are not there or over rows under
+-- ids handed out again. The commits of the lost stretch stay lost: the server reads the value
+-- from before a lost update, a record whose delete was lost is loaded again, and a record whose
+-- insert was lost is gone.
 -- @param config [Map database settings]
 -- @return [String the connection parameters, or nil when async_commit is not nil or true]
 function ActiveRecord.Adapters.Pg:primary_connection_parameters(config)
@@ -244,18 +248,12 @@ function ActiveRecord.Adapters.Pg:primary_connection_parameters(config)
   if async_commit == nil or async_commit == true then
     return "options='-c synchronous_commit=off'"
   end
-
-  if async_commit != false then
-    local shown = isstring(async_commit) ? '"'..async_commit..'"' : tostring(async_commit)
-
-    ErrorNoHalt('ActiveRecord - async_commit in the database settings is '..shown..' ('..type(async_commit)
-      ..'), but it takes true or false (also yes/no or on/off, without quotes): the primary connection '
-      ..'waits for the disk.\n')
-  end
 end
 
 --- Connects to a PostgreSQL server through the 'pg' module and sets the connection
--- encoding, with the parameters of #primary_connection_parameters. Reports a failed connection
+-- encoding, with the parameters of #primary_connection_parameters. An `async_commit` setting
+-- that is neither true nor false is named in a line of the console, with the settings file and
+-- its section, the first time the adapter tries to connect. Reports a failed connection
 -- with #connection_failed. The settings, without those parameters, are kept for the connections
 -- of the pool (see ActiveRecord::Adapters::Abstract#configure_pool).
 -- @param config [Map database settings: host, user, password, database, port (5432 if
@@ -276,6 +274,19 @@ function ActiveRecord.Adapters.Pg:connect(config, on_connected, on_failed)
   end
 
   self:configure_pool(config)
+
+  local async_commit = config.async_commit
+
+  if async_commit != nil and !isbool(async_commit) and !self._async_commit_reported then
+    local shown = isstring(async_commit) ? '"'..async_commit..'"' : tostring(async_commit)
+
+    self._async_commit_reported = true
+
+    ErrorNoHalt('ActiveRecord - async_commit is '..shown..' ('..type(async_commit)..') in the \''
+      ..ActiveRecord.db_section..'\' section of '..Flux.find_config('database.yml')
+      ..', but it takes true or false (also yes/no or on/off, without quotes): the primary connection '
+      ..'waits for the disk.\n')
+  end
 
   self._settings = {
     host = host,
