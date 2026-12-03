@@ -196,6 +196,44 @@ function inverters.create_reference(args)
   })
 end
 
+--- Inverts add_check_constraint into remove_check_constraint of the same expression.
+function inverters.add_check_constraint(args)
+  return command('remove_check_constraint', args[1], args[2], args[3])
+end
+
+--- Inverts remove_check_constraint into add_check_constraint. Raises an error if the expression
+-- of the constraint is not given.
+function inverters.remove_check_constraint(args)
+  if !isstring(args[2]) then
+    irreversible('remove_check_constraint', 'remove_check_constraint is only reversible if given the expression of '
+      ..'the constraint.')
+  end
+
+  local options = table.Copy(args[3] or {})
+
+  options.if_exists = nil
+
+  return command('add_check_constraint', args[1], args[2], options)
+end
+
+--- Inverts change_column_null into the opposite change of the same column.
+function inverters.change_column_null(args)
+  return command('change_column_null', args[1], args[2], args[3] == false)
+end
+
+--- Inverts change_column_default by swapping the default before and after. Raises an error if
+-- they are not given.
+function inverters.change_column_default(args)
+  local default = args[3]
+
+  if !istable(default) then
+    irreversible('change_column_default', 'change_column_default is only reversible if given a from and a to '
+      ..'default, as in { from = nil, to = 0 }.')
+  end
+
+  return command('change_column_default', args[1], args[2], { from = default.to, to = default.from })
+end
+
 --- Inverts execute_block into itself: the block is run either way, and decides what to
 -- do from the direction of the migration.
 function inverters.execute_block(args)
@@ -294,8 +332,9 @@ end
 
 --- The table object that `change_table` hands to its callback while statements are being
 -- recorded. It has the methods of a real table definition (the column types, `remove`,
--- `rename`, `timestamps` and `references`), each of which records the matching statement
--- (`add_column`, `remove_column` and so on) on its `ActiveRecord::CommandRecorder`.
+-- `rename`, `timestamps`, `references`, `check_constraint` and `remove_check_constraint`),
+-- each of which records the matching statement (`add_column`, `remove_column` and so on) on its
+-- `ActiveRecord::CommandRecorder`.
 class 'ActiveRecord::TableRecorder'
 
 --- Creates the object that change_table hands to its callback while statements are
@@ -352,3 +391,17 @@ function ActiveRecord.TableRecorder:references(name, ...)
 end
 
 ActiveRecord.TableRecorder.belongs_to = ActiveRecord.TableRecorder.references
+
+--- Records the addition of a check constraint.
+-- @param expression [String SQL condition]
+-- @param options=nil [Map name]
+function ActiveRecord.TableRecorder:check_constraint(expression, options)
+  self.recorder:record('add_check_constraint', self.table_name, expression, options)
+end
+
+--- Records the removal of a check constraint.
+-- @param expression=nil [String/Map SQL condition, or the options]
+-- @param options=nil [Map name and if_exists]
+function ActiveRecord.TableRecorder:remove_check_constraint(expression, options)
+  self.recorder:record('remove_check_constraint', self.table_name, expression, options)
+end

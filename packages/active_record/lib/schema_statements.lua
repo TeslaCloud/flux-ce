@@ -1,5 +1,5 @@
---- The schema statements (create_table, add_column, add_index and so on) that the
--- migrations DSL exposes as global functions. The functions in here run their
+--- The schema statements (create_table, add_column, add_index, add_check_constraint and so on)
+-- that the migrations DSL exposes as global functions. The functions in here run their
 -- statement right away and keep the in-memory schema and metadata up to date; the
 -- global functions of the same name (see helpers.lua) go through ActiveRecord.ddl,
 -- which can also record the statements, so that a migration's #change can be reverted.
@@ -121,7 +121,7 @@ end
 --   existing table alone), id (false to not add a primary key), primary_key (name of the
 --   primary key column, 'id' by default)]
 -- @param callback=nil [Function receives the 'create' ActiveRecord::Query to define the
---   columns on]
+--   columns and the check constraints (t:check_constraint) on]
 function Statements.create_table(name, options, callback)
   if isfunction(options) then
     callback, options = options, nil
@@ -159,6 +159,18 @@ function Statements.create_table(name, options, callback)
 
   run_definition(query, 'Create Table')
 
+  if options.force then
+    for check_name, check in pairs(table.Copy(ActiveRecord.metadata.checks)) do
+      if check.table == name then
+        ActiveRecord.forget_metadata('check', check_name)
+      end
+    end
+  end
+
+  for _, check in ipairs(query._checks or {}) do
+    ActiveRecord.store_metadata('check', check.name, { table = name, expression = check.expression })
+  end
+
   Statements.apply_references(name, query)
 end
 
@@ -174,8 +186,8 @@ function Statements.define_model(name, callback)
   end)
 end
 
---- Drops a database table, along with what the metadata knows about its indexes and
--- foreign keys.
+--- Drops a database table, along with what the metadata knows about its indexes, foreign keys
+-- and check constraints.
 -- @param name [String table name]
 -- @param options=nil [Map if_exists (ignore a missing table) and cascade (drop the foreign
 --   keys of other tables that refer to it as well, on PostgreSQL)]
@@ -215,6 +227,12 @@ function Statements.drop_table(name, options)
       ActiveRecord.forget_metadata('primary_key', pk_name)
     end
   end
+
+  for check_name, check in pairs(table.Copy(ActiveRecord.metadata.checks)) do
+    if check.table == name then
+      ActiveRecord.forget_metadata('check', check_name)
+    end
+  end
 end
 
 --- Renames a database table.
@@ -240,17 +258,27 @@ function Statements.rename_table(name, new_name)
       ActiveRecord.store_metadata('foreign_key', fk_name, fk)
     end
   end
+
+  for check_name, check in pairs(ActiveRecord.metadata.checks) do
+    if check.table == name then
+      check.table = new_name
+      ActiveRecord.store_metadata('check', check_name, check)
+    end
+  end
 end
 
 --- Alters an existing database table. The columns given to t:remove are removed first, as
 -- remove_column does it, then the ones given to t:rename are renamed, as rename_column does
--- it, and then the columns of the type methods are added.
+-- it, and then the columns of the type methods are added. The check constraints given to
+-- t:remove_check_constraint are removed after that, as remove_check_constraint does it, and
+-- those given to t:check_constraint are added last, as add_check_constraint does it.
 -- ```
 -- change_table('users', function(t)
 --   t:rename('name', 'nickname')
 --   t:remove('banned')
 --   t:integer 'playtime'
 --   t:references 'faction'
+--   t:check_constraint('playtime >= 0')
 -- end)
 -- ```
 -- @param name [String table name]
@@ -259,10 +287,16 @@ end
 function Statements.change_table(name, callback)
   local removed = {}
   local renamed = {}
+  local checks = {}
+  local removed_checks = {}
 
   alter_table(name, function(t)
     t.remove = |_t, column| -> do removed[#removed + 1] = column end
     t.rename = |_t, column, new_name| -> do renamed[#renamed + 1] = { column, new_name } end
+    t.check_constraint = |_t, expression, options| -> do checks[#checks + 1] = { expression, options } end
+    t.remove_check_constraint = |_t, expression, options| -> do
+      removed_checks[#removed_checks + 1] = { expression, options }
+    end
 
     callback(t)
 
@@ -274,6 +308,14 @@ function Statements.change_table(name, callback)
       Statements.rename_column(name, entry[1], entry[2])
     end
   end)
+
+  for _, entry in ipairs(removed_checks) do
+    Statements.remove_check_constraint(name, entry[1], entry[2])
+  end
+
+  for _, entry in ipairs(checks) do
+    Statements.add_check_constraint(name, entry[1], entry[2])
+  end
 end
 
 --- Adds a column to an existing table.
@@ -353,6 +395,62 @@ local function sqlite_autoincrement(table_name)
   local definition = sqlite_table_sql(table_name)
 
   return isstring(definition) and definition:upper():find('%f[%w_]AUTOINCREMENT%f[^%w_]') != nil
+end
+
+--- Reads the check constraints of an SQLite table that are named table constraints, as the
+-- schema statements create them, from the SQL that SQLite keeps of the table, and counts the
+-- CHECK clauses of the table, named or not.
+-- @param table_name [String]
+-- @return [List<Map> the name and the expression of each, Number the CHECK clauses]
+local function sqlite_check_constraints(table_name)
+  local definition = sqlite_table_sql(table_name) or ''
+  local list = {}
+  local position = 1
+
+  while true do
+    local start, finish, name = definition:find('CONSTRAINT%s+["`%[]?([^"`%]%s]+)["`%]]?%s+CHECK%s*%(', position)
+
+    if !start then break end
+
+    local depth, index, quote = 1, finish + 1, nil
+
+    while index <= #definition and depth > 0 do
+      local char = definition:sub(index, index)
+
+      if quote then
+        if char == quote then quote = nil end
+      elseif char == "'" or char == '"' then
+        quote = char
+      elseif char == '(' then
+        depth += 1
+      elseif char == ')' then
+        depth -= 1
+      end
+
+      index += 1
+    end
+
+    list[#list + 1] = { name = name, expression = definition:sub(finish + 1, index - 2) }
+    position = index
+  end
+
+  local _, clauses = definition:upper():gsub('%f[%w_]CHECK%f[^%w_]', '')
+
+  return list, clauses
+end
+
+--- Checks whether the SQL expression of a check constraint names one of the given columns.
+-- @param expression [String]
+-- @param columns [Map column names, as keys]
+-- @return [Boolean]
+local function expression_names(expression, columns)
+  for column in pairs(columns) do
+    if expression:find('%f[%w_]'..column:gsub('%p', '%%%0')..'%f[^%w_]') then
+      return true
+    end
+  end
+
+  return false
 end
 
 --- Returns the column of an SQLite table that SQLite makes AUTOINCREMENT if asked to: a
@@ -480,10 +578,16 @@ local function sqlite_rebuild_refusal(table_name)
     end
   end
 
-  for _, keyword in ipairs({ 'UNIQUE', 'CHECK', 'COLLATE', 'GENERATED' }) do
+  for _, keyword in ipairs({ 'UNIQUE', 'COLLATE', 'GENERATED' }) do
     if upper:find('%f[%w_]'..keyword..'%f[^%w_]') then
       return 'it has a '..keyword..' clause'
     end
+  end
+
+  local checks, check_clauses = sqlite_check_constraints(table_name)
+
+  if check_clauses > #checks then
+    return 'it has a CHECK clause that is not a named table constraint'
   end
 
   if primary_keys > 1 then
@@ -557,16 +661,18 @@ local function without_sqlite_foreign_keys(statement, subject, table_name, callb
   return result
 end
 
---- Rebuilds an SQLite table, which is how columns are removed from a table, foreign keys are
--- added to or removed from it and its primary key is made AUTOINCREMENT on the SQLite of
--- Garry's Mod, since its ALTER TABLE can do none of these. The table is created anew with
--- the remaining columns, each with its declared type, NOT NULL, DEFAULT and a single-column
--- primary key, and with its foreign keys; the rows are copied over, and the indexes that do
--- not name a removed column are created again. A primary key of the INTEGER type is always
--- made AUTOINCREMENT, and the last id that the table has given out is kept, or set to the
--- highest id of its rows if that is higher, so that no id is given out again. Tables that
--- have anything else in their definition, such as a composite primary key or a UNIQUE,
--- CHECK or COLLATE clause, are refused with an error rather than rebuilt without it.
+--- Rebuilds an SQLite table, which is how columns are removed from a table, foreign keys and
+-- check constraints are added to or removed from it, the NOT NULL and the DEFAULT of a column
+-- are changed and its primary key is made AUTOINCREMENT on the SQLite of Garry's Mod, since its
+-- ALTER TABLE can do none of these. The table is created anew with the remaining columns, each
+-- with its declared type, NOT NULL, DEFAULT and a single-column primary key, with its foreign
+-- keys and with its named check constraints, except those that name a removed column; the rows
+-- are copied over, and the indexes that do not name a removed column are created again. A
+-- primary key of the INTEGER type is always made AUTOINCREMENT, and the last id that the table
+-- has given out is kept, or set to the highest id of its rows if that is higher, so that no id
+-- is given out again. Tables that have anything else in their definition, such as a composite
+-- primary key, a UNIQUE or COLLATE clause or a CHECK clause that is not a named table
+-- constraint, are refused with an error rather than rebuilt without it.
 --
 -- The rebuild runs while foreign keys are not enforced (see without_sqlite_foreign_keys);
 -- outside of a transaction it is rolled back if it leaves more rows of the table breaking one
@@ -574,9 +680,11 @@ end
 -- @param statement [String name of the schema statement, used in error messages]
 -- @param table_name [String]
 -- @param changes=nil [Map removed (names of the columns to remove, as keys), foreign_keys
---   (List of the foreign keys to add, as returned by sqlite_foreign_keys) and
---   drop_foreign_key (Function that receives a foreign key of the table and returns true to
---   remove it)]
+--   (List of the foreign keys to add, as returned by sqlite_foreign_keys), drop_foreign_key
+--   (Function that receives a foreign key of the table and returns true to remove it), checks
+--   (List of the check constraints to add, each with its name and expression), drop_check (name
+--   of a check constraint to remove) and columns (the NOT NULL and the DEFAULT of columns, by
+--   name, each a Map with not_null and the SQL of the default, nil for none)]
 local function rebuild_sqlite_table(statement, table_name, changes)
   changes = changes or {}
 
@@ -613,6 +721,13 @@ local function rebuild_sqlite_table(statement, table_name, changes)
     if !removed[column.name] then
       local quoted = sql_quote_name(column.name)
       local definition = quoted..' '..(column.type or '')
+      local changed = changes.columns and changes.columns[column.name]
+      local not_null = tonumber(column.notnull) == 1
+      local default = (column.dflt_value != 'NULL') ? column.dflt_value : nil
+
+      if changed then
+        not_null, default = changed.not_null, changed.default
+      end
 
       if column.name == primary_key then
         definition ..= ' PRIMARY KEY AUTOINCREMENT'
@@ -620,12 +735,12 @@ local function rebuild_sqlite_table(statement, table_name, changes)
         definition ..= ' PRIMARY KEY'
       end
 
-      if tonumber(column.notnull) == 1 then
+      if not_null then
         definition ..= ' NOT NULL'
       end
 
-      if column.dflt_value != nil and column.dflt_value != 'NULL' then
-        definition ..= ' DEFAULT '..column.dflt_value
+      if default != nil then
+        definition ..= ' DEFAULT '..default
       end
 
       definitions[#definitions + 1] = definition
@@ -647,6 +762,16 @@ local function rebuild_sqlite_table(statement, table_name, changes)
 
   for _, fk in ipairs(changes.foreign_keys or {}) do
     definitions[#definitions + 1] = foreign_key_clause(fk)
+  end
+
+  local checks = sqlite_check_constraints(table_name)
+
+  table.Add(checks, changes.checks or {})
+
+  for _, check in ipairs(checks) do
+    if check.name != changes.drop_check and !expression_names(check.expression, removed) then
+      definitions[#definitions + 1] = 'CONSTRAINT '..sql_quote_name(check.name)..' CHECK ('..check.expression..')'
+    end
   end
 
   local temporary = sql_quote_name(table_name..'_rebuilt')
@@ -724,9 +849,9 @@ local function count_orphans(from_table, column, to_table, primary_key)
   return istable(result) and result[1] and tonumber(result[1].orphans) or 0
 end
 
---- Removes a column from an existing table. On SQLite the table is rebuilt without the
--- column, which only works for tables whose definition the rebuild can carry over; see
--- rebuild_sqlite_table.
+--- Removes a column from an existing table, along with the check constraints that name it. On
+-- SQLite the table is rebuilt without the column, which only works for tables whose definition
+-- the rebuild can carry over; see rebuild_sqlite_table.
 -- @param table_name [String table name]
 -- @param name [String/Map column name, or the same table add_column takes]
 -- @param type=nil [String abstract column type; only needed to make the removal
@@ -735,8 +860,22 @@ end
 function Statements.remove_column(table_name, name, type, options)
   name = Statements.column_definition(name, type, options)
 
-  if ActiveRecord.adapter:is_sqlite() then
-    rebuild_sqlite_table('remove_column', table_name, { removed = { [name] = true } })
+  local removed = { [name] = true }
+  local sqlite = ActiveRecord.adapter:is_sqlite()
+
+  for check_name, check in SortedPairs(table.Copy(ActiveRecord.metadata.checks)) do
+    if check.table == table_name and expression_names(check.expression, removed) then
+      if !sqlite then
+        raw('Remove Check Constraint', 'ALTER TABLE '..sql_quote_name(table_name)..' DROP CONSTRAINT '
+          ..sql_quote_name(check_name)..';')
+      end
+
+      ActiveRecord.forget_metadata('check', check_name)
+    end
+  end
+
+  if sqlite then
+    rebuild_sqlite_table('remove_column', table_name, { removed = removed })
   else
     alter_table(table_name, |t| -> t:remove(name))
   end
@@ -744,7 +883,8 @@ function Statements.remove_column(table_name, name, type, options)
   ActiveRecord.remove_from_schema(table_name, name)
 end
 
---- Renames a column of an existing table.
+--- Renames a column of an existing table. The check constraints that name it are given the new
+-- name of the column in the metadata, as the database renames it in them.
 -- @param table_name [String table name]
 -- @param name [String current column name]
 -- @param new_name [String]
@@ -752,6 +892,138 @@ function Statements.rename_column(table_name, name, new_name)
   alter_table(table_name, |t| -> t:rename(name, new_name))
 
   ActiveRecord.rename_in_schema(table_name, name, new_name)
+
+  local pattern = '%f[%w_]'..name:gsub('%p', '%%%0')..'%f[^%w_]'
+
+  for check_name, check in pairs(ActiveRecord.metadata.checks) do
+    if check.table == table_name and check.expression:find(pattern) then
+      check.expression = check.expression:gsub(pattern, (new_name:gsub('%%', '%%%%')))
+      ActiveRecord.store_metadata('check', check_name, check)
+    end
+  end
+end
+
+--- Returns the SQL definition of a column, as a column type method writes it (see
+-- ActiveRecord::Query#handle_create_args).
+-- @param type [String abstract column type]
+-- @param null [Boolean/Nil false for NOT NULL, true for DEFAULT NULL when there is no default]
+-- @param default [Any the default, written into the SQL as it is; nil for none]
+-- @return [String]
+local function column_sql(type, null, default)
+  local definition = ActiveRecord.adapter.types[type] or ''
+
+  if null == false then
+    definition ..= ' NOT NULL'
+  end
+
+  if default != nil then
+    definition ..= ' DEFAULT '..tostring(default)
+  elseif null == true then
+    definition ..= ' DEFAULT NULL'
+  end
+
+  return definition
+end
+
+--- Returns the column of a table as the schema keeps it, and raises an error that names the
+-- statement when the schema does not have it.
+-- @param statement [String]
+-- @param table_name [String]
+-- @param column_name [String]
+-- @return [Map type, null and default]
+local function find_schema_column(statement, table_name, column_name)
+  local column = istable(ActiveRecord.schema[table_name]) and ActiveRecord.schema[table_name][column_name]
+
+  if !istable(column) then
+    error(statement..' - the schema has no column '..tostring(table_name)..'.'..tostring(column_name)..'!', 0)
+  end
+
+  return column
+end
+
+--- Rebuilds an SQLite table with a column that has another NOT NULL or DEFAULT (see
+-- rebuild_sqlite_table).
+-- @param statement [String]
+-- @param table_name [String]
+-- @param column_name [String]
+-- @param null [Boolean/Nil false for NOT NULL]
+-- @param default [Any the default, nil for none]
+local function rebuild_sqlite_column(statement, table_name, column_name, null, default)
+  rebuild_sqlite_table(statement, table_name, {
+    columns = { [column_name] = { not_null = null == false, default = default != nil and tostring(default) or nil } }
+  })
+end
+
+--- Makes a column of an existing table NOT NULL, or lets it hold NULL again. A column made NOT
+-- NULL with a default given first has that value written into its rows that hold NULL, since
+-- the database refuses the change while any row holds NULL. MySQL changes the column with its
+-- whole definition, as the schema keeps it, and SQLite rebuilds the table (see
+-- rebuild_sqlite_table).
+-- ```
+-- change_column_null('bounties', 'reason', false, 'No reason given')
+-- change_column_null('bounties', 'expires_at', true)
+-- ```
+-- @param table_name [String]
+-- @param column_name [String]
+-- @param null [Boolean false for NOT NULL, true to allow NULL]
+-- @param default=nil [Any value written into the rows that hold NULL before the column is made
+--   NOT NULL, bound as a value]
+function Statements.change_column_null(table_name, column_name, null, default)
+  local column = find_schema_column('change_column_null', table_name, column_name)
+  local adapter = ActiveRecord.adapter
+  local quoted_table, quoted_column = sql_quote_name(table_name), sql_quote_name(column_name)
+
+  null = (null == false) ? false : nil
+
+  if null == false and default != nil then
+    local query = ActiveRecord.Database:update(table_name)
+      query:where_raw(quoted_column..' IS NULL')
+      query:update(column_name, default)
+    with_print(query, 'Change Column Null'):execute()
+  end
+
+  local definition = column_sql(column.type, null, column.default)
+
+  if adapter:is_sqlite() then
+    rebuild_sqlite_column('change_column_null', table_name, column_name, null, column.default)
+  elseif adapter:is_mysql() then
+    raw('Change Column Null', 'ALTER TABLE '..quoted_table..' MODIFY '..quoted_column..' '..definition..';')
+  else
+    raw('Change Column Null', 'ALTER TABLE '..quoted_table..' ALTER COLUMN '..quoted_column
+      ..((null == false) ? ' SET NOT NULL;' : ' DROP NOT NULL;'))
+  end
+
+  ActiveRecord.add_to_schema(table_name, column_name, column.type, definition)
+end
+
+--- Sets the default of a column of an existing table, or removes it. The default is written into
+-- the SQL as it is, as the default option of a column type method is. SQLite rebuilds the table
+-- (see rebuild_sqlite_table).
+-- ```
+-- change_column_default('bounties', 'reward', 50)
+-- change_column_default('bounties', 'reason', { from = nil, to = '\'No reason given\'' })
+-- change_column_default('bounties', 'reward', nil)
+-- ```
+-- @param table_name [String]
+-- @param column_name [String]
+-- @param default [Any the default, nil to remove it, or a Map with the default before (from)
+--   and the one to set (to), which makes the statement reversible]
+function Statements.change_column_default(table_name, column_name, default)
+  local column = find_schema_column('change_column_default', table_name, column_name)
+  local adapter = ActiveRecord.adapter
+
+  if istable(default) then
+    default = default.to
+  end
+
+  if adapter:is_sqlite() then
+    rebuild_sqlite_column('change_column_default', table_name, column_name, column.null, default)
+  else
+    raw('Change Column Default', 'ALTER TABLE '..sql_quote_name(table_name)..' ALTER COLUMN '
+      ..sql_quote_name(column_name)..((default != nil) ? ' SET DEFAULT '..tostring(default)..';' : ' DROP DEFAULT;'))
+  end
+
+  ActiveRecord.add_to_schema(table_name, column_name, column.type, column_sql(column.type, column.null, default))
 end
 
 --- Adds the 'created_at' and 'updated_at' columns to an existing table.
@@ -1090,6 +1362,121 @@ function Statements.foreign_key_exists(from_table, to_table, options)
   for _, fk in pairs(ActiveRecord.metadata.references) do
     if fk.from_table == from_table and (!to_table or fk.to_table == to_table)
       and (!options.column or fk.column == options.column) then
+      return true
+    end
+  end
+
+  return false
+end
+
+--- Returns the name a check constraint gets when none is given: 'chk_ar_' and a checksum of the
+-- table and the expression, which is the same on every database.
+-- @param table_name [String]
+-- @param expression [String]
+-- @return [String]
+function Statements.check_constraint_name(table_name, expression)
+  return 'chk_ar_'..util.CRC(tostring(table_name)..'_'..tostring(expression)..'_chk')
+end
+
+--- Adds a check constraint to an existing table: a condition in SQL that every row has to meet,
+-- which the database checks on every insert and update. The rows that the table holds have to
+-- meet it already, or the statement fails. A write that breaks it fails as a statement, with an
+-- error text that names the constraint. Does nothing if a check constraint with the same name is
+-- already recorded in the metadata. On SQLite, which cannot add constraints to existing tables,
+-- the table is rebuilt with it (see rebuild_sqlite_table).
+-- ```
+-- add_check_constraint('bounties', 'reward > 0')
+-- add_check_constraint('bounties', 'reward <= 100000', { name = 'bounties_reward_limit' })
+-- ```
+-- @param table_name [String]
+-- @param expression [String SQL condition]
+-- @param options=nil [Map name (see check_constraint_name for the name given without it)]
+function Statements.add_check_constraint(table_name, expression, options)
+  options = options or {}
+
+  if !isstring(expression) then
+    error('add_check_constraint - the condition of the check constraint on '..tostring(table_name)..' is missing!', 0)
+  end
+
+  local name = options.name or Statements.check_constraint_name(table_name, expression)
+
+  if ActiveRecord.metadata.checks[name] then return end
+
+  if ActiveRecord.adapter:is_sqlite() then
+    rebuild_sqlite_table('add_check_constraint', table_name, { checks = { { name = name, expression = expression } } })
+  else
+    raw('Add Check Constraint', 'ALTER TABLE '..sql_quote_name(table_name)..' ADD CONSTRAINT '..sql_quote_name(name)
+      ..' CHECK ('..expression..');')
+  end
+
+  ActiveRecord.store_metadata('check', name, { table = table_name, expression = expression })
+end
+
+--- Removes a check constraint from a table and from the metadata. It is found by its name, or by
+-- its expression among those recorded for the table and then by the name given without one. On
+-- SQLite the table is rebuilt without it (see rebuild_sqlite_table).
+-- ```
+-- remove_check_constraint('bounties', 'reward > 0')
+-- remove_check_constraint('bounties', nil, { name = 'bounties_reward_limit' })
+-- remove_check_constraint('bounties', { name = 'bounties_reward_limit', if_exists = true })
+-- ```
+-- @param table_name [String]
+-- @param expression=nil [String/Map SQL condition of the constraint, or the options; needed to
+--   revert the statement]
+-- @param options=nil [Map name, and if_exists (do nothing when the metadata does not record the
+--   constraint)]
+function Statements.remove_check_constraint(table_name, expression, options)
+  if istable(expression) then
+    options, expression = expression, nil
+  end
+
+  options = options or {}
+
+  local name = options.name
+
+  if !name and isstring(expression) then
+    for check_name, check in SortedPairs(ActiveRecord.metadata.checks) do
+      if check.table == table_name and check.expression == expression then
+        name = check_name
+        break
+      end
+    end
+
+    name = name or Statements.check_constraint_name(table_name, expression)
+  end
+
+  if !name then
+    error('remove_check_constraint - neither the name nor the condition of a check constraint on '
+      ..tostring(table_name)..' is given!', 0)
+  end
+
+  if options.if_exists and !ActiveRecord.metadata.checks[name] then return end
+
+  if ActiveRecord.adapter:is_sqlite() then
+    rebuild_sqlite_table('remove_check_constraint', table_name, { drop_check = name })
+  else
+    raw('Remove Check Constraint', 'ALTER TABLE '..sql_quote_name(table_name)..' DROP CONSTRAINT '
+      ..sql_quote_name(name)..';')
+  end
+
+  ActiveRecord.forget_metadata('check', name)
+end
+
+--- Checks whether a check constraint of a table is recorded in the metadata.
+-- ```
+-- check_constraint_exists('bounties', { expression = 'reward > 0' })
+-- check_constraint_exists('bounties', { name = 'bounties_reward_limit' })
+-- ```
+-- @param table_name [String]
+-- @param options=nil [Map name and expression; without either, any check constraint of the
+--   table counts]
+-- @return [Boolean]
+function Statements.check_constraint_exists(table_name, options)
+  options = options or {}
+
+  for name, check in pairs(ActiveRecord.metadata.checks) do
+    if check.table == table_name and (!options.name or name == options.name)
+      and (!options.expression or check.expression == options.expression) then
       return true
     end
   end

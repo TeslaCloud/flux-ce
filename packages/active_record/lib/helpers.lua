@@ -255,6 +255,70 @@ function foreign_key_exists(from_table, to_table, options)
   return ActiveRecord.SchemaStatements.foreign_key_exists(from_table, to_table, options)
 end
 
+--- Adds a check constraint to an existing table: a condition in SQL that every row has to meet.
+-- A write that breaks it fails, with an error text that names the constraint.
+-- ```
+-- add_check_constraint('bounties', 'reward > 0')
+-- add_check_constraint('bounties', 'reward <= 100000', { name = 'bounties_reward_limit' })
+-- ```
+-- @param table_name [String]
+-- @param expression [String SQL condition]
+-- @param options=nil [Map name]
+function add_check_constraint(table_name, expression, options)
+  ActiveRecord.ddl('add_check_constraint', table_name, expression, options)
+end
+
+--- Removes a check constraint from a table. In a migration's #change this is only reversible
+-- when the expression is given.
+-- ```
+-- remove_check_constraint('bounties', 'reward > 0')
+-- remove_check_constraint('bounties', nil, { name = 'bounties_reward_limit' })
+-- ```
+-- @param table_name [String]
+-- @param expression=nil [String/Map SQL condition of the constraint, or the options]
+-- @param options=nil [Map name and if_exists]
+function remove_check_constraint(table_name, expression, options)
+  ActiveRecord.ddl('remove_check_constraint', table_name, expression, options)
+end
+
+--- Checks whether a check constraint of a table is recorded in the metadata. Runs no statement,
+-- so it can be used anywhere in a migration.
+-- ```
+-- if !check_constraint_exists('bounties', { expression = 'reward > 0' }) then ... end
+-- ```
+-- @param table_name [String]
+-- @param options=nil [Map name and expression]
+-- @return [Boolean]
+function check_constraint_exists(table_name, options)
+  return ActiveRecord.SchemaStatements.check_constraint_exists(table_name, options)
+end
+
+--- Makes a column NOT NULL, or lets it hold NULL again. Reversible in a migration's #change.
+-- ```
+-- change_column_null('bounties', 'reason', false, 'No reason given')
+-- ```
+-- @param table_name [String]
+-- @param column_name [String]
+-- @param null [Boolean false for NOT NULL, true to allow NULL]
+-- @param default=nil [Any value written into the rows that hold NULL before the column is made
+--   NOT NULL]
+function change_column_null(table_name, column_name, null, default)
+  ActiveRecord.ddl('change_column_null', table_name, column_name, null, default)
+end
+
+--- Sets or removes the default of a column. In a migration's #change this is only reversible
+-- when given as { from = ..., to = ... }.
+-- ```
+-- change_column_default('bounties', 'reward', { from = nil, to = 50 })
+-- ```
+-- @param table_name [String]
+-- @param column_name [String]
+-- @param default [Any the default, written into the SQL as it is, nil to remove it, or a Map
+--   with from and to]
+function change_column_default(table_name, column_name, default)
+  ActiveRecord.ddl('change_column_default', table_name, column_name, default)
+end
+
 --- Checks whether a table is part of the schema that ActiveRecord keeps. Runs no statement,
 -- so it can be used anywhere in a migration.
 -- @param table_name [String]

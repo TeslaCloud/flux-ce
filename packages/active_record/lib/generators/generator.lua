@@ -139,6 +139,29 @@ function ActiveRecord.generate_create_funcs(obj)
   end
 
   obj.belongs_to = obj.references
+
+  --- Adds a CHECK constraint to the table: a condition in SQL that every row has to meet, which
+  -- the database checks on every insert and update. It is created along with the table, and
+  -- with change_table once the columns have been changed (see
+  -- ActiveRecord::SchemaStatements.add_check_constraint).
+  -- ```
+  -- t:check_constraint('reward > 0')
+  -- t:check_constraint('price >= 0', { name = 'vendor_items_price_check' })
+  -- ```
+  -- @param s [ActiveRecord::Query the query the method is called on]
+  -- @param expression [String SQL condition]
+  -- @param options=nil [Map name (see ActiveRecord::SchemaStatements.check_constraint_name for the
+  --   name given without it)]
+  obj.check_constraint = function(s, expression, options)
+    local checks = s._checks or {}
+
+    s._checks = checks
+    checks[#checks + 1] = {
+      name = istable(options) and options.name or ActiveRecord.SchemaStatements.check_constraint_name(s.table_name,
+        expression),
+      expression = expression
+    }
+  end
 end
 
 do

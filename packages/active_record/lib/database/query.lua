@@ -706,6 +706,11 @@ local function build_create_query(query_obj)
     query_string[#query_string + 1] = ' ('..query_obj.prim_key..')'
   end
 
+  for _, check in ipairs(query_obj._checks or {}) do
+    query_string[#query_string + 1] = ', CONSTRAINT '..query_obj:quote_column(check.name)..' CHECK ('
+      ..check.expression..')'
+  end
+
   query_string[#query_string + 1] = ' )'
 
   if query_obj.options then

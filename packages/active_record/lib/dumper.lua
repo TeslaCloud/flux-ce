@@ -1,6 +1,6 @@
 --- Generates the schema file. `ActiveRecord.dump_schema` turns the schema that
--- ActiveRecord keeps in memory (tables and their columns, indexes, foreign keys and
--- primary keys) into the Lua source of `db/schema.lua`: a single
+-- ActiveRecord keeps in memory (tables and their columns and check constraints, indexes, foreign
+-- keys and primary keys) into the Lua source of `db/schema.lua`: a single
 -- `ActiveRecord::Schema#define` call made of the schema statements that recreate the
 -- database. `ActiveRecord.Tasks.schema_dump` writes it to disk, which also happens after
 -- migrations have been run.
@@ -44,7 +44,7 @@ local function options_literal(options, order)
 end
 
 --- Generates the Lua source of the schema file ('db/schema.lua') from the schema and
--- its metadata (indexes, foreign keys and primary keys), in the shape of the schema
+-- its metadata (indexes, foreign keys, primary keys and check constraints), in the shape of the schema
 -- statements that create it, with the migrations that have run by name and scope, which
 -- loading the file records as run. The internal 'ar_*' tables are left out.
 -- @param version [Number/String schema version to write into the file]
@@ -146,6 +146,13 @@ function ActiveRecord.dump_schema(version, migrated)
         )
       else
         table.insert(lines, '    t:'..column.type..' '..quote(column.name))
+      end
+    end
+
+    for name, check in SortedPairs(metadata.checks or {}) do
+      if istable(check) and check.table == table_name then
+        table.insert(lines, '    t:check_constraint('..lua_literal(tostring(check.expression))..', { name = '
+          ..quote(name)..' })')
       end
     end
 

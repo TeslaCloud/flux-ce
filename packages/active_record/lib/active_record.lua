@@ -17,8 +17,8 @@
 --
 -- The functions on the `ActiveRecord` table itself connect to the database, bring the
 -- library up and keep its bookkeeping: the columns of every table are mirrored in
--- `ActiveRecord.schema` and in the 'ar_schema' table, and the indexes, foreign keys and
--- primary keys in `ActiveRecord.metadata` and in the 'ar_metadata' key-value table.
+-- `ActiveRecord.schema` and in the 'ar_schema' table, and the indexes, foreign keys, primary keys
+-- and check constraints in `ActiveRecord.metadata` and in the 'ar_metadata' key-value table.
 -- `ActiveRecord.ready` is set once the stored schema has been read back, and the
 -- `ActiveRecordReady` hook is run when startup is complete, after which
 -- `ActiveRecord.migration_context:needs_migration()` tells whether migrations are left to install
@@ -38,8 +38,10 @@ ActiveRecord.adapter_name = ActiveRecord.db_settings.adapter or 'sqlite'
 ActiveRecord.metadata     = ActiveRecord.metadata or {
   indexes     = {},
   references  = {},
-  prim_keys   = {}
+  prim_keys   = {},
+  checks      = {}
 }
+ActiveRecord.metadata.checks = ActiveRecord.metadata.checks or {}
 
 --- Counts the changes of ActiveRecord.metadata in memory, so that what is worked out from it can
 -- be kept until it changes.
@@ -241,12 +243,13 @@ end
 local metadata_kinds = {
   index       = 'indexes',
   foreign_key = 'references',
-  primary_key = 'prim_keys'
+  primary_key = 'prim_keys',
+  check       = 'checks'
 }
 
---- Records an index, foreign key or primary key in the metadata, both in memory and in
--- the 'ar_metadata' table (under the key '<kind>:<name>').
--- @param kind [String 'index', 'foreign_key' or 'primary_key']
+--- Records an index, foreign key, primary key or check constraint in the metadata, both in memory
+-- and in the 'ar_metadata' table (under the key '<kind>:<name>').
+-- @param kind [String 'index', 'foreign_key', 'primary_key' or 'check']
 -- @param name [String name of the index or constraint]
 -- @param entry [Map its description, as written by the schema statements]
 function ActiveRecord.store_metadata(kind, name, entry)
@@ -258,8 +261,8 @@ function ActiveRecord.store_metadata(kind, name, entry)
   end
 end
 
---- Removes an index, foreign key or primary key from the metadata.
--- @param kind [String 'index', 'foreign_key' or 'primary_key']
+--- Removes an index, foreign key, primary key or check constraint from the metadata.
+-- @param kind [String 'index', 'foreign_key', 'primary_key' or 'check']
 -- @param name [String]
 function ActiveRecord.forget_metadata(kind, name)
   ActiveRecord.metadata[metadata_kinds[kind]][name] = nil
@@ -270,11 +273,11 @@ function ActiveRecord.forget_metadata(kind, name)
   end
 end
 
---- Loads the metadata (indexes, foreign keys and primary keys) from the 'ar_metadata'
--- table into ActiveRecord.metadata.
+--- Loads the metadata (indexes, foreign keys, primary keys and check constraints) from the
+-- 'ar_metadata' table into ActiveRecord.metadata.
 -- @warning [Internal]
 function ActiveRecord.restore_metadata()
-  ActiveRecord.metadata = { indexes = {}, references = {}, prim_keys = {} }
+  ActiveRecord.metadata = { indexes = {}, references = {}, prim_keys = {}, checks = {} }
 
   local query = ActiveRecord.Database:select('ar_metadata')
     query:callback(function(result, query_str, time, bindings)
@@ -791,7 +794,7 @@ function ActiveRecord.drop_schema(meta_only)
   ActiveRecord.SchemaMigration:drop_table()
 
   ActiveRecord.schema = {}
-  ActiveRecord.metadata = { indexes = {}, references = {}, prim_keys = {} }
+  ActiveRecord.metadata = { indexes = {}, references = {}, prim_keys = {}, checks = {} }
 end
 
 --- Drops all tables, recreates the internal ones and then restarts the current map.

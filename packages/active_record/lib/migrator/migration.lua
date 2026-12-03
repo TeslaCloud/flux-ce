@@ -61,8 +61,9 @@ end
 --- Describes the schema changes of the migration. Meant to be overridden. The statements
 -- used in here are reverted automatically when the migration is rolled back, as long as
 -- they are reversible: create_table, add_column, rename_column, add_index,
--- add_foreign_key, add_reference, add_timestamps and their counterparts are. For the
--- rest, use #reversible or define #up and #down instead.
+-- add_foreign_key, add_reference, add_timestamps, add_check_constraint and their
+-- counterparts are, and so are change_column_null and change_column_default given from and to.
+-- For the rest, use #reversible or define #up and #down instead.
 -- @return [ActiveRecord::Migration(self)]
 function ActiveRecord.Migration:change()
   return self
