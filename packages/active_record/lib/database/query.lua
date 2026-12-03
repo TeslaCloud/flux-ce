@@ -244,6 +244,14 @@ function ActiveRecord.Query:select(field_name)
   select_list[#select_list + 1] = self:quote_column(field_name)
 end
 
+--- Adds an SQL expression, such as an aggregate, to the list of columns to select, as it is.
+-- @param expression [String SQL expression, which is not quoted]
+function ActiveRecord.Query:select_raw(expression)
+  local select_list = self.select_list
+
+  select_list[#select_list + 1] = expression
+end
+
 --- Marks a column to be dropped by a 'change' query.
 -- @param field_name [String column name]
 function ActiveRecord.Query:remove(field_name)

@@ -11,11 +11,11 @@
 -- everything else from the class or object, and the methods after it add to that query
 -- object. Queries built at the same time, or one that is never launched, do not affect each
 -- other. `update_all` and `delete_all` change or delete every row the conditions of a chain
--- match with one query, without loading any object. `upsert` and `upsert_all` insert rows with
--- one statement and update the rows there that they hit by a unique index, `insert` and
--- `insert_all` leave those rows alone, and `find_or_create_by` and `create_or_find_by` find an
--- object by its column values or create it. `transaction` writes the statements of a function
--- together or not at all.
+-- match with one query, and `count` counts them, without loading any object. `upsert` and
+-- `upsert_all` insert rows with one statement and update the rows there that they hit by a
+-- unique index, `insert` and `insert_all` leave those rows alone, and `find_or_create_by` and
+-- `create_or_find_by` find an object by its column values or create it. `transaction` writes
+-- the statements of a function together or not at all.
 --
 -- Models are related to each other with `has_many`, `has_one` and `belongs_to`. A query
 -- loads the rows of its own table only: the relations of the loaded objects are loaded when
@@ -918,8 +918,9 @@ end
 
 --- @ignore
 -- Collects the WHERE conditions of a query map into a query of the Database layer for
--- #update_all and #delete_all, and raises an error at their caller for a LIMIT or OFFSET,
--- which those statements do not take on every database.
+-- #update_all, #delete_all and #count, and raises an error at their caller for a LIMIT or
+-- OFFSET, which those statements do not take on every database or would not count by. ORDER
+-- BY is left out.
 local function apply_conditions(query, query_map, method)
   for _, entry in ipairs(query_map) do
     local kind = entry[1]
@@ -1003,6 +1004,40 @@ function ActiveRecord.Base:delete_all(callback, error_callback)
 
     if isfunction(callback) then
       callback(affected or 0)
+    end
+  end)
+
+  statement:on_error(error_callback)
+  statement:execute()
+
+  return query
+end
+
+--- Counts the rows that the conditions of the query match, with a single SELECT COUNT(*) and
+-- without loading any object. Without conditions every row of the table is counted. A query
+-- given a limit or an offset raises an error, as #update_all does; an order is left out.
+-- ```
+-- Character:where('user_id', user.id):count(function(amount) ... end)
+-- ```
+-- @param callback=nil [Function called with the number of rows, 0 when none matches]
+-- @param error_callback=nil [Function called with the error text if the query fails]
+-- @return [ActiveRecord::Base query object]
+function ActiveRecord.Base:count(callback, error_callback)
+  local query = query_of(self)
+  local statement = ActiveRecord.Database:select(self.table_name)
+
+  apply_conditions(statement, query.query_map, 'count')
+  statement:select_raw('COUNT(*) AS '..statement:quote_column('row_count'))
+
+  query.query_map = a{}
+
+  statement:callback(function(results, query_str, time, bindings)
+    print_query(self.class_name..' Count ('..time..'s)', query_str, bindings)
+
+    if isfunction(callback) then
+      local row = istable(results) and results[1]
+
+      callback(row and tonumber(row.row_count) or 0)
     end
   end)
 
