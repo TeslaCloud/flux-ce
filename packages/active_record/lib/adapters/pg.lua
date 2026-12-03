@@ -76,8 +76,10 @@ end
 -- ActiveRecord::Adapters::Abstract#configure_pool), or 2 seconds when it is shorter, the least
 -- that libpq waits. The connection is closed when the server has not acknowledged what was sent
 -- on it for a second longer than the transaction timeout, as when the network to it is down,
--- which ends the statement that waits for it. The pg module opens a lost connection again when
--- its next query needs it, with the same limits.
+-- which ends the statement that waits for it. A statement that the server has received, whose
+-- answer does not arrive, is ended the same way, since the connection probes the server after a
+-- second of silence. The pg module opens a lost connection again when its next query needs it,
+-- with the same limits.
 -- @return [Any the connection of the pg module; nil and the error text when it cannot be opened]
 function ActiveRecord.Adapters.Pg:open_connection()
   local settings = self._settings
@@ -89,7 +91,7 @@ function ActiveRecord.Adapters.Pg:open_connection()
   local connection = pg.new_connection()
   local success, error_text = connection:connect(settings.host, settings.user, settings.password, settings.database,
     settings.port, 'connect_timeout='..math.max(math.ceil(self._checkout_timeout), 2)..' tcp_user_timeout='
-    ..math.ceil((self:transaction_timeout() + 1) * 1000))
+    ..math.ceil((self:transaction_timeout() + 1) * 1000)..' keepalives=1 keepalives_idle=1 keepalives_interval=1')
 
   if success then
     success, error_text = connection:set_encoding(settings.encoding)
@@ -102,45 +104,65 @@ function ActiveRecord.Adapters.Pg:open_connection()
   return connection
 end
 
---- Limits how long the transaction that has just begun waits for a lock and for each of its
--- statements to the transaction timeout (see ActiveRecord::Adapters::Abstract#configure_pool),
--- for that transaction only, and reads its id, which #commit_status asks the server about.
--- @return [String the id of the transaction; nil and the error text when the limits could not
---   be set]
-function ActiveRecord.Adapters.Pg:configure_transaction()
+--- Limits the transaction that has just begun, for that transaction only: it waits for a lock
+-- and for each of its statements for at most the transaction timeout (see
+-- ActiveRecord::Adapters::Abstract#configure_pool), and the server ends its session when it has
+-- stayed idle inside of it for three times as long, as when the server has given up on it. Reads
+-- the id of the transaction, and the process of its session and when it started, which
+-- #end_session and #commit_outcome use.
+-- @param _connection [Any the connection of the pg module that the transaction runs on]
+-- @return [Map xid, pid and started; nil and the error text when the limits could not be set]
+function ActiveRecord.Adapters.Pg:configure_transaction(_connection)
   local milliseconds = math.ceil(self:transaction_timeout() * 1000)
   local token, error_text = nil, nil
 
-  self:raw_query('SELECT txid_current() AS xid, set_config(\'lock_timeout\', \''..milliseconds..'\', true), '
-    ..'set_config(\'statement_timeout\', \''..milliseconds..'\', true);', function(result)
-    token = istable(result) and istable(result[1]) and tostring(result[1].xid) or nil
-  end, 'transaction', nil, function(query_error)
+  self:raw_query('SELECT txid_current() AS xid, pid, backend_start::text AS started, '
+    ..'set_config(\'lock_timeout\', $1, true), set_config(\'statement_timeout\', $1, true), '
+    ..'set_config(\'idle_in_transaction_session_timeout\', $2, true) FROM pg_stat_activity '
+    ..'WHERE pid = pg_backend_pid();',
+  function(result)
+    local row = istable(result) and result[1]
+
+    if istable(row) and tonumber(row.xid) and tonumber(row.pid) and isstring(row.started) then
+      token = { xid = tostring(row.xid), pid = tonumber(row.pid), started = row.started }
+    end
+  end, 'transaction', { tostring(milliseconds), tostring(milliseconds * 3) }, function(query_error)
     error_text = query_error
   end, false)
 
-  if token == nil or !token:match('^%d+$') then
+  if token == nil then
     return nil, error_text or 'ActiveRecord - The limits of the transaction could not be set'
   end
 
   return token
 end
 
---- Asks the server whether a transaction whose COMMIT has failed was committed, on the
--- connection of the pool that it ran on, which the pg module opens again once it has been
--- lost.
--- @param connection [Any a connection of the pg module]
--- @param token [String the id of the transaction, see #configure_transaction]
--- @return [String 'committed' or 'rolled_back'; nil when the server cannot be asked or has not
---   decided yet]
-function ActiveRecord.Adapters.Pg:commit_status(connection, token)
-  if !isstring(token) or !self:verify_connection(connection) then return end
+--- Ends the session of a transaction on the server with `pg_terminate_backend`, unless it has
+-- ended, whether it is still inside of the transaction or not, and waits for it to end for at
+-- most the transaction timeout. A process that has the same id but started later belongs to
+-- another session and is left alone.
+-- @param token [Map see #configure_transaction]
+-- @return [Boolean whether the session has ended]
+function ActiveRecord.Adapters.Pg:end_session(token)
+  local rows = self:raw_query('SELECT pg_terminate_backend(pid, $3) AS ended FROM pg_stat_activity WHERE pid = $1 '
+    ..'AND backend_start::text = $2;', result -> result, 'transaction',
+    { token.pid, token.started, math.ceil(self:transaction_timeout() * 1000) }, function() end, false)
 
-  local query_obj = connection:query('SELECT txid_status($1::bigint) AS status;')
+  if !istable(rows) then return false end
 
-  query_obj:set_sync(true)
+  local row = rows[1]
 
-  local success, rows = query_obj:run(token)
-  local status = success and istable(rows) and istable(rows[1]) and rows[1].status
+  return row == nil or row.ended == true or row.ended == 't'
+end
+
+--- Asks the server with `txid_status` whether the transaction of a session that has ended was
+-- committed.
+-- @param token [Map see #configure_transaction]
+-- @return [String 'committed' or 'rolled_back'; nil when the server cannot tell]
+function ActiveRecord.Adapters.Pg:commit_outcome(token)
+  local rows = self:raw_query('SELECT txid_status($1::bigint) AS status;', result -> result, 'transaction',
+    { token.xid }, function() end, false)
+  local status = istable(rows) and istable(rows[1]) and rows[1].status
 
   if status == 'committed' then
     return 'committed'

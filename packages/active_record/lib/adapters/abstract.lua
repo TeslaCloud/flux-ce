@@ -319,20 +319,106 @@ function ActiveRecord.Adapters.Abstract:transaction_timeout()
 end
 
 --- Sets the limits of a transaction that has just begun on a connection of the pool, as the
--- adapters need them per transaction, and returns what #commit_status needs to learn the outcome
--- of its COMMIT. Does nothing in the abstract adapter.
--- @return [Any nil in the abstract adapter, String the error text when the limits could not be
---   set]
-function ActiveRecord.Adapters.Abstract:configure_transaction()
+-- adapters need them per transaction, and returns what #settle_transaction needs to end its
+-- session and learn the outcome of its COMMIT. Returns an empty token in the abstract adapter.
+-- @param _connection [Any the connection of the pool that the transaction runs on]
+-- @return [Map the token; nil and the error text when the limits could not be set]
+function ActiveRecord.Adapters.Abstract:configure_transaction(_connection)
+  return {}
 end
 
---- Learns whether a transaction whose COMMIT has failed was committed after all, as it is when
--- the connection was lost after the database had committed it.
--- @param _connection [Any the connection of the pool that the transaction ran on]
--- @param _token [Any what #configure_transaction returned]
--- @return [String 'committed' or 'rolled_back'; nil when the outcome cannot be learned, as in
---   the abstract adapter]
-function ActiveRecord.Adapters.Abstract:commit_status(_connection, _token)
+--- Ends the session of a transaction on the database, on the connection of the current context,
+-- and waits until it is gone, after which the transaction cannot commit anymore. Says no in the
+-- abstract adapter.
+-- @param _token [Map what #configure_transaction returned]
+-- @return [Boolean whether the session is gone]
+function ActiveRecord.Adapters.Abstract:end_session(_token)
+  return false
+end
+
+--- Asks the database, on the connection of the current context, whether the transaction of a
+-- session that has ended was committed. Knows nothing in the abstract adapter.
+-- @param _token [Map what #configure_transaction returned]
+-- @return [String 'committed' or 'rolled_back'; nil when the database cannot tell]
+function ActiveRecord.Adapters.Abstract:commit_outcome(_token)
+end
+
+--- Forgets what the database keeps for a transaction once its outcome is known. Does nothing in
+-- the abstract adapter.
+-- @param _token [Map what #configure_transaction returned]
+function ActiveRecord.Adapters.Abstract:forget_session(_token)
+end
+
+--- Makes the outcome of a transaction final and learns it, on another connection of the pool,
+-- which never waits behind the statements of the primary connection: ends the session of the
+-- transaction (see #end_session), so that a COMMIT that may still be pending cannot land anymore,
+-- and then, for a transaction whose COMMIT was sent, asks the database whether it was committed
+-- (see #commit_outcome). Gives up when no connection can be checked out, and after the
+-- transaction timeout on each statement. While the pool backs off (see #mark_unreachable), it
+-- gives up at once, unless it is told to try anyway, as it is right after the transaction has
+-- ended, when the back-off may come from that very transaction; a connection that it cannot
+-- check out then leaves the back-off as it was, and a transaction that it settles ends it.
+-- ```
+-- local outcome = adapter:settle_transaction(transaction.token, true, true)
+-- ```
+-- @param token [Map what #configure_transaction returned]
+-- @param committing [Boolean whether the COMMIT of the transaction was sent]
+-- @param force=false [Boolean whether to try while the pool backs off]
+-- @return [String 'committed' or 'rolled_back'; nil when the outcome could not be made final]
+function ActiveRecord.Adapters.Abstract:settle_transaction(token, committing, force)
+  if !istable(token) then return end
+
+  local backoff, unreachable_until = self._pool_backoff, self._unreachable_until
+
+  if SysTime() < unreachable_until then
+    if !force then return end
+
+    self._unreachable_until = 0
+  end
+
+  local helper = self:checkout_connection()
+
+  if helper == nil then
+    self._pool_backoff, self._unreachable_until = backoff, unreachable_until
+
+    return
+  end
+
+  local context = self:get_context()
+
+  self:set_context({ connection = helper, sync = true, transaction_open = false, raise_errors = false })
+
+  local success, outcome = pcall(function()
+    if !self:end_session(token) then return end
+
+    if committing then
+      return self:commit_outcome(token)
+    end
+
+    return 'rolled_back'
+  end)
+
+  self:set_context(context)
+
+  if !success then
+    error_with_traceback(tostring(outcome))
+
+    outcome = nil
+  end
+
+  if outcome == nil then
+    self._pool_backoff, self._unreachable_until = backoff, unreachable_until
+  else
+    self:mark_reachable()
+  end
+
+  self:checkin_connection(helper, outcome == nil)
+
+  if outcome != nil then
+    self:forget_session(token)
+  end
+
+  return outcome
 end
 
 --- Checks whether the adapter keeps a pool of connections for transactions.

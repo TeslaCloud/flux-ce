@@ -146,30 +146,113 @@ local function finish_within(connection, query_obj, deadline)
   return true
 end
 
---- Sets up the session of a connection of the pool: its character set, and the limits of the
--- transactions on it, which last as long as the session: a transaction waits for a row lock
--- and for a table lock for at most the transaction timeout (see
--- ActiveRecord::Adapters::Abstract#configure_pool), rounded up to whole seconds, and on MariaDB
--- each of its statements runs for at most that long.
+--- Runs a statement on a connection of the pool and waits for it until a deadline, see
+-- finish_within.
 -- @param connection [Any a connected database object of MySQLOO]
--- @return [Boolean whether the session could be set up]
-function ActiveRecord.Adapters.Mysqloo:prepare_connection(connection)
-  connection:setCharacterSet(character_set())
-
-  local seconds = math.max(math.ceil(self:transaction_timeout()), 1)
-  local limits = 'SET SESSION innodb_lock_wait_timeout = '..seconds..', lock_wait_timeout = '..seconds
-
-  if tostring(connection:serverInfo()):find('MariaDB', 1, true) then
-    limits ..= ', max_statement_time = '..seconds
-  end
-
-  local query_obj = connection:query(limits)
+-- @param sql [String]
+-- @param deadline [Number SysTime after which to give up]
+-- @return [Boolean whether it has run, List the rows it returned, Boolean whether it has
+--   finished, with or without an error]
+local function run_within(connection, sql, deadline)
+  local query_obj = connection:query(sql)
   local failed = false
 
   query_obj.onError = function() failed = true end
   query_obj:start()
 
-  return finish_within(connection, query_obj, SysTime() + self:transaction_timeout() + 1) and !failed
+  local finished = finish_within(connection, query_obj, deadline)
+
+  if !finished or failed then
+    return false, nil, finished
+  end
+
+  return true, query_obj:getData() or {}, true
+end
+
+--- Seconds that a connection of the pool may stay idle on the server, inside of a transaction or
+-- not, before the server closes it, so that a session that the server has given up on keeps no
+-- locks for longer. An idle connection closed that way is opened again by the next transaction
+-- (see #connection_usable).
+-- @return [Number]
+ActiveRecord.Adapters.Mysqloo.pool_wait_timeout = 60
+
+--- Name of the internal table in which every transaction on a connection of the pool writes the
+-- number of the transaction in the row of the connection, which tells after a COMMIT whose
+-- answer was lost whether it was committed (see #commit_outcome).
+-- @return [String]
+ActiveRecord.Adapters.Mysqloo.marker_table = 'ar_commit_markers'
+
+--- Creates the table of the commit markers on a connection of the pool if it does not exist yet,
+-- as the table of the migrations that have been run is created, and deletes the rows that have
+-- not been written for a week, those of connections that are gone.
+-- @param connection [Any a connected database object of MySQLOO]
+-- @return [Boolean whether the table exists]
+function ActiveRecord.Adapters.Mysqloo:create_marker_table(connection)
+  local context = self:get_context()
+  local failed = false
+
+  self:set_context({ connection = connection, sync = true, transaction_open = false, raise_errors = false })
+
+  local success, exception = pcall(function()
+    ActiveRecord.SchemaStatements.create_table(self.marker_table, { id = false, if_not_exists = true }, function(t)
+      t:create('marker', 'varchar(32) NOT NULL PRIMARY KEY')
+      t:create('sequence', 'bigint NOT NULL')
+      t:create('updated_at', 'timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP')
+    end)
+
+    self:raw_query('DELETE FROM '..self.marker_table..' WHERE updated_at < NOW() - INTERVAL 7 DAY;', nil,
+      'transaction', nil, function() failed = true end, false)
+  end)
+
+  self:set_context(context)
+
+  if !success then
+    error_with_traceback(tostring(exception))
+  end
+
+  return success and !failed
+end
+
+--- Sets up the session of a connection of the pool: its character set, and the limits of the
+-- transactions on it, which last as long as the session: a transaction waits for a row lock
+-- and for a table lock for at most the transaction timeout (see
+-- ActiveRecord::Adapters::Abstract#configure_pool), rounded up to whole seconds, on MariaDB
+-- each of its statements runs for at most that long, and the session is closed after
+-- #pool_wait_timeout idle seconds. Reads the id of the session, which #end_session ends, gives
+-- the connection the key of its row of commit markers, and creates their table the first time.
+-- @param connection [Any a connected database object of MySQLOO]
+-- @return [Boolean whether the session could be set up]
+function ActiveRecord.Adapters.Mysqloo:prepare_connection(connection)
+  connection:setCharacterSet(character_set())
+
+  local deadline = SysTime() + self:transaction_timeout() + 1
+  local seconds = math.max(math.ceil(self:transaction_timeout()), 1)
+  local limits = 'SET SESSION innodb_lock_wait_timeout = '..seconds..', lock_wait_timeout = '..seconds
+    ..', wait_timeout = '..self.pool_wait_timeout
+
+  if tostring(connection:serverInfo()):find('MariaDB', 1, true) then
+    limits ..= ', max_statement_time = '..seconds
+  end
+
+  if !run_within(connection, limits, deadline) then return false end
+
+  local success, rows = run_within(connection, 'SELECT CONNECTION_ID() AS id', deadline)
+  local session = success and istable(rows[1]) and tonumber(rows[1].id)
+
+  if !session then return false end
+
+  if !self._marker_table_ready then
+    self._marker_table_ready = self:create_marker_table(connection)
+
+    if !self._marker_table_ready then return false end
+  end
+
+  self._sessions[connection] = session
+  self._markers[connection] = self._markers[connection]
+    or { key = string.format('%08x%08x%08x', math.random(0, 0x7FFF_FFFF), math.random(0, 0x7FFF_FFFF), os.time()),
+      sequence = 0 }
+
+  return true
 end
 
 --- Waits until a connection of the pool has been made, and sets up its session the first time
@@ -207,13 +290,101 @@ function ActiveRecord.Adapters.Mysqloo:close_connection(connection)
   connection:disconnect()
 end
 
---- Checks whether a connection of the pool still runs queries, with a ping, which connects again
--- when the connection has been lost, with a session that has no transaction open, which it sets
--- up again (see #prepare_connection).
+--- Checks whether a connection of the pool still runs queries, with a `SELECT 1` that it waits
+-- for until the transaction timeout and a second more. When the server answers it with an error,
+-- as it does on a connection that it has closed, the connection is made again with the ping of
+-- MySQLOO, which waits for as long as the connection takes and is therefore only used right
+-- after the server has answered, with a session that has no transaction open, which it sets up
+-- again (see #prepare_connection).
 -- @param connection [Any a database object of MySQLOO]
 -- @return [Boolean]
 function ActiveRecord.Adapters.Mysqloo:connection_usable(connection)
+  local success, _rows, finished = run_within(connection, 'SELECT 1', SysTime() + self:transaction_timeout() + 1)
+
+  if success then return true end
+  if !finished then return false end
+
   return connection:ping() == true and self:prepare_connection(connection)
+end
+
+--- Writes the number of the transaction that has just begun on a connection of the pool into the
+-- row of the connection in the table of the commit markers (see #marker_table), inside of the
+-- transaction, so that the row holds it once the transaction has been committed and not
+-- otherwise.
+-- @param connection [Any the database object of MySQLOO that the transaction runs on]
+-- @return [Map session, marker and sequence; nil and the error text when the row could not be
+--   written]
+function ActiveRecord.Adapters.Mysqloo:configure_transaction(connection)
+  local marker = self._markers[connection]
+  local session = self._sessions[connection]
+
+  if !marker or !session then
+    return nil, 'ActiveRecord - The connection of the transaction has no session set up'
+  end
+
+  local error_text = nil
+
+  marker.sequence += 1
+
+  self:raw_query('INSERT INTO '..self.marker_table..' (marker, sequence) VALUES ('..self:quote(marker.key)..', '
+    ..marker.sequence..') ON DUPLICATE KEY UPDATE sequence = VALUES(sequence);', nil, 'transaction', nil,
+  function(query_error)
+    error_text = query_error
+  end, false)
+
+  if error_text != nil then
+    return nil, error_text
+  end
+
+  return { session = session, marker = marker.key, sequence = marker.sequence }
+end
+
+--- Ends the session of a transaction on the server with `KILL`, unless it has ended, which is
+-- not reported as an error, and waits for at most the transaction timeout until the server has
+-- removed it from its list of sessions. Needs no privilege, since every connection of the pool
+-- has the same user.
+-- @param token [Map see #configure_transaction]
+-- @return [Boolean whether the session is gone]
+function ActiveRecord.Adapters.Mysqloo:end_session(token)
+  local session = string.format('%d', token.session)
+  local deadline = SysTime() + self:transaction_timeout()
+  local ignore = function() end
+
+  self:expect_failure(ignore, error_text -> error_text:find('Unknown thread id', 1, true) != nil)
+  self:raw_query('KILL '..session..';', nil, 'transaction', nil, ignore, false)
+
+  while SysTime() <= deadline do
+    local rows = self:raw_query('SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE ID = '..session..';',
+      result -> result, 'transaction', nil, function() end, false)
+
+    if !istable(rows) then return false end
+    if tonumber(rows[1]?.n) == 0 then return true end
+  end
+
+  return false
+end
+
+--- Reads the row of the connection of a transaction whose session has ended in the table of the
+-- commit markers: the transaction was committed when the row holds its number.
+-- @param token [Map see #configure_transaction]
+-- @return [String 'committed' or 'rolled_back'; nil when the row could not be read]
+function ActiveRecord.Adapters.Mysqloo:commit_outcome(token)
+  local rows = self:raw_query('SELECT sequence FROM '..self.marker_table..' WHERE marker = '..self:quote(token.marker)
+    ..';', result -> result, 'transaction', nil, function() end, false)
+
+  if !istable(rows) then return end
+
+  local sequence = tonumber(rows[1]?.sequence) or 0
+
+  return sequence >= token.sequence ? 'committed' : 'rolled_back'
+end
+
+--- Deletes the row of commit markers of a connection whose transaction has been settled, with a
+-- statement in the current context, the primary connection outside of transactions.
+-- @param token [Map see #configure_transaction]
+function ActiveRecord.Adapters.Mysqloo:forget_session(token)
+  self:raw_query('DELETE FROM '..self.marker_table..' WHERE marker = '..self:quote(token.marker)..';', nil, 'delete',
+    nil, nil, self.marker_table)
 end
 
 --- Connects to a MySQL server through MySQLOO and sends it an asynchronous query every 30
@@ -251,6 +422,8 @@ function ActiveRecord.Adapters.Mysqloo:connect(config, on_connected, on_failed)
     flags = flags
   }
   self._prepared_connections = self._prepared_connections or setmetatable({}, { __mode = 'k' })
+  self._sessions = self._sessions or setmetatable({}, { __mode = 'k' })
+  self._markers = self._markers or setmetatable({}, { __mode = 'k' })
 
   if mysqloo then
     local client_flag = flags or 0
@@ -308,7 +481,7 @@ end
 -- function of a query, which waits however long the query takes, is never called. Gives up at
 -- once when there is no primary connection or it could not be made. Callbacks delivered by a
 -- wait may wait themselves: MySQLOO delivers from a nested wait the queries that have finished
--- since, as a probe on MariaDB 11.8 showed.
+-- since.
 -- @param condition [Function returns true once there is nothing more to wait for]
 -- @param timeout=10 [Number seconds after which to stop waiting]
 -- @return [Boolean whether the condition is met]

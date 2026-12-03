@@ -908,8 +908,10 @@ local function not_written(entry, culprit, failures)
   end
 end
 
---- Writes entries and deleted rows in one transaction. The rows count as written once the
--- transaction has been committed.
+--- Writes entries and deleted rows in one transaction, on the primary connection. Its BEGIN,
+-- COMMIT and ROLLBACK are pending on the items table, as its statements are, so that a
+-- transaction of the pool waits for them only when it touches items. The rows count as written
+-- once the transaction has been committed.
 -- @param entries [List<Map>]
 -- @param deleted_ids [List<Number>]
 -- @param failures [List<Item> collects the instances that could not be written]
@@ -948,7 +950,7 @@ local function write_batch(entries, deleted_ids, failures)
     end
   end
 
-  adapter:raw_query('BEGIN;')
+  adapter:raw_query('BEGIN;', nil, nil, nil, nil, 'items')
 
   local success, exception = pcall(function()
     for _, entry in ipairs(entries) do
@@ -968,12 +970,12 @@ local function write_batch(entries, deleted_ids, failures)
 
     local function rolled_back() finish(false) end
 
-    adapter:raw_query('ROLLBACK;', rolled_back, nil, nil, rolled_back)
+    adapter:raw_query('ROLLBACK;', rolled_back, nil, nil, rolled_back, 'items')
 
     return
   end
 
-  adapter:raw_query('COMMIT;', function() finish(true) end, nil, nil, function() finish(false) end)
+  adapter:raw_query('COMMIT;', function() finish(true) end, nil, nil, function() finish(false) end, 'items')
 end
 
 --- Writes an entry on its own, outside of a transaction.
