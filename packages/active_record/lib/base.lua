@@ -59,8 +59,9 @@ ActiveRecord.Base.schema      = nil
 ActiveRecord.Base.relations   = {}
 
 --- @warning [Internal]
--- List of validations to be run when the object is being saved,
--- as well as some internal data related to them.
+-- Validations to be run when the object is being saved: the names of the validated columns
+-- as a list, in the order of their first #validates call, and each name mapped to the list of
+-- its validations and some internal data related to them.
 -- @return [Map]
 ActiveRecord.Base.validations = {}
 
@@ -1408,10 +1409,10 @@ function ActiveRecord.Base:_create_record(attributes, callback, expected_failure
     end
   end
 
-  record.invalid = function(object, column, err_code)
+  record.invalid = function(object, column, err_code, message)
     invalid = true
 
-    self.invalid(object, column, err_code)
+    self.invalid(object, column, err_code, message)
   end
 
   record:save(function(success, error_text)
@@ -2062,12 +2063,12 @@ function ActiveRecord.Base:save(callback)
 
       refuse_save(callback, self.class_name..' has no ID')
     end
-  end, function(model, column, err_code)
+  end, function(model, column, err_code, message)
     if model.invalid then
-      model:invalid(column, err_code)
+      model:invalid(column, err_code, message)
     end
 
-    refuse_save(callback, tostring(column)..' failed the '..tostring(err_code)..' validation')
+    refuse_save(callback, message or tostring(column)..' failed the '..tostring(err_code)..' validation')
   end)
 
   return self
@@ -2269,31 +2270,86 @@ end
 --- Callback that is called if the object's validation fails.
 -- @param column [String column that failed the validation]
 -- @param err_code [String id of the failed validation, e.g. 'presence']
-function ActiveRecord.Base:invalid(column, err_code)
+-- @param message=nil [String the message given to the validation]
+function ActiveRecord.Base:invalid(column, err_code, message)
   ErrorNoHalt('ActiveRecord - Validation failed!\n')
-  ErrorNoHalt(self.class_name..'#'..tostring(column)..' failed with error code '..tostring(err_code)..'\n')
+  ErrorNoHalt(self.class_name..'#'..tostring(column)..' failed with error code '..tostring(err_code)
+    ..(message and ': '..message or '')..'\n')
 end
 
---- Specifies a validation for a column.
+--- @ignore
+-- The order in which the validations given to one call of #validates run: the built-in ones by
+-- rank, so that a missing value fails presence before anything else, then the others by id.
+local validation_ranks = {
+  presence = 1, absence = 2, length = 3, min_length = 4, max_length = 5, numericality = 6, comparison = 7,
+  inclusion = 8, exclusion = 9, format = 10, uniqueness = 11
+}
+
+--- @ignore
+-- The keys of the options of #validates that are no validation of their own.
+local shared_options = { allow_nil = true, message = true, case_sensitive = true }
+
+local function validation_before(a, b)
+  local rank_a, rank_b = validation_ranks[a] or 100, validation_ranks[b] or 100
+
+  if rank_a != rank_b then
+    return rank_a < rank_b
+  end
+
+  return tostring(a) < tostring(b)
+end
+
+--- Specifies validations for a column, which #save runs before it writes anything (see
+-- ActiveRecord::Validator for every validation and its settings). The validations of one call
+-- run in a fixed order whatever the order of the keys: presence, absence, length, min_length,
+-- max_length, numericality, comparison, inclusion, exclusion, format and uniqueness, then those
+-- registered with ActiveRecord::Validator#add by id; those of a later call run after them. The
+-- columns run in the order of their first call. The first that fails ends the save, whose
+-- callback gets false and the message of the validation, or '<column> failed the <id>
+-- validation' without one. A validation given false is left out.
 -- ```
--- MyObject:validates('email', { presence = true, uniqueness = true })
+-- Bounty:validates('reason', { presence = true, length = { maximum = 120 } })
+-- Bounty:validates('reward', { numericality = { only_integer = true, greater_than = 0 }, message = 'Invalid reward' })
+-- Bounty:validates('expires_at', { comparison = { greater_than = 'created_at' }, allow_nil = true })
 -- ```
--- See all available validations in ActiveRecord::Validator.
 -- @param column [String]
--- @param options [Map validation ids mapped to their settings, e.g. { min_length = 4 };
+-- @param options [Map validation ids mapped to their settings, e.g. { min_length = 4 }, along with
+--   allow_nil (let a nil value pass every validation of the call) and message (the error text
+--   of every validation of the call), which the settings of a validation override;
 --   case_sensitive = true makes the uniqueness validation of the column compare case]
 -- @return [ActiveRecord::Base(self)]
 function ActiveRecord.Base:validates(column, options)
-  local current_options = self.validations[column] or {}
+  local validations = self.validations
+  local current_options = validations[column]
+  local ids = {}
 
-  for option, value in pairs(options) do
+  if !current_options then
+    current_options = {}
+    validations[#validations + 1] = column
+  end
+
+  for option in pairs(options) do
     if option == 'case_sensitive' then
-      current_options.case_sensitive = value
-    else
-      current_options[#current_options + 1] = { id = option, value = value }
+      current_options.case_sensitive = options.case_sensitive
+    elseif !shared_options[option] and options[option] != false then
+      ids[#ids + 1] = option
     end
   end
 
-  self.validations[column] = current_options
+  table.sort(ids, validation_before)
+
+  for _, id in ipairs(ids) do
+    local value = options[id]
+    local settings = istable(value) and value or {}
+
+    current_options[#current_options + 1] = {
+      id = id,
+      value = value,
+      allow_nil = settings.allow_nil ?? options.allow_nil,
+      message = settings.message ?? options.message
+    }
+  end
+
+  validations[column] = current_options
   return self
 end
