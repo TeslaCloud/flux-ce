@@ -208,7 +208,7 @@ end
 function Currencies:find_balance_record(char, currency_id)
   local balances = char.currencies
 
-  if !istable(balances) then return end
+  if !istable(balances) or !ActiveRecord.is_loaded(balances) then return end
 
   for _, record in pairs(balances) do
     if record.currency_id == currency_id then

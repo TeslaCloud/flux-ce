@@ -95,7 +95,7 @@ do
         local char = self:get_character()
         local records = char and char.currencies
 
-        if istable(records) then
+        if istable(records) and ActiveRecord.is_loaded(records) then
           local record = Currencies:find_balance_record(char, currency)
 
           if !record then

@@ -42,7 +42,7 @@ function Characters.get_owner(character)
   if !istable(character) then return end
 
   local user = character.user
-  local owner = istable(user) and user.player
+  local owner = istable(user) and ActiveRecord.is_loaded(user) and user.player
 
   if IsValid(owner) then
     return owner
@@ -151,7 +151,7 @@ function Characters.find_by_name(name, callback)
   hook.Run('AdjustLoadedUserRecords', records)
 
   for _, record in ipairs(records) do
-    if istable(record.characters) then
+    if record:is_relation_loaded('characters') then
       for _, character in ipairs(record.characters) do
         if isstring(character.name) and comparison_key(character.name) == key then
           found[#found + 1] = character
@@ -180,9 +180,10 @@ function Characters.preloads()
 
   --- Lets plugins name the relations of the `Character` model that are loaded together with
   -- the characters of a user record, such as those of a player who joins; a relation that
-  -- nobody names is nil on the characters. Called on the server by `Characters.preloads`.
-  -- Handlers append relation names, or set a relation name to the list of its nested
-  -- relations, in the form `ActiveRecord::Base#preload` takes, and return nothing.
+  -- nobody names is not loaded on the characters (see `ActiveRecord::Relation`). Called on the
+  -- server by `Characters.preloads`. Handlers append relation names, or set a relation name to
+  -- the list of its nested relations, in the form `ActiveRecord::Base#preload` takes, and
+  -- return nothing.
   -- ```
   -- function PLUGIN:AdjustCharacterPreloads(preloads)
   --   preloads[#preloads + 1] = 'recognizes'
@@ -473,7 +474,7 @@ end
 -- @return [List<Map> one entry per character, empty when the player has no record]
 -- @see [Characters.to_networkable]
 function Characters.all_to_networkable(target)
-  local characters = target.record and target.record.characters or {}
+  local characters = target:get_all_characters()
   local ret = {}
 
   for index, character in pairs(characters) do
@@ -553,7 +554,9 @@ function Characters.save(target, character)
   -- @param character [Character the character that is being saved]
   hook.Run('SaveCharacterData', target, character)
 
-  local other_record = istable(character.user) and character.user != target.record and isfunction(character.save)
+  local user = character.user
+  local other_record = istable(user) and ActiveRecord.is_loaded(user) and user != target.record and
+    isfunction(character.save)
 
   if other_record then
     character:save()
@@ -794,7 +797,7 @@ function Characters.create(target, data)
   local owner_record = hook.Run('GetCharacterOwner', target, data)
   local record = istable(owner_record) and owner_record or target.record
 
-  record.characters = record.characters or {}
+  record.characters = ActiveRecord.is_loaded(record.characters) and record.characters or {}
 
   local char = Character.new()
     char.steam_id = record.steam_id or target:SteamID()

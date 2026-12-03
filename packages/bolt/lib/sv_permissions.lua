@@ -113,7 +113,8 @@ end
 -- @param target [Player]
 -- @param perm_id [String permission ID]
 function Bolt:delete_temp_permission(target, perm_id)
-  local records = target.record and target.record.temp_permissions
+  local record = target.record
+  local records = record and record:is_relation_loaded('temp_permissions') and record.temp_permissions
   local perm_table = target:get_temp_permissions()
   local removed = perm_table[perm_id] != nil
 

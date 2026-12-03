@@ -54,9 +54,10 @@ end
 function Recognition:sync(owner)
   local character = owner:get_character()
   local names = {}
+  local records = character and character.recognizes
 
-  if character and istable(character.recognizes) then
-    for _, entry in ipairs(character.recognizes) do
+  if istable(records) and ActiveRecord.is_loaded(records) then
+    for _, entry in ipairs(records) do
       names[entry.target_id] = entry.name
     end
   end
@@ -73,7 +74,7 @@ end
 function Recognition:remove_records(character, target_id, name)
   local records = character and character.recognizes
 
-  if !istable(records) then return 0 end
+  if !istable(records) or !ActiveRecord.is_loaded(records) then return 0 end
 
   local count = 0
 
@@ -100,7 +101,7 @@ end
 function Recognition:clear_records(character)
   local records = character and character.recognizes
 
-  if !istable(records) then return 0 end
+  if !istable(records) or !ActiveRecord.is_loaded(records) then return 0 end
 
   for _, record in ipairs(records) do
     record:discard(true)
@@ -133,9 +134,9 @@ function Recognition:forget_character(character_id, name)
   local count = 0
 
   for _, client in player.Iterator() do
-    local characters = istable(client.record) and client.record.characters
+    local characters = client:get_all_characters()
 
-    if istable(characters) then
+    if #characters > 0 then
       local active = client:get_character()
 
       for _, character in pairs(characters) do
@@ -176,17 +177,16 @@ end
 -- @param new_name [String the name it is to be known by]
 function Recognition:rename_character(character_id, old_name, new_name)
   for _, client in player.Iterator() do
-    local characters = istable(client.record) and client.record.characters
     local renamed = false
 
-    if istable(characters) then
-      for _, character in pairs(characters) do
-        if istable(character.recognizes) then
-          for _, record in ipairs(character.recognizes) do
-            if tonumber(record.target_id) == character_id and record.name == old_name then
-              record.name = new_name
-              renamed = true
-            end
+    for _, character in pairs(client:get_all_characters()) do
+      local records = character.recognizes
+
+      if istable(records) and ActiveRecord.is_loaded(records) then
+        for _, record in ipairs(records) do
+          if tonumber(record.target_id) == character_id and record.name == old_name then
+            record.name = new_name
+            renamed = true
           end
         end
       end

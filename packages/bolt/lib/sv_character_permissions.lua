@@ -32,7 +32,7 @@ end
 local function get_records(character, field)
   local records = character[field]
 
-  if !istable(records) then
+  if !istable(records) or !ActiveRecord.is_loaded(records) then
     records = {}
     character[field] = records
   end

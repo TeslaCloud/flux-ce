@@ -108,9 +108,10 @@ end
 -- @param character [Character]
 function Currencies:ActiveCharacterSet(owner, character)
   local currencies = {}
+  local records = character.currencies
 
-  if character.currencies then
-    for _, currency in pairs(character.currencies) do
+  if istable(records) and ActiveRecord.is_loaded(records) then
+    for _, currency in pairs(records) do
       currencies[currency.currency_id] = currency.amount
     end
   end

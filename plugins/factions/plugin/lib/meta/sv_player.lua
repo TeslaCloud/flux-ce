@@ -72,7 +72,9 @@ end
 -- @param faction_id [String]
 -- @return [Boolean true when the player has been given the whitelist]
 function player_meta:give_whitelist(faction_id)
-  if !istable(self.record) or !istable(self.record.whitelists) or self:has_whitelist(faction_id) then
+  local whitelists = istable(self.record) and self.record.whitelists
+
+  if !istable(whitelists) or !ActiveRecord.is_loaded(whitelists) or self:has_whitelist(faction_id) then
     return false
   end
 

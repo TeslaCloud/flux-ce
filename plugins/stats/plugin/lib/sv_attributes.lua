@@ -22,8 +22,9 @@ end
 
 local function get_records(target)
   local character = get_character(target)
+  local records = istable(character) and character.attributes
 
-  return istable(character) and istable(character.attributes) and character.attributes or {}
+  return istable(records) and ActiveRecord.is_loaded(records) and records or {}
 end
 
 --- Returns the time at which a boost record expires.
@@ -121,7 +122,10 @@ end
 -- @return [Map level and boosts, Number earliest unix time at which a boost of the record
 --   expires or has expired; nil if none has an expiry]
 local function record_to_networkable(record, attribute_table, unix_time, cur_time)
-  local boosts, earliest = modifiers_to_networkable(record.attribute_boosts or {}, unix_time, cur_time)
+  local modifiers = record.attribute_boosts
+  local boosts, earliest = modifiers_to_networkable(
+    ActiveRecord.is_loaded(modifiers) and modifiers or {}, unix_time, cur_time
+  )
 
   return {
     level = tonumber(record.level) or attribute_table.default,
@@ -134,9 +138,11 @@ end
 -- @param attribute_id [String]
 -- @return [Attribute the record, or nil if the character has none]
 function Attributes.get_record(character, attribute_id)
-  if !istable(character) or !istable(character.attributes) then return end
+  local records = istable(character) and character.attributes
 
-  for _, record in ipairs(character.attributes) do
+  if !istable(records) or !ActiveRecord.is_loaded(records) then return end
+
+  for _, record in ipairs(records) do
     if record.attribute_id == attribute_id then
       return record
     end
@@ -198,7 +204,9 @@ end
 -- @param levels=nil [Map starting levels keyed by attribute ID]
 -- @return [Number amount of records added]
 function Attributes.create_records(character, levels)
-  if !istable(character) or !istable(character.attributes) then return 0 end
+  local records = istable(character) and character.attributes
+
+  if !istable(records) or !ActiveRecord.is_loaded(records) then return 0 end
 
   levels = istable(levels) and levels or {}
 
@@ -287,7 +295,9 @@ function Attributes.remove_expired(target)
   local removed = 0
 
   for _, record in ipairs(get_records(target)) do
-    removed += remove_modifiers(record.attribute_boosts or {}, nil, unix_time)
+    local modifiers = record.attribute_boosts
+
+    removed += remove_modifiers(ActiveRecord.is_loaded(modifiers) and modifiers or {}, nil, unix_time)
   end
 
   return removed
@@ -358,7 +368,7 @@ function Attributes.add_modifier(target, attribute_id, list_key, model, value, d
 
   value = math_round(value)
 
-  record[list_key] = record[list_key] or {}
+  record[list_key] = ActiveRecord.is_loaded(record[list_key]) and record[list_key] or {}
 
   if identifier != nil then
     identifier = tostring(identifier)
@@ -397,7 +407,9 @@ function Attributes.clear_modifiers(target, list_key, attribute_id, identifier)
 
   for _, record in ipairs(get_records(target)) do
     if attribute_id == nil or record.attribute_id == attribute_id then
-      removed += remove_modifiers(record[list_key] or {}, identifier)
+      local modifiers = record[list_key]
+
+      removed += remove_modifiers(ActiveRecord.is_loaded(modifiers) and modifiers or {}, identifier)
     end
   end
 

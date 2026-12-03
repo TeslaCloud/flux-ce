@@ -83,11 +83,14 @@ end
 
 --- Returns the faction whitelists of the player. A whitelist for a faction lets the player
 -- create characters that start as members of it.
--- @return [List Whitelist records on the server, empty for a player without a user record;
---   whitelisted faction IDs on the client, which knows those of the local player alone]
+-- @return [List Whitelist records on the server, empty for a player without a user record or
+--   whose whitelists are not loaded; whitelisted faction IDs on the client, which knows those
+--   of the local player alone]
 function player_meta:get_whitelists()
   if SERVER then
-    return istable(self.record) and self.record.whitelists or {}
+    local record = self.record
+
+    return istable(record) and record:is_relation_loaded('whitelists') and record.whitelists or {}
   end
 
   return self:get_nv('whitelists', {})

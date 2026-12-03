@@ -252,7 +252,7 @@ Note:belongs_to 'Character'
 Character:has_many 'notes'
 ```
 
-`Note.new()` and `note:save()` write a row, `Note:where('character_id', id):get(callback):load()` reads them; queries are asynchronous and call back with the results. `first`, `find_by`, `order`, `limit`, `expect`, `destroy` and the others are documented in [`packages/active_record/lib/base.lua`](../packages/active_record/lib/base.lua). Relations load only when a query names them with `preload`. See the migrations and models of [`plugins/currencies`](../plugins/currencies/plugin).
+`Note.new()` and `note:save()` write a row, `Note:where('character_id', id):get(callback):load()` reads them; queries are asynchronous and call back with the results. `first`, `find_by`, `order`, `limit`, `expect`, `destroy` and the others are documented in [`packages/active_record/lib/base.lua`](../packages/active_record/lib/base.lua). Relations load only when a query names them with `preload`, or when you call `load` on one that is not loaded: `character.notes:load(function(notes) ... end)`. See the migrations and models of [`plugins/currencies`](../plugins/currencies/plugin).
 
 ## Net messages
 

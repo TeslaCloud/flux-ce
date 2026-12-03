@@ -115,7 +115,7 @@ function player_meta:get_permission_rows(relation)
     return
   end
 
-  local rows = record[relation]
+  local rows = record:is_relation_loaded(relation) and record[relation]
 
   if !rows then
     rows = {}

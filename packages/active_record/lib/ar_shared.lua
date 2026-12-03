@@ -2,7 +2,10 @@
 -- The server loads the whole library from here. The client only receives
 -- `ActiveRecord::Base`, with every method that needs the database replaced by a stub that
 -- returns the object, and an `ActiveRecord.define_model` that merely declares a class, so
--- that model files can be loaded on the client, where there is no database.
+-- that model files can be loaded on the client, where there is no database. The declarations
+-- of relations are among the stubs, so the models of the client have no relations, and
+-- `ActiveRecord::Relation` and `ActiveRecord.is_loaded` exist on the server only, as do the
+-- objects of models: clients receive the values that the server sends of them.
 
 if !ActiveRecord.Base then
   if SERVER then

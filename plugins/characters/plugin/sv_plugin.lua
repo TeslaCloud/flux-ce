@@ -29,7 +29,8 @@ function Characters.activate(target, character)
 
   if !target:IsBot() then
     local user = character.user
-    local borrowed = istable(user) and user != target.record and Characters.to_networkable(target, character) or nil
+    local borrowed = istable(user) and ActiveRecord.is_loaded(user) and user != target.record and
+      Characters.to_networkable(target, character) or nil
 
     Cable.send(target, 'fl_character_borrowed', borrowed)
   end

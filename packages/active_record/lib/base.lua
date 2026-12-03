@@ -19,10 +19,19 @@
 --
 -- Models are related to each other with `has_many`, `has_one` and `belongs_to`. A query
 -- loads the rows of its own table only: the relations of the loaded objects are loaded when
--- the query names them with `preload`, nested relations included, and `load_relations`
--- loads them for objects that are loaded already. Reading a relation that was not loaded
--- gives nil, whereas a loaded `has_many` without rows is an empty list; a new object starts
--- with empty `has_many` lists.
+-- the query names them with `preload`, nested relations included, `load_relations` loads them
+-- for objects that are loaded already, and `load` on the field of a relation loads that one.
+-- Until then the field of a relation of an object loaded from the database holds an
+-- ActiveRecord::Relation, which raises an error when it is used as the data. A loaded
+-- `has_many` is a list, empty without rows, and a loaded `has_one` or `belongs_to` is the
+-- object, or nil without a row. `is_relation_loaded` and `ActiveRecord.is_loaded` tell
+-- whether a relation is loaded. The relations of a new object count as loaded: it starts with
+-- empty `has_many` lists and nil in the others.
+-- ```
+-- character.items:load(function(items)
+--   print(#items)
+-- end)
+-- ```
 --
 -- `save` validates an object, inserts or updates its row with the columns that have changed and
 -- saves the objects of its loaded `has_many` and `has_one` relations; relations that were not
@@ -59,6 +68,11 @@ ActiveRecord.Base.schema      = nil
 ActiveRecord.Base.relations   = {}
 
 --- @warning [Internal]
+-- Class relations of the object keyed by the field they are stored in.
+-- @return [Map]
+ActiveRecord.Base.relations_by_field = {}
+
+--- @warning [Internal]
 -- Validations to be run when the object is being saved: the names of the validated columns
 -- as a list, in the order of their first #validates call, and each name mapped to the list of
 -- its validations and some internal data related to them.
@@ -66,17 +80,50 @@ ActiveRecord.Base.relations   = {}
 ActiveRecord.Base.validations = {}
 
 --- @warning [Internal]
--- Sets up basic variables and creates empty lists for the relations that the object has
--- many of, since a new object has no children yet.
+-- Sets up basic variables. A new object has no children yet, so its relations count as
+-- loaded and empty (see relation_index).
 function ActiveRecord.Base:init()
   self.fetched = false
   self.saving = false
+end
 
-  for _, relation in ipairs(self.relations) do
-    if relation.many and !self[relation.as] then
-      self[relation.as] = {}
+--- @ignore
+-- Reads a field that an object of a model does not hold. A relation field of an object loaded
+-- from the database gives the ActiveRecord::Relation that stands for it until the relation is
+-- loaded, made on the first read and kept in the `_relations` field of the object, which also
+-- marks the relations that have been loaded. A relation field of a new object, which has no
+-- `_relations`, counts as loaded: a `has_many` gives an empty list that the object keeps, the
+-- others nil. Any other field gives nil.
+local function relation_index(object, key)
+  local relations = rawget(object, 'relations_by_field')
+  local relation = relations and relations[key]
+
+  if !relation then return end
+
+  local state = rawget(object, '_relations')
+
+  if !state then
+    if relation.many then
+      local list = {}
+
+      object[key] = list
+
+      return list
     end
+
+    return
   end
+
+  local value = state[key]
+
+  if value == true then return end
+
+  if !value then
+    value = ActiveRecord.Relation.new(object, relation)
+    state[key] = value
+  end
+
+  return value
 end
 
 --- @warning [Internal]
@@ -87,9 +134,11 @@ end
 -- of the class name, or else this will fail!
 -- A model whose table is in the schema already, as every model is when a code refresh defines it
 -- again, gets its schema and its find_by_<column> helpers at once (see
--- ActiveRecord::Model#populate_model).
+-- ActiveRecord::Model#populate_model). The objects of the model read the fields of their
+-- relations that they do not hold through relation_index.
 -- @param new_class [ActiveRecord::Base the model class that is being created]
 function ActiveRecord.Base:class_extended(new_class)
+  new_class.__index = relation_index
   new_class.table_name = ActiveRecord.Inflector:pluralize(new_class.class_name:underscore())
 
   ActiveRecord.Model:add(new_class)
@@ -191,20 +240,12 @@ local function merge_preloads(tree, spec)
   return tree
 end
 
-local function find_relation(relations, name)
-  for _, relation in ipairs(relations) do
-    if relation.as == name then
-      return relation
-    end
-  end
-end
-
 --- @ignore
 -- Returns why a preload tree cannot be loaded for a model, nested relations included: a
 -- relation that the model does not have or that has no model to load.
 local function preload_error(model, tree)
   for name, nested in pairs(tree) do
-    local relation = find_relation(model.relations, name)
+    local relation = model.relations_by_field[name]
     local target = relation and (relation.child and relation.target_class or relation.model)
 
     if !relation then
@@ -469,10 +510,13 @@ function ActiveRecord.Base:skip(amt)
 end
 
 --- Names the relations that are loaded together with the objects of the query. Without it a
--- query loads none: reading a relation that was not loaded gives nil, on the objects and on
--- their children alike. Each relation is loaded with one query for up to 500 objects at a
--- time; nested relations are named in a table under the name of their parent relation.
--- Calling it again adds to the relations named before.
+-- query loads none: the field of a relation that was not loaded holds an ActiveRecord::Relation,
+-- on the objects and on their children alike, which loads it with `load`. Each relation is
+-- loaded with one query for up to 500 objects at a time; nested relations are named in a table
+-- under the name of their parent relation. Calling it again adds to the relations named before.
+-- Prefer it to loading the relation of each object afterward whenever the code that runs the
+-- query needs the relation: it loads the relation of every object with one query, before the
+-- callback of the query is called.
 -- ```
 -- User:where('steam_id', steam_id):preload('characters', 'whitelists'):expect(function(user)
 --   print(#user.characters)
@@ -529,9 +573,11 @@ local relation_batch_size = 500
 
 --- @ignore
 -- Loads one relation of a list of objects, with one query for up to 500 of them at a time,
--- and the nested relations of the loaded objects with it. A `has_many` field of each object
--- becomes a list, empty when there are no rows; a `has_one` or `belongs_to` field without a
--- row becomes nil.
+-- and the nested relations of the loaded objects with it. Once the query has answered, the
+-- relation of each object of the batch counts as loaded: a `has_many` field becomes a list,
+-- empty when there are no rows, and a `has_one` or `belongs_to` field the object, or nil
+-- without a row. A failed query leaves the fields of its batch and of the batches after it
+-- as they were.
 -- @param relation [Map]
 -- @param objects [List<ActiveRecord::Base>]
 -- @param nested [Map preload tree of the loaded objects, nil to load no nested relations]
@@ -558,8 +604,6 @@ local function fetch_relation(relation, objects, nested, callback, offset, on_er
       key = object.id
     end
 
-    object[field] = relation.many ? {} : nil
-
     if key != nil then
       local id = tostring(key)
       local owners = owners_by_key[id]
@@ -574,29 +618,11 @@ local function fetch_relation(relation, objects, nested, callback, offset, on_er
     end
   end
 
-  local function proceed()
-    if last < #objects then
-      return fetch_relation(relation, objects, nested, callback, last, on_error)
+  local function assign(rows)
+    for i = offset + 1, last do
+      objects[i]:_reset_relation(relation)
     end
 
-    callback()
-  end
-
-  if #keys == 0 then
-    return proceed()
-  end
-
-  local query = (child and relation.target_class or relation.model):where({ [key_column] = keys }):order('id')
-
-  if nested then
-    query:preload(nested)
-  end
-
-  if on_error then
-    query:on_error(on_error)
-  end
-
-  query:get(function(rows)
     for _, row in ipairs(rows) do
       local owners = owners_by_key[tostring(row[key_column])]
 
@@ -610,15 +636,81 @@ local function fetch_relation(relation, objects, nested, callback, offset, on_er
 
           list[#list + 1] = row
           row:_process_child(owner, owner.class)
-        elseif owner[field] == nil then
+        elseif rawget(owner, field) == nil then
           owner[field] = row
           row:_process_child(owner, owner.class)
         end
       end
     end
 
-    proceed()
-  end):load()
+    if last < #objects then
+      return fetch_relation(relation, objects, nested, callback, last, on_error)
+    end
+
+    callback()
+  end
+
+  if #keys == 0 then
+    return assign({})
+  end
+
+  local query = (child and relation.target_class or relation.model):where({ [key_column] = keys }):order('id')
+
+  if nested then
+    query:preload(nested)
+  end
+
+  if on_error then
+    query:on_error(on_error)
+  end
+
+  query:get(assign):load()
+end
+
+--- @warning [Internal]
+-- Empties a relation of the object and marks it as loaded, as one loaded without rows: a
+-- `has_many` gets an empty list, the others nil. A relation object that stood in its field and
+-- holds values added to it reports them (see ActiveRecord::Relation#_report_added).
+-- @param relation [Map the relation, as #has and #belongs_to declare it]
+function ActiveRecord.Base:_reset_relation(relation)
+  local field = relation.as
+  local state = rawget(self, '_relations')
+
+  if state then
+    local held = state[field]
+
+    if held and held != true then
+      held:_report_added()
+    end
+
+    state[field] = true
+  end
+
+  self[field] = relation.many ? {} : nil
+end
+
+--- Tells whether a relation of the object is loaded, without loading it or reading its field:
+-- false while the field holds an ActiveRecord::Relation, true once the relation has been
+-- loaded, even when it is a `has_one` or `belongs_to` without a row, and once the field has
+-- been given a value. The relations of a new object are loaded. A name that is not a relation
+-- of the model raises an error.
+-- ```
+-- if character:is_relation_loaded('skills') then
+--   ...
+-- end
+-- ```
+-- @param name [String the field of the relation]
+-- @return [Boolean]
+function ActiveRecord.Base:is_relation_loaded(name)
+  if !self.relations_by_field[name] then
+    error('ActiveRecord - '..self.class_name..' has no relation named \''..tostring(name)..'\'', 2)
+  end
+
+  if rawget(self, name) != nil then return true end
+
+  local state = rawget(self, '_relations')
+
+  return !state or state[name] == true
 end
 
 --- @warning [Internal]
@@ -648,7 +740,7 @@ function ActiveRecord.Base:_fetch_relations(objects, preloads, callback, on_erro
     local nested = preloads[name]
 
     fetch_relation(
-      find_relation(self.relations, name), objects, next(nested) != nil and nested or nil, load_next, 0, on_error
+      self.relations_by_field[name], objects, next(nested) != nil and nested or nil, load_next, 0, on_error
     )
   end
 
@@ -657,10 +749,21 @@ function ActiveRecord.Base:_fetch_relations(objects, preloads, callback, on_erro
   return self
 end
 
+--- @warning [Internal]
+-- Tells why a preload specification cannot be loaded for the model, nested relations
+-- included: a relation that it does not have or that has no model to load.
+-- @param preloads [String/Map relation name, or a table of them as #preload takes it]
+-- @return [String/nil the reason, nil when the relations can be loaded]
+function ActiveRecord.Base:_preload_error(preloads)
+  return preload_error(self, merge_preloads({}, preloads))
+end
+
 --- Loads relations of objects that are loaded already, with the same batched queries as
--- #preload, and replaces whatever their relation fields held. Called on an object it loads
--- the relations of that object; called on a list of objects of one model, as
--- `ActiveRecord.Base.load_relations(objects, ...)`, those of every object in it.
+-- #preload, and replaces whatever their relation fields held, loaded or not. Called on an
+-- object it loads the relations of that object; called on a list of objects of one model, as
+-- `ActiveRecord.Base.load_relations(objects, ...)`, those of every object in it. A relation of
+-- one object that is not loaded is also loaded by `load` on its field (see
+-- ActiveRecord::Relation#load).
 -- ```
 -- character:load_relations('recognizes', function(character)
 --   print(#character.recognizes)
@@ -673,8 +776,10 @@ end
 -- @param preloads [String/Map relation name, or a table of them as #preload takes it]
 -- @param callback=nil [Function called with the object or the list once the relations have
 --   been loaded]
+-- @param error_callback=nil [Function called with the error text if a query fails, in place of
+--   the callback; the relations that the failed query was for are left as they were]
 -- @return [ActiveRecord::Base/List the object or the list]
-function ActiveRecord.Base:load_relations(preloads, callback)
+function ActiveRecord.Base:load_relations(preloads, callback, error_callback)
   local objects = self.static_class == false ? { self } : self
   local model = objects[1]?.class
 
@@ -694,7 +799,7 @@ function ActiveRecord.Base:load_relations(preloads, callback)
     if callback then
       callback(self)
     end
-  end)
+  end, error_callback)
 
   return self
 end
@@ -789,9 +894,9 @@ end
 
 --- @warning [Internal]
 -- Internal function to create a new instance of the object based on the
--- data from the database. The relations of the instance are not loaded, so its `has_many`
--- fields are nil. The `restored` callback of the object runs before its columns are remembered
--- as those of its row (see #_remember_attributes).
+-- data from the database. The relations of the instance are not loaded: the field of each
+-- holds an ActiveRecord::Relation once it is read. The `restored` callback of the object runs
+-- before its columns are remembered as those of its row (see #_remember_attributes).
 -- @param data [Map row returned by the database]
 -- @return [ActiveRecord::Base(object)]
 function ActiveRecord.Base:_create_restored(data)
@@ -799,10 +904,8 @@ function ActiveRecord.Base:_create_restored(data)
   object.id = data.id
   object.fetched = true
 
-  for _, relation in ipairs(self.relations) do
-    if relation.many then
-      object[relation.as] = nil
-    end
+  if next(self.relations_by_field) != nil then
+    object._relations = {}
   end
 
   local schema = ActiveRecord.schema[self.table_name] or {}
@@ -1788,8 +1891,9 @@ end
 
 --- @ignore
 -- Ends a save once its row has been written, or when it has nothing to write: runs the callbacks
--- of the object, saves the objects of its loaded relations, calls the callback and runs the save
--- that was asked for while an insert was pending.
+-- of the object, saves the objects of its loaded relations, reports the values added to its
+-- relations that are not loaded (see ActiveRecord::Relation#_report_added), calls the callback
+-- and runs the save that was asked for while an insert was pending.
 local function finish_save(self, insert, callback)
   self.saving = false
 
@@ -1804,21 +1908,27 @@ local function finish_save(self, insert, callback)
   if self.id and #self.relations > 0 then
     ar_add_indent()
 
-    for _, relation in ipairs(self.relations) do
-      if !relation.child then
-        if relation.many and istable(self[relation.as]) then
-          for _, child in ipairs(self[relation.as]) do
-            child[relation.column_name] = self.id
-            child:save()
-          end
-        elseif !relation.many and istable(self[relation.as]) then
-          local rel = self[relation.as]
+    local state = rawget(self, '_relations')
 
-          if IsValid(rel) and isfunction(rel.save) then
-            rel[relation.column_name] = self.id
-            rel:save()
-          end
+    for _, relation in ipairs(self.relations) do
+      local held = state and state[relation.as]
+
+      if held and held != true then
+        held:_report_added()
+      end
+
+      local loaded = !relation.child and rawget(self, relation.as)
+
+      if !istable(loaded) or !ActiveRecord.is_loaded(loaded) then continue end
+
+      if relation.many then
+        for _, child in ipairs(loaded) do
+          child[relation.column_name] = self.id
+          child:save()
         end
+      elseif IsValid(loaded) and isfunction(loaded.save) then
+        loaded[relation.column_name] = self.id
+        loaded:save()
       end
     end
 
@@ -1913,7 +2023,7 @@ end
 -- save after it, whether it has written anything or not. Once the save has ended, the objects of
 -- the loaded `has_many` and `has_one` relations are saved as well, each writing only what has
 -- changed of it and nothing when nothing has, which keeps a stale loaded object from overwriting
--- what another has written to its row; a relation that was not loaded is nil and left alone. An
+-- what another has written to its row; a relation that was not loaded is left alone. An
 -- object that has been destroyed is not saved. Inside of a transaction, the statements started
 -- before on the row of the object are waited for first (see #wait_for_pending), and a save that
 -- is refused before it sends a statement, because the object is not valid or has been destroyed,
@@ -2177,8 +2287,9 @@ end
 
 --- Specifies that the object has one or many of another object.
 -- The object(s) will be stored in a field with the same name
--- as the child's database table, once the relation is loaded with #preload or
--- #load_relations; until then the field is nil.
+-- as the child's database table, once the relation is loaded with #preload,
+-- #load_relations or ActiveRecord::Relation#load; until then the field of an object loaded
+-- from the database holds an ActiveRecord::Relation.
 -- ```
 -- MyClass:has('users', true)
 -- ...
@@ -2230,6 +2341,7 @@ function ActiveRecord.Base:has(what, many)
 
     self.relations[index] = relation
     self.relations[table_name] = index
+    self.relations_by_field[relation.as] = relation
   end
 
   return self
@@ -2237,13 +2349,19 @@ end
 
 --- Specifies that the object has many instances of another object.
 -- The objects will be stored in a field with the same name
--- as the child's database table, once the relation is loaded with #preload or
--- #load_relations; until then the field is nil, and it is an empty list for a new object.
+-- as the child's database table, once the relation is loaded with #preload,
+-- #load_relations or ActiveRecord::Relation#load; until then the field of an object loaded
+-- from the database holds an ActiveRecord::Relation, and the field of a new object is an
+-- empty list.
 -- ```
 -- MyClass:has_many 'users'
 -- ...
 -- MyClass:first():preload('users'):expect(function(obj)
 --   print(obj.users) -- table
+-- end):load()
+--
+-- MyClass:first():expect(function(obj)
+--   obj.users:load(function(users) ... end)
 -- end):load()
 -- ```
 -- @param what [String/Map table name of the child model, or a hash such as
@@ -2255,8 +2373,9 @@ end
 
 --- Specifies that the object has one instance of another object.
 -- The object will be stored in a field named after the child model, once the relation is
--- loaded with #preload or #load_relations; until then, and when there is no such object,
--- the field is nil.
+-- loaded with #preload, #load_relations or ActiveRecord::Relation#load, and nil when there is
+-- no such object; until then the field of an object loaded from the database holds an
+-- ActiveRecord::Relation, and the field of a new object is nil.
 -- ```
 -- MyClass:has_one 'user'
 -- ...
@@ -2273,7 +2392,9 @@ end
 --- Specifies that the object belongs to a parent object. The parent is stored in a field
 -- named after the parent model (`user` for 'User'), found by the `<field>_id` column. It is
 -- set when the parent loads this object as its child, or when the relation is loaded with
--- #preload or #load_relations; until then the field is nil.
+-- #preload, #load_relations or ActiveRecord::Relation#load, and nil when there is no such
+-- object; until then the field of an object loaded from the database holds an
+-- ActiveRecord::Relation, and the field of a new object is nil.
 -- ```
 -- MyClass:belongs_to 'User'
 -- ...
@@ -2294,13 +2415,16 @@ function ActiveRecord.Base:belongs_to(target, one)
   if istable(target) then
     local field = target.class_name:underscore()
 
-    target:has(self.table_name, !one)
-    table.insert(self.relations, {
+    local relation = {
       child = true,
       as = field,
       column_name = field..'_id',
       target_class = target
-    })
+    }
+
+    target:has(self.table_name, !one)
+    table.insert(self.relations, relation)
+    self.relations_by_field[field] = relation
   end
 
   return self

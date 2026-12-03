@@ -311,7 +311,7 @@ end
 -- @param actor [Player]
 -- @param record [User the player's database record]
 function Factions:PlayerRestored(actor, record)
-  if record.whitelists then
+  if record:is_relation_loaded('whitelists') then
     local whitelists = {}
 
     for _, whitelist in pairs(record.whitelists) do

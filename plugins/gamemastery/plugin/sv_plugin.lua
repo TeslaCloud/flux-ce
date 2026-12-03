@@ -96,7 +96,7 @@ end
 function Gamemastery.get_pool()
   local record = Gamemastery.pool_record
 
-  if istable(record) and istable(record.characters) then
+  if istable(record) and record:is_relation_loaded('characters') then
     return record.characters
   end
 

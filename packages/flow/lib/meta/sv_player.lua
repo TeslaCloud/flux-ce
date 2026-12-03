@@ -178,9 +178,9 @@ function player_meta:restore_player()
 
   --- Lets plugins name the relations of the `User` model that are loaded together with the
   -- database record of a player who joins, before `PlayerRestored`; a relation that nobody
-  -- names is nil on the record. Called on the server by `Player:restore_player`. Handlers
-  -- append relation names, or set a relation name to the list of its nested relations, in the
-  -- form `ActiveRecord::Base#preload` takes, and return nothing.
+  -- names is not loaded on the record (see `ActiveRecord::Relation`). Called on the server by
+  -- `Player:restore_player`. Handlers append relation names, or set a relation name to the list
+  -- of its nested relations, in the form `ActiveRecord::Base#preload` takes, and return nothing.
   -- ```
   -- function PLUGIN:AdjustPlayerRecordPreloads(preloads)
   --   preloads[#preloads + 1] = 'whitelists'

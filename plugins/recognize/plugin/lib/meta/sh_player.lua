@@ -91,7 +91,7 @@ do
       local character = self:get_character()
       local record
 
-      character.recognizes = character.recognizes or {}
+      character.recognizes = ActiveRecord.is_loaded(character.recognizes) and character.recognizes or {}
 
       for _, entry in ipairs(character.recognizes) do
         if entry.target_id == char_id then

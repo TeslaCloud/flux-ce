@@ -138,11 +138,13 @@ function player_meta:get_gender()
 end
 
 --- Returns all characters that belong to the player. Clients only know their own characters.
--- @return [List character records on the server, empty while the player has no record or
---   no characters; networked character data on the client]
+-- @return [List character records on the server, empty while the player has no record, no
+--   characters or characters that are not loaded; networked character data on the client]
 function player_meta:get_all_characters()
   if SERVER then
-    return self.record?.characters ?? {}
+    local record = self.record
+
+    return record and record:is_relation_loaded('characters') and record.characters or {}
   else
     self.characters = self.characters or {}
     return self.characters

@@ -129,8 +129,9 @@ if SERVER then
 
   local function get_records(target)
     local character = get_character(target)
+    local records = istable(character) and character.skills
 
-    return istable(character) and istable(character.skills) and character.skills or {}
+    return istable(records) and ActiveRecord.is_loaded(records) and records or {}
   end
 
   --- Finds the record that a character keeps for a skill.
@@ -138,9 +139,11 @@ if SERVER then
   -- @param skill_id [String]
   -- @return [Skill the record, or nil if the character has none]
   function Skills.get_record(character, skill_id)
-    if !istable(character) or !istable(character.skills) then return end
+    local records = istable(character) and character.skills
 
-    for _, record in ipairs(character.skills) do
+    if !istable(records) or !ActiveRecord.is_loaded(records) then return end
+
+    for _, record in ipairs(records) do
       if record.skill_id == skill_id then
         return record
       end
@@ -154,7 +157,9 @@ if SERVER then
   -- @param ranks=nil [Map starting ranks keyed by skill ID]
   -- @return [Number amount of records added]
   function Skills.create_records(character, ranks)
-    if !istable(character) or !istable(character.skills) then return 0 end
+    local records = istable(character) and character.skills
+
+    if !istable(records) or !ActiveRecord.is_loaded(records) then return 0 end
 
     ranks = istable(ranks) and ranks or {}
 

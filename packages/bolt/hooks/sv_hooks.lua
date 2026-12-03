@@ -205,7 +205,7 @@ function hooks:PlayerRestored(actor, record)
     end
   end
 
-  if record.permissions then
+  if record:is_relation_loaded('permissions') then
     local perm_table = {}
 
     for _, perm_row in pairs(record.permissions) do
@@ -215,7 +215,7 @@ function hooks:PlayerRestored(actor, record)
     actor:set_permissions(perm_table)
   end
 
-  if record.temp_permissions then
+  if record:is_relation_loaded('temp_permissions') then
     local perm_table = {}
 
     for _, perm_row in pairs(record.temp_permissions) do
