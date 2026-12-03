@@ -101,11 +101,14 @@ end
 
 --- Ends the transaction as rolled back after the outcome of its COMMIT could not be learned (see
 -- ActiveRecord::Adapters::Abstract#settle_transaction): gives the objects that it saved or
--- destroyed their state from before it (see #restore_records), except that those that keep a row
--- forget what the row holds, so that their next save writes every column, and names in the
--- console every row in doubt, with its table, its id and whether the transaction inserted, saved
--- or deleted it, and the tables that its other statements touched, as the database may hold the
--- commit. Nothing undoes such a commit later.
+-- destroyed their state from before it (see #restore_records), except that those that keep an id
+-- forget what their row holds, and names in the console every row in doubt, with its table, its
+-- id and whether the transaction inserted, saved or deleted it, and the tables that its other
+-- statements touched, as the database may hold the commit. When it does, the next save of each
+-- object goes as follows: a saved row is written again with every column from memory, which
+-- overwrites the values of the commit; an inserted row stays and the object, back to having no
+-- id, inserts a second row; a deleted row stays deleted and the object, back to its id, sends an
+-- update that matches no row and is reported as written, so that it lives in memory only.
 -- @param error_text [String why the outcome is not known]
 function ActiveRecord.Transaction:doubt(error_text)
   local rows, written = {}, {}
@@ -461,11 +464,14 @@ end
 -- - When that attempt learns nothing, the transaction ends as rolled back: the objects get their
 --   state from before it and the rollback callbacks run, with an error that starts with
 --   'ActiveRecord - The outcome of the commit is unknown'. The database may nevertheless hold the
---   commit, which nothing undoes: the console names every row in doubt, with its table, its id
---   and whether the transaction inserted, saved or deleted it, and the tables that its other
---   statements touched, such as those of `update_all`, `upsert` or raw SQL (see
---   `ActiveRecord::Transaction#doubt`). The objects that keep a row write every column at their
---   next save.
+--   commit: the console names every row in doubt, with its table, its id and whether the
+--   transaction inserted, saved or deleted it, and the tables that its other statements touched,
+--   such as those of `update_all`, `upsert` or raw SQL (see `ActiveRecord::Transaction#doubt`).
+--   When the database holds it, the next save of each object goes as follows: a saved row is
+--   written again with every column from memory, which overwrites the values of the commit; an
+--   inserted row stays and the object, back to having no id, inserts a second row; a deleted row
+--   stays deleted and the object, back to its id, sends an update that matches no row and is
+--   reported as written, so that it lives in memory only.
 --
 -- What the server feels, measured on PostgreSQL and on MariaDB on the same machine as the
 -- server: a transfer of money between two players held the server for about 1 ms on PostgreSQL

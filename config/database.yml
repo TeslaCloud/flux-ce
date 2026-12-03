@@ -62,6 +62,9 @@
 # with it, so keep it short: a transaction that runs out rolls back, and the
 # player is told that it could not be saved.
 # SQLite has one connection and ignores all three.
+# The pg pool connections send the "options" parameter at startup to set
+# TCP keepalives on the server's side: a connection pooler between the
+# server and PostgreSQL must let it through.
 #
 # The server prints which adapter, database and section of this file it
 # uses once it has connected.

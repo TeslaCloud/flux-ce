@@ -93,7 +93,7 @@ function ActiveRecord.Adapters.Pg:open_connection()
 
   local connection = pg.new_connection()
   local success, error_text = connection:connect(settings.host, settings.user, settings.password, settings.database,
-    settings.port, 'connect_timeout='..math.max(math.ceil(self._checkout_timeout), 2)..' tcp_user_timeout='
+    settings.port, 'connect_timeout='..self:connect_timeout()..' tcp_user_timeout='
     ..math.ceil((self:transaction_timeout() + 1) * 1000)..' keepalives=1 keepalives_idle=1 keepalives_interval=1 '
     ..'options=\'-c tcp_keepalives_idle=1 -c tcp_keepalives_interval=1 -c tcp_keepalives_count='
     ..math.ceil(self:transaction_timeout())..'\'')
@@ -200,9 +200,14 @@ function ActiveRecord.Adapters.Pg:connection_usable(connection)
     return true, true
   end
 
-  local connect_timeout = math.max(math.ceil(self._checkout_timeout), 2)
+  return false, SysTime() - started < math.min(self:transaction_timeout(), self:connect_timeout())
+end
 
-  return false, SysTime() - started < math.min(self:transaction_timeout(), connect_timeout)
+--- Returns the seconds that the opening of a connection waits for the server before it fails: the
+-- checkout timeout rounded up, and 2 at the least.
+-- @return [Number]
+function ActiveRecord.Adapters.Pg:connect_timeout()
+  return math.max(math.ceil(self._checkout_timeout), 2)
 end
 
 --- Connects to a PostgreSQL server through the 'pg' module and sets the connection
