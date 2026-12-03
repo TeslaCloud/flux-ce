@@ -65,20 +65,31 @@
 # async_commit (pg only, true by default) lets the connection that runs the
 # statements of the server one after another go on without waiting until
 # PostgreSQL has written each one to disk, which makes a burst of saves many
-# times faster. The trade: a crash of PostgreSQL or of the machine it runs on
-# can lose what that connection wrote in the last 0.6 seconds (three times
-# the wal_writer_delay of PostgreSQL, which is 0.2 seconds by default).
-# Nothing is corrupted: the database comes back as it was a moment before
-# the crash. A crash or restart of the game server alone loses nothing that
-# has reached PostgreSQL. Transactions, such as a purchase, a trade or a
-# transfer of money, run on the other connections and always wait for the
-# disk, so they are not affected. As a save writes only the columns that
-# have changed, a lost write stays lost until that column changes again. Set
-# it to false to make every save wait for the disk.
+# times faster. That connection writes everything but transactions: every
+# plain save, the items, the item that a purchase or a trade gives or takes
+# included, and the migrations. Only what a transaction writes, such as the
+# money and the stock of a purchase, both sides of a transfer of money, or
+# the door and the money of a door trade, runs on the other connections,
+# which always wait for the disk.
+# The trade: a crash of PostgreSQL or of the machine it runs on can lose
+# what the first connection wrote in the last 0.6 seconds (three times the
+# wal_writer_delay of PostgreSQL, which is 0.2 seconds by default). The
+# database itself comes back consistent, as if those writes had never been
+# made. A crash or restart of the game server alone loses nothing that has
+# been committed. But if the game server keeps running after such a crash,
+# a lost change stays lost until that column changes again, a record whose
+# first save was lost is gone for good, as its later saves change a row that
+# is not there without an error, a deleted record comes back, and PostgreSQL
+# can give the ids of the records whose first save was lost to other ones,
+# which the records still in memory then write over. So restart the game
+# server after a crash of PostgreSQL or of its machine.
+# Set it to false (or no or off) to make every save wait for the disk. It
+# takes true or false only: any other value, such as "false" in quotes or 0,
+# makes every save wait as well, and the server says so in its console.
 # The pg connections send the "options" parameter at startup: the pool
 # connections to set TCP keepalives on the server's side, and the primary
-# one to turn off synchronous_commit unless async_commit is false. A
-# connection pooler between the server and PostgreSQL must let it through.
+# one to turn off synchronous_commit when async_commit is true or left out.
+# A connection pooler between the server and PostgreSQL must let it through.
 #
 # The server prints which adapter, database and section of this file it
 # uses once it has connected.

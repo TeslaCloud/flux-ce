@@ -4,8 +4,9 @@
 -- $2 and so on), and insert queries get the id of the new row through RETURNING id.
 -- Schema changes can be rolled back, so migrations run in a transaction. It is the only
 -- adapter that `flux db:create` can create the database for. The primary connection commits
--- without waiting for the disk unless the database settings turn `async_commit` off, while the
--- connections of the pool, which run the transactions, always wait for it (see
+-- without waiting for the disk unless the database settings turn `async_commit` off: plain
+-- saves, the batch of the items storage and migrations. Only the connections of the pool, which
+-- run the transactions of ActiveRecord.transaction, always wait for it (see
 -- #primary_connection_parameters).
 
 class 'ActiveRecord::Adapters::Pg' extends 'ActiveRecord::Adapters::Abstract'
@@ -214,20 +215,43 @@ function ActiveRecord.Adapters.Pg:connect_timeout()
 end
 
 --- Returns the connection parameters that the primary connection adds to its address and login,
--- which the pg module keeps when it opens a lost connection again: `synchronous_commit` off, as
--- `options='-c synchronous_commit=off'`, unless the database settings set `async_commit` to
--- false. A commit on the primary connection then returns before PostgreSQL has written it to
--- disk, which PostgreSQL does within three times its `wal_writer_delay`, 0.6 seconds by default.
--- A crash of PostgreSQL or of its machine loses the commits of that last stretch: the database
--- comes back as if they had been rolled back, in order and without corruption. A crash or a
--- restart of the game server loses nothing that PostgreSQL has received. As a save writes only
--- the changed columns, a lost write stays lost until its column changes again. The connections
--- of the pool, which run the transactions of ActiveRecord.transaction (#open_connection), do not
--- get these parameters and keep the setting of the server, so their COMMIT waits for the disk.
+-- which the pg module keeps when it opens a lost connection again: `options='-c
+-- synchronous_commit=off'` when the database settings leave out `async_commit` or set it to
+-- true, and nil when they set it to false. Any other value counts as false and is named in a line
+-- of the console.
+--
+-- A commit on the primary connection then returns before PostgreSQL has written it to disk,
+-- which PostgreSQL does within three times its `wal_writer_delay`, 0.6 seconds by default. This
+-- covers every statement of the primary connection: plain saves, the batch of the items storage,
+-- which also writes the item side of a purchase or a trade, and migrations. Only what a
+-- transaction of ActiveRecord.transaction writes runs on a connection of the pool
+-- (#open_connection), which does not get these parameters and keeps the setting of the server, so
+-- that its COMMIT waits for the disk.
+--
+-- A crash of PostgreSQL or of its machine loses the commits of the primary connection from that
+-- last stretch, and the database itself comes back consistent, as if they had been rolled back. A
+-- crash or a restart of the game server loses nothing that has been committed. While the game
+-- server keeps running after such a crash, a lost update stays lost until its column changes
+-- again; a lost insert is gone for good, as the later saves of the record update a row that is
+-- not there and report success; a lost delete comes back; and PostgreSQL can hand out the ids of
+-- lost inserts again, so that the records still in memory write over the rows that get them.
+-- Restarting the game server after a crash of PostgreSQL or of its machine avoids all of it.
 -- @param config [Map database settings]
--- @return [String the connection parameters, or nil when async_commit is false]
+-- @return [String the connection parameters, or nil when async_commit is not nil or true]
 function ActiveRecord.Adapters.Pg:primary_connection_parameters(config)
-  return config.async_commit != false ? "options='-c synchronous_commit=off'" : nil
+  local async_commit = config.async_commit
+
+  if async_commit == nil or async_commit == true then
+    return "options='-c synchronous_commit=off'"
+  end
+
+  if async_commit != false then
+    local shown = isstring(async_commit) ? '"'..async_commit..'"' : tostring(async_commit)
+
+    ErrorNoHalt('ActiveRecord - async_commit in the database settings is '..shown..' ('..type(async_commit)
+      ..'), but it takes true or false (also yes/no or on/off, without quotes): the primary connection '
+      ..'waits for the disk.\n')
+  end
 end
 
 --- Connects to a PostgreSQL server through the 'pg' module and sets the connection
