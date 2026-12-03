@@ -2,7 +2,7 @@
 # checkout of Flux as its "flux" package, both mounted into the container, so that
 # changes to the code are picked up by the Lua refresh of the running server.
 #
-# "fpkg server up" in the project checkout runs this file as well: it finds this
+# "fpkg dev up" in the project checkout runs this file as well: it finds this
 # checkout through the "flux" package of the project, mounts every other package
 # of the project from where it resolves on the host, keeps SQLite in a volume of
 # its own, runs an image built from this checkout and each stack as a Compose
