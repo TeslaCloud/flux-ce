@@ -85,11 +85,11 @@ function ActiveRecord.Transaction.remember(record)
   transaction.records[#transaction.records + 1] = record
 end
 
---- Gives the objects that a transaction has written or deleted the state they had before it.
--- @param transaction [ActiveRecord::Transaction]
-local function restore_records(transaction)
-  for _, record in ipairs(transaction.records) do
-    local state = transaction.record_states[record]
+--- Gives the objects that the transaction has written or deleted the state they had before it
+-- (see ActiveRecord::Transaction.remember).
+function ActiveRecord.Transaction:restore_records()
+  for _, record in ipairs(self.records) do
+    local state = self.record_states[record]
 
     record.id = state.id
     record.fetched = state.fetched
@@ -139,7 +139,7 @@ local function doubt(transaction, error_text)
     end
   end
 
-  restore_records(transaction)
+  transaction:restore_records()
 
   for _, record in ipairs(transaction.records) do
     if record.id != nil then
@@ -301,18 +301,20 @@ function ActiveRecord.Transaction.wait_for_pending(table_name, record_id)
 end
 
 --- Begins a transaction on the connection checked out of the pool: sends BEGIN, and once more
--- when it fails and the connection can run queries again afterwards, as one lost while it was
--- idle can, which the adapter opens again (see
--- ActiveRecord::Adapters::Abstract#verify_connection), then sets the limits of the transaction
--- and keeps the token that settles it (see
--- ActiveRecord::Adapters::Abstract#configure_transaction). The error of the first BEGIN on
--- a connection of the pool is not printed; the transaction fails with it when the connection
--- cannot run queries anymore.
+-- when it fails, on the same connection when it can run queries again, or on another one that
+-- takes the place of one that the database has closed, as it closes one left idle for too long
+-- (see ActiveRecord::Adapters::Abstract#recover_connection); the connection that the transaction
+-- runs on is kept in its `connection` field and in the context of the adapter, and the field is
+-- emptied when the failed one has been closed without another one. Then sets the limits of the
+-- transaction and keeps the token that settles it (see
+-- ActiveRecord::Adapters::Abstract#configure_transaction). The error of the first BEGIN on a
+-- connection of the pool is not printed; the transaction fails with it when no connection can
+-- run queries.
 -- @param adapter [ActiveRecord::Adapters::Abstract]
 -- @param transaction [ActiveRecord::Transaction]
--- @param connection=nil [Any the connection checked out of the pool]
 -- @return [String the error text when the transaction could not be begun, nil otherwise]
-local function begin_transaction(adapter, transaction, connection)
+local function begin_transaction(adapter, transaction)
+  local connection = transaction.connection
   local error_text = nil
   local on_error = function(begin_error) error_text = begin_error end
   local on_first_error = function(begin_error) error_text = begin_error end
@@ -323,10 +325,20 @@ local function begin_transaction(adapter, transaction, connection)
 
   adapter:begin_db_transaction(nil, on_first_error)
 
-  if error_text != nil and connection != nil and adapter:verify_connection(connection) then
-    error_text = nil
+  if error_text != nil and connection != nil then
+    connection = adapter:recover_connection(connection)
+    transaction.connection = connection
 
-    adapter:begin_db_transaction(nil, on_error)
+    local context = adapter:get_context()
+
+    context.connection = connection
+    adapter:set_context(context)
+
+    if connection != nil then
+      error_text = nil
+
+      adapter:begin_db_transaction(nil, on_error)
+    end
   end
 
   if error_text != nil or connection == nil then
@@ -388,16 +400,17 @@ end
 -- @param adapter [ActiveRecord::Adapters::Abstract]
 -- @param transaction [ActiveRecord::Transaction]
 -- @param body [Function]
--- @param connection=nil [Any the connection checked out of the pool]
 -- @param failure=nil [String why the transaction cannot begin]
 -- @return [String the error text, nil once committed; String how it ended]
-local function run_transaction(adapter, transaction, body, connection, failure)
+local function run_transaction(adapter, transaction, body, failure)
   local begun = false
 
   if failure == nil then
-    failure = begin_transaction(adapter, transaction, connection)
+    failure = begin_transaction(adapter, transaction)
     begun = failure == nil
   end
+
+  local connection = transaction.connection
 
   local watch = adapter:watch_queries()
 
@@ -530,7 +543,12 @@ end
 --   database is asked whether it was committed (`txid_status` on PostgreSQL; on MySQL the row of
 --   the connection in `ar_commit_markers`, which every transaction on the pool writes; see
 --   `ActiveRecord::Adapters::Abstract#settle_transaction`). The commit or rollback callbacks then
---   run as above. This holds the server for at most about twice the transaction timeout more.
+--   run as above. With T the transaction timeout and C the checkout timeout, this holds the
+--   server after the failed COMMIT for at most C plus 3(T + 1) seconds on PostgreSQL, plus the
+--   time that the resolver takes, and C + 4T + 3 seconds on MySQL, 11 and 13 seconds by default:
+--   the opening of another connection, its setup, the end of the session and the question each
+--   wait until their own limit. An attempt that fails makes the pool back off for twice as
+--   long as before, from 2 up to 60 seconds, and the next attempt waits until the back-off ends.
 -- - When the database cannot be reached to learn it, nothing is written: the objects get their
 --   state from before the transaction and the rollback callbacks run, with an error that starts
 --   with 'ActiveRecord - The outcome of the commit is unknown', and the console names the rows
@@ -551,7 +569,13 @@ end
 -- on the table took 290 to 375 ms and 11 to 15 ms. A wait that runs out held the server for 2.0
 -- seconds, a statement that got no answer for 3.0 seconds on MariaDB and 3.4 seconds on
 -- PostgreSQL, and the opening of a connection to a database that did not answer for 2.0 seconds,
--- or for as long as the resolver takes when the name of the host cannot be resolved.
+-- or for as long as the resolver takes when the name of the host cannot be resolved, 3.7 to 4.0
+-- seconds. A COMMIT whose answer the network lost was given up after 3.0 seconds on MariaDB and
+-- 3.1 on PostgreSQL, and its outcome learned in about 12 ms when the database answered; while it
+-- did not, each attempt to learn it took as long as an opening that fails, 2.0 seconds on
+-- MariaDB and 3.7 to 4.0 on PostgreSQL, so that the transaction held the server for 5.0 seconds
+-- on MariaDB. On PostgreSQL, one attempt fell in each of the next two 10-second windows, and
+-- then in fewer and fewer of them as the pool backed off longer.
 --
 -- A transaction opened inside the function, or inside a callback of one of its statements,
 -- joins the open one: its function runs at once, its callbacks run on the outcome of the open
@@ -617,7 +641,11 @@ function ActiveRecord.Base:transaction(body)
 
   current_transaction = transaction
 
-  local success, error_text, outcome = pcall(run_transaction, adapter, transaction, body, connection, failure)
+  transaction.connection = connection
+
+  local success, error_text, outcome = pcall(run_transaction, adapter, transaction, body, failure)
+
+  connection = transaction.connection
 
   current_transaction = nil
 
@@ -669,7 +697,7 @@ function ActiveRecord.Base:transaction(body)
 
       doubt(transaction, error_text)
     else
-      restore_records(transaction)
+      transaction:restore_records()
     end
 
     run_callbacks(transaction.rollback_callbacks, error_text)

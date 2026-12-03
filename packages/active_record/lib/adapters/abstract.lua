@@ -356,8 +356,9 @@ end
 -- (see #commit_outcome). Gives up when no connection can be checked out, and after the
 -- transaction timeout on each statement. While the pool backs off (see #mark_unreachable), it
 -- gives up at once, unless it is told to try anyway, as it is right after the transaction has
--- ended, when the back-off may come from that very transaction; a connection that it cannot
--- check out then leaves the back-off as it was, and a transaction that it settles ends it.
+-- ended, when the back-off may come from that very transaction; an attempt that fails then puts
+-- the back-off back unless the failure has made the pool back off longer (see #restore_backoff),
+-- and a transaction that it settles ends it.
 -- ```
 -- local outcome = adapter:settle_transaction(transaction.token, true, true)
 -- ```
@@ -379,7 +380,7 @@ function ActiveRecord.Adapters.Abstract:settle_transaction(token, committing, fo
   local helper = self:checkout_connection()
 
   if helper == nil then
-    self._pool_backoff, self._unreachable_until = backoff, unreachable_until
+    self:restore_backoff(backoff, unreachable_until)
 
     return
   end
@@ -407,7 +408,7 @@ function ActiveRecord.Adapters.Abstract:settle_transaction(token, committing, fo
   end
 
   if outcome == nil then
-    self._pool_backoff, self._unreachable_until = backoff, unreachable_until
+    self:restore_backoff(backoff, unreachable_until)
   else
     self:mark_reachable()
   end
@@ -419,6 +420,18 @@ function ActiveRecord.Adapters.Abstract:settle_transaction(token, committing, fo
   end
 
   return outcome
+end
+
+--- @warning [Internal]
+-- Puts back the back-off of the pool that #settle_transaction has lifted to try anyway, unless
+-- the pool backs off longer by then, as after a failed attempt (see #mark_unreachable): the
+-- step and the end of the back-off are each the larger of the two, so that a back-off that had
+-- ended stays ended and one that the attempt has set is kept.
+-- @param backoff [Number the step of the back-off before the attempt, in seconds]
+-- @param unreachable_until [Number the SysTime at which the back-off before the attempt ends]
+function ActiveRecord.Adapters.Abstract:restore_backoff(backoff, unreachable_until)
+  self._pool_backoff = math.max(self._pool_backoff, backoff)
+  self._unreachable_until = math.max(self._unreachable_until, unreachable_until)
 end
 
 --- Checks whether the adapter keeps a pool of connections for transactions.
@@ -448,13 +461,14 @@ function ActiveRecord.Adapters.Abstract:connection_ready(_connection, _deadline)
   return true
 end
 
---- Checks whether a connection of the pool can still run queries after a transaction on it has
+--- Checks whether a connection of the pool can still run queries after a statement on it has
 -- failed, which the adapters find out with a query of their own; the abstract adapter assumes
 -- that it can.
 -- @param _connection [Any]
--- @return [Boolean]
+-- @return [Boolean whether it can, Boolean whether the database answered the query, as it does
+--   on a connection that it has closed]
 function ActiveRecord.Adapters.Abstract:connection_usable(_connection)
-  return true
+  return true, true
 end
 
 --- Checks a connection out of the pool for a transaction, which runs its queries on it until
@@ -505,20 +519,53 @@ function ActiveRecord.Adapters.Abstract:checkout_connection()
 end
 
 --- Checks whether a connection of the pool can run queries after something on it has failed (see
--- #connection_usable), and makes the pool back off when it cannot. Says no at once while the pool
--- backs off and for a connection that has been given up on (see #mark_lost).
+-- #connection_usable), and makes the pool back off when it cannot because the database did not
+-- answer. Says no at once while the pool backs off and for a connection that has been given up
+-- on (see #mark_lost).
 -- @param connection [Any]
--- @return [Boolean]
+-- @return [Boolean whether it can, Boolean whether the database answered]
 function ActiveRecord.Adapters.Abstract:verify_connection(connection)
-  if SysTime() < self._unreachable_until or self._lost_connections[connection] then return false end
+  if SysTime() < self._unreachable_until or self._lost_connections[connection] then return false, false end
 
-  if self:connection_usable(connection) then
-    return true
+  local usable, answered = self:connection_usable(connection)
+
+  if usable then
+    return true, true
   end
 
-  self:mark_unreachable()
+  if !answered then
+    self:mark_unreachable()
+  end
 
-  return false
+  return false, answered == true
+end
+
+--- Gives a connection of the pool that can run queries in place of one on which BEGIN has
+-- failed: the same one when it still can (see #verify_connection), and otherwise, when the
+-- database has answered, as it does on a connection that it has closed, another one checked out
+-- in its place (see #checkout_connection), after the failed one has been closed. The idle
+-- connections taken in its place are checked the same way and closed when they cannot run
+-- queries either, as after the database has restarted, until one can or a connection is opened.
+-- Gives nothing when the database did not answer.
+-- @param connection [Any]
+-- @return [Any the connection to run the transaction on; nil when there is none]
+function ActiveRecord.Adapters.Abstract:recover_connection(connection)
+  local usable, answered = self:verify_connection(connection)
+
+  while !usable do
+    self:discard_connection(connection)
+
+    if !answered then return end
+    if #self._idle_connections == 0 then return self:checkout_connection() end
+
+    connection = self:checkout_connection()
+
+    if connection == nil then return end
+
+    usable, answered = self:verify_connection(connection)
+  end
+
+  return connection
 end
 
 --- Makes the pool back off after the database could not be reached: transactions fail at once

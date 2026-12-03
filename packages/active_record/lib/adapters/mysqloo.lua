@@ -171,8 +171,9 @@ end
 
 --- Seconds that a connection of the pool may stay idle on the server, inside of a transaction or
 -- not, before the server closes it, so that a session that the server has given up on keeps no
--- locks for longer. An idle connection closed that way is opened again by the next transaction
--- (see #connection_usable).
+-- locks for longer. The connections that wait in the pool are kept alive with the primary one
+-- (see #connect); the next transaction replaces one that is closed anyway (see
+-- ActiveRecord::Adapters::Abstract#recover_connection).
 -- @return [Number]
 ActiveRecord.Adapters.Mysqloo.pool_wait_timeout = 60
 
@@ -218,8 +219,12 @@ end
 -- and for a table lock for at most the transaction timeout (see
 -- ActiveRecord::Adapters::Abstract#configure_pool), rounded up to whole seconds, on MariaDB
 -- each of its statements runs for at most that long, and the session is closed after
--- #pool_wait_timeout idle seconds. Reads the id of the session, which #end_session ends, gives
--- the connection the key of its row of commit markers, and creates their table the first time.
+-- #pool_wait_timeout idle seconds. Reads the id of the session, which #end_session ends, and
+-- creates the table of the commit markers the first time. The first session of a connection
+-- gives it the key of its row of commit markers, made of the id of the session and the time of
+-- the database, which no other session of the database has had, even one of another server that
+-- shares it, since the database gives every session that it runs at once another id and starts
+-- counting them again only when it restarts; a row that is left with that key is deleted.
 -- @param connection [Any a connected database object of MySQLOO]
 -- @return [Boolean whether the session could be set up]
 function ActiveRecord.Adapters.Mysqloo:prepare_connection(connection)
@@ -236,8 +241,9 @@ function ActiveRecord.Adapters.Mysqloo:prepare_connection(connection)
 
   if !run_within(connection, limits, deadline) then return false end
 
-  local success, rows = run_within(connection, 'SELECT CONNECTION_ID() AS id', deadline)
-  local session = success and istable(rows[1]) and tonumber(rows[1].id)
+  local success, rows = run_within(connection, 'SELECT CONNECTION_ID() AS id, UNIX_TIMESTAMP() AS now', deadline)
+  local row = success and rows[1]
+  local session = istable(row) and tonumber(row.id)
 
   if !session then return false end
 
@@ -247,10 +253,17 @@ function ActiveRecord.Adapters.Mysqloo:prepare_connection(connection)
     if !self._marker_table_ready then return false end
   end
 
+  if !self._markers[connection] then
+    local key = string.format('%x-%x', session, tonumber(row.now) or 0)
+
+    if !run_within(connection, 'DELETE FROM '..self.marker_table..' WHERE marker = '..self:quote(key), deadline) then
+      return false
+    end
+
+    self._markers[connection] = { key = key, sequence = 0 }
+  end
+
   self._sessions[connection] = session
-  self._markers[connection] = self._markers[connection]
-    or { key = string.format('%08x%08x%08x', math.random(0, 0x7FFF_FFFF), math.random(0, 0x7FFF_FFFF), os.time()),
-      sequence = 0 }
 
   return true
 end
@@ -291,20 +304,18 @@ function ActiveRecord.Adapters.Mysqloo:close_connection(connection)
 end
 
 --- Checks whether a connection of the pool still runs queries, with a `SELECT 1` that it waits
--- for until the transaction timeout and a second more. When the server answers it with an error,
--- as it does on a connection that it has closed, the connection is made again with the ping of
--- MySQLOO, which waits for as long as the connection takes and is therefore only used right
--- after the server has answered, with a session that has no transaction open, which it sets up
--- again (see #prepare_connection).
+-- for until the transaction timeout and a second more. A connection that the server has closed
+-- is not opened again: the ping of MySQLOO would open it, but it would also make the connection
+-- open itself again on its own from then on, with a session that has neither the limits of the
+-- pool (see #prepare_connection) nor the id that ends it, and the next transaction takes another
+-- connection in its place instead (see
+-- ActiveRecord::Adapters::Abstract#recover_connection).
 -- @param connection [Any a database object of MySQLOO]
--- @return [Boolean]
+-- @return [Boolean whether it runs queries, Boolean whether the server answered the query]
 function ActiveRecord.Adapters.Mysqloo:connection_usable(connection)
   local success, _rows, finished = run_within(connection, 'SELECT 1', SysTime() + self:transaction_timeout() + 1)
 
-  if success then return true end
-  if !finished then return false end
-
-  return connection:ping() == true and self:prepare_connection(connection)
+  return success, finished == true
 end
 
 --- Writes the number of the transaction that has just begun on a connection of the pool into the
@@ -388,11 +399,12 @@ function ActiveRecord.Adapters.Mysqloo:forget_session(token)
 end
 
 --- Connects to a MySQL server through MySQLOO and sends it an asynchronous query every 30
--- seconds to keep the connection alive; the ping of MySQLOO would hold the server for as long as
--- the database does not answer. Reports a failed connection with #connection_failed. The
--- pending queries are counted from zero again, since those started on a connection that has
--- failed never run. The settings are kept for the connections of the pool (see
--- ActiveRecord::Adapters::Abstract#configure_pool).
+-- seconds to keep the connection alive, and one on every connection that waits in the pool,
+-- which the server would otherwise close after #pool_wait_timeout seconds; the ping of MySQLOO
+-- would hold the server for as long as the database does not answer. Reports a failed
+-- connection with #connection_failed. The pending queries are counted from zero again, since
+-- those started on a connection that has failed never run. The settings are kept for the
+-- connections of the pool (see ActiveRecord::Adapters::Abstract#configure_pool).
 -- @param config [Map database settings: host, user, password, database, port (3306 if
 --   omitted), socket, flags, pool, checkout_timeout and transaction_timeout]
 -- @param on_connected=nil [Function called with the adapter once the connection is ready]
@@ -462,6 +474,10 @@ function ActiveRecord.Adapters.Mysqloo:connect(config, on_connected, on_failed)
     timer.Create('Mysqloo#keep_alive', 30, 0, function()
       if self.connection then
         self.connection:query('SELECT 1;'):start()
+      end
+
+      for _, connection in ipairs(self._idle_connections) do
+        connection:query('SELECT 1;'):start()
       end
     end)
   else
