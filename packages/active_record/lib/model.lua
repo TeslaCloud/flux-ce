@@ -1,7 +1,7 @@
 --- Registry of the model classes. Every class that extends `ActiveRecord::Base` is added
--- to it automatically. Whenever the schema is restored or changed by migrations,
--- `populate` hands each model the schema of its table and gives it a `find_by_<column>`
--- shortcut for every column.
+-- to it automatically. `populate` hands each model the schema of its table and gives it a
+-- `find_by_<column>` shortcut for every column; it runs when the stored schema has been read at
+-- startup, after migrations have run and after `db/schema.lua` has been loaded.
 
 class 'ActiveRecord::Model'
 
@@ -21,8 +21,12 @@ function ActiveRecord.Model:all()
   return self.models
 end
 
---- Adds a find_by_<column> shortcut for ActiveRecord::Base#find_by to a model class. The
--- callback of the shortcut receives the object that was found, or nil when nothing was found.
+--- Adds a find_by_<column> shortcut for ActiveRecord::Base#find_by to a model class:
+-- `Model:find_by_<column>(value, callback)` is `Model:find_by(column, value, callback)`, a
+-- query for the first row whose column holds the value, which runs with
+-- ActiveRecord::Base#load like any other. The callback receives the object that was found, or
+-- nil when nothing was found; without it the query object is returned for
+-- ActiveRecord::Base#expect or #get.
 -- ```
 -- ActiveRecord.Model:generate_helpers(User, 'steam_id', 'string')
 --
@@ -36,7 +40,12 @@ function ActiveRecord.Model:generate_helpers(model, column, _type)
 end
 
 --- Hands the restored schema to every registered model and generates the
--- find_by_<column> helpers for its columns.
+-- find_by_<column> helpers for its columns. A model whose table is not in the schema yet is
+-- left as it is: it has no find_by_<column> shortcut, calling one is an error about a nil
+-- method, and ActiveRecord::Base#find_by and ActiveRecord::Base#where work as with any table.
+-- The same holds for a model class that is defined after the last call, which includes every
+-- model after a code refresh, until it is called again; a shortcut of a column that has been
+-- removed or renamed stays until the class is defined again.
 -- @return [ActiveRecord::Model(self)]
 function ActiveRecord.Model:populate()
   for _, model in pairs(self.models) do
