@@ -2,6 +2,13 @@
 # checkout of Flux as its "flux" package, both mounted into the container, so that
 # changes to the code are picked up by the Lua refresh of the running server.
 #
+# "fpkg server up" in the project checkout runs this file as well: it finds this
+# checkout through the "flux" package of the project, mounts every other package
+# of the project from where it resolves on the host, keeps SQLite in a volume of
+# its own, runs an image built from this checkout and each stack as a Compose
+# project of its own on its own port, then waits for Flux and reports the Lua
+# errors of the boot. The rest of this comment is about running the file by hand.
+#
 #   docker compose up                       SQLite, kept in docker/sqlite/sv.db
 #   docker compose --profile postgres up    PostgreSQL
 #   docker compose --profile mariadb up     MariaDB
