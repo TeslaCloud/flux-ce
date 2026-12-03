@@ -227,8 +227,21 @@ local function check_preloads(model, tree)
   end
 end
 
+--- @ignore
+-- Raises an error at the caller of a query method that has been given a condition map without
+-- a key, as a map whose every value is nil is.
+local function check_conditions(conditions, method)
+  if istable(conditions) and next(conditions) == nil then
+    error('ActiveRecord - '..method..' was given an empty condition map: a key whose value is nil is not part '
+      ..'of the map, so it leaves no condition; ActiveRecord.null stands for IS NULL', 3)
+  end
+end
+
 --- Specifies a WHERE condition in the query.
--- The values are passed to the database as bind parameters, so they need no escaping.
+-- The values are passed to the database as bind parameters, so they need no escaping. A key whose
+-- value is nil is not part of a condition map: a map without any other key raises an error, and
+-- one with other keys leaves that column out of the condition, which cannot be noticed; give
+-- ActiveRecord.null for IS NULL.
 -- ```
 -- Object:where('column', 'value')
 -- Object:where('column > ?', 100)
@@ -241,6 +254,8 @@ end
 --   IS NULL), or the values that replace the ? placeholders]
 -- @return [ActiveRecord::Base query object]
 function ActiveRecord.Base:where(condition, ...)
+  check_conditions(condition, 'where')
+
   local arg_count = select('#', ...)
   local args = { ... }
   local query_str = ''
@@ -285,7 +300,10 @@ function ActiveRecord.Base:where(condition, ...)
 end
 
 --- Specifies a WHERE NOT condition in the query.
--- Works exactly the same as #where, except that it does the opposite.
+-- Works exactly the same as #where, except that it does the opposite. A key whose value is nil is
+-- not part of a condition map: a map without any other key raises an error, and one with other
+-- keys leaves that column out of the condition, which cannot be noticed; give ActiveRecord.null
+-- for IS NOT NULL.
 -- ```
 -- Object:where_not('column', 'value')
 -- Object:where_not('column > ?', 100)
@@ -298,6 +316,8 @@ end
 --   IS NOT NULL), or the values that replace the ? placeholders]
 -- @return [ActiveRecord::Base query object]
 function ActiveRecord.Base:where_not(condition, ...)
+  check_conditions(condition, 'where_not')
+
   local arg_count = select('#', ...)
   local args = { ... }
   local query_str = ''
@@ -915,7 +935,8 @@ end
 -- UPDATE and without loading any object, running callbacks or validations. `updated_at` is
 -- only changed when it is among the columns given. A column given ActiveRecord.null becomes
 -- NULL. Objects that are loaded already keep their values. Without conditions every row is
--- changed.
+-- changed; a condition map whose values are all nil raises an error in #where instead of
+-- leaving the query without conditions.
 -- ```
 -- User:where('steam_id', steam_id):update_all({ role = 'admin' }, function(count) ... end)
 -- ```
@@ -960,7 +981,8 @@ end
 
 --- Deletes every row that the conditions of the query match, with a single DELETE and
 -- without loading any object or running their callbacks. Without conditions every row is
--- deleted.
+-- deleted; a condition map whose values are all nil raises an error in #where instead of
+-- leaving the query without conditions.
 -- ```
 -- CharacterPermission:where('character_id', id):delete_all()
 -- ```
@@ -1431,7 +1453,9 @@ end
 -- them. Another server of the database can create the same object between the query and the
 -- insert, see #create_or_find_by. An object that fails its validations is handed to the
 -- callback unsaved, without an id; inside of a transaction, that fails the transaction (see
--- #save).
+-- #save). A key whose value is nil is not part of the map: a map without any other key raises an
+-- error, and one with other keys leaves that column out of the query, which cannot be noticed;
+-- give ActiveRecord.null for IS NULL.
 -- ```
 -- Whitelist:find_or_create_by({ user_id = id, faction_id = faction }, function(whitelist) ... end)
 -- ```
@@ -1441,6 +1465,8 @@ end
 --   fails]
 -- @return [ActiveRecord::Base(self)]
 function ActiveRecord.Base:find_or_create_by(attributes, callback, error_callback)
+  check_conditions(attributes, 'find_or_create_by')
+
   self:where(attributes):expect(function(found)
     if found then
       return report_record(callback, found)
@@ -1464,7 +1490,9 @@ end
 -- unique index leaves the transaction as it was, while any other failure of the insert, and a
 -- failure of what the callbacks of the object save along with it, fails the transaction. An
 -- object that fails its validations is handed to the callback unsaved, without an id, and fails
--- the transaction that is open (see #save).
+-- the transaction that is open (see #save). A key whose value is nil is not part of the map: a
+-- map without any other key raises an error, and one with other keys leaves that column out of
+-- the query, which cannot be noticed; give ActiveRecord.null for IS NULL.
 -- ```
 -- Recognize:create_or_find_by({ character_id = id, target_id = target }, function(record) ... end)
 -- ```
@@ -1474,6 +1502,8 @@ end
 --   reason than a unique index, or the query fails]
 -- @return [ActiveRecord::Base(self)]
 function ActiveRecord.Base:create_or_find_by(attributes, callback, error_callback)
+  check_conditions(attributes, 'create_or_find_by')
+
   local adapter = ActiveRecord.adapter
 
   local function created(record, success, error_text, invalid)
