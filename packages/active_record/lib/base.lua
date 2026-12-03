@@ -85,11 +85,15 @@ end
 -- and its table name is determined based on the class name.
 -- Make sure you create a table that is named as a lowercase plural
 -- of the class name, or else this will fail!
--- @param new_class [ActiveRecord::Base the newly created model class]
+-- A model whose table is in the schema already, as every model is when a code refresh defines it
+-- again, gets its schema and its find_by_<column> helpers at once (see
+-- ActiveRecord::Model#populate_model).
+-- @param new_class [ActiveRecord::Base the model class that is being created]
 function ActiveRecord.Base:class_extended(new_class)
   new_class.table_name = ActiveRecord.Inflector:pluralize(new_class.class_name:underscore())
 
   ActiveRecord.Model:add(new_class)
+  ActiveRecord.Model:populate_model(new_class)
 end
 
 --- Returns the database schema, or attempts to get it from the global schema
