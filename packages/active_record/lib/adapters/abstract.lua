@@ -353,12 +353,12 @@ end
 -- which never waits behind the statements of the primary connection: ends the session of the
 -- transaction (see #end_session), so that a COMMIT that may still be pending cannot land anymore,
 -- and then, for a transaction whose COMMIT was sent, asks the database whether it was committed
--- (see #commit_outcome). Gives up when no connection can be checked out, and after the
--- transaction timeout on each statement. While the pool backs off (see #mark_unreachable), it
--- gives up at once, unless it is told to try anyway, as it is right after the transaction has
--- ended, when the back-off may come from that very transaction; an attempt that fails then puts
--- the back-off back unless the failure has made the pool back off longer (see #restore_backoff),
--- and a transaction that it settles ends it.
+-- (see #commit_outcome). Gives up when no connection that can run queries can be checked out (see
+-- #checkout_verified_connection), and after the transaction timeout on each statement. While the
+-- pool backs off (see #mark_unreachable), it gives up at once, unless it is told to try anyway,
+-- as it is right after the transaction has ended, when the back-off may come from that very
+-- transaction; an attempt that fails then puts the back-off back unless the failure has made the
+-- pool back off longer (see #restore_backoff), and a transaction that it settles ends it.
 -- ```
 -- local outcome = adapter:settle_transaction(transaction.token, true, true)
 -- ```
@@ -377,7 +377,7 @@ function ActiveRecord.Adapters.Abstract:settle_transaction(token, committing, fo
     self._unreachable_until = 0
   end
 
-  local helper = self:checkout_connection()
+  local helper = self:checkout_verified_connection()
 
   if helper == nil then
     self:restore_backoff(backoff, unreachable_until)
@@ -540,20 +540,26 @@ function ActiveRecord.Adapters.Abstract:verify_connection(connection)
   return false, answered == true
 end
 
---- Gives a connection of the pool that can run queries in place of one on which BEGIN has
--- failed: the same one when it still can (see #verify_connection), and otherwise, when the
--- database has answered, as it does on a connection that it has closed, another one checked out
--- in its place (see #checkout_connection), after the failed one has been closed. The idle
--- connections taken in its place are checked the same way and closed when they cannot run
--- queries either, as after the database has restarted, until one can or a connection is opened.
--- Gives nothing when the database did not answer.
--- @param connection [Any]
--- @return [Any the connection to run the transaction on; nil when there is none]
-function ActiveRecord.Adapters.Abstract:recover_connection(connection)
-  local usable, answered = self:verify_connection(connection)
+--- Checks a connection of the pool out that can run queries, for a transaction or for the
+-- settlement of one: the connection given, on which a statement has failed, when it still can
+-- (see #verify_connection), and otherwise an idle one that can or one that is opened for it (see
+-- #checkout_connection). A connection that cannot run queries while the database answers, as one
+-- that the database has closed, is closed and the next one is tried, so that the connections
+-- that a restart or a failover of the database has closed do not fail the transaction. Gives
+-- nothing when the database did not answer.
+-- @param connection=nil [Any a connection checked out already on which a statement has failed]
+-- @return [Any the connection; nil when there is none]
+function ActiveRecord.Adapters.Abstract:checkout_verified_connection(connection)
+  local usable, answered = false, true
+
+  if connection != nil then
+    usable, answered = self:verify_connection(connection)
+  end
 
   while !usable do
-    self:discard_connection(connection)
+    if connection != nil then
+      self:discard_connection(connection)
+    end
 
     if !answered then return end
     if #self._idle_connections == 0 then return self:checkout_connection() end

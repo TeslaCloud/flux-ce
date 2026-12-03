@@ -178,18 +178,22 @@ function ActiveRecord.Adapters.Pg:close_connection(connection)
 end
 
 --- Checks whether a connection of the pool still runs queries, with a synchronous `SELECT 1`. A
--- connection that the server has lost runs it on another connection, which the pg module opens;
--- a query that fails counts as one that the server did not answer.
+-- query that fails within the transaction timeout has been answered, by a server that has closed
+-- the connection or by its machine, since one that the network does not deliver fails only after
+-- the transaction timeout and a second more (see #open_connection).
 -- @param connection [Any a connection of the pg module]
--- @return [Boolean whether it runs queries, Boolean the same]
+-- @return [Boolean whether it runs queries, Boolean whether the query was answered]
 function ActiveRecord.Adapters.Pg:connection_usable(connection)
   local query_obj = connection:query('SELECT 1;')
+  local started = SysTime()
 
   query_obj:set_sync(true)
 
-  local usable = query_obj:run() == true
+  if query_obj:run() == true then
+    return true, true
+  end
 
-  return usable, usable
+  return false, SysTime() - started < self:transaction_timeout()
 end
 
 --- Connects to a PostgreSQL server through the 'pg' module and sets the connection

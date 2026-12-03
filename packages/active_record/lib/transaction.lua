@@ -300,16 +300,16 @@ function ActiveRecord.Transaction.wait_for_pending(table_name, record_id)
   end
 end
 
---- Begins a transaction on the connection checked out of the pool: sends BEGIN, and once more
--- when it fails, on the same connection when it can run queries again, or on another one that
--- takes the place of one that the database has closed, as it closes one left idle for too long
--- (see ActiveRecord::Adapters::Abstract#recover_connection); the connection that the transaction
--- runs on is kept in its `connection` field and in the context of the adapter, and the field is
--- emptied when the failed one has been closed without another one. Then sets the limits of the
--- transaction and keeps the token that settles it (see
+--- Begins a transaction on the connection checked out of the pool: sends BEGIN, and once more when
+-- it fails, on the same connection when it can run queries again, or on another one that takes
+-- the place of one that the database has closed, as it closes one left idle for too long (see
+-- ActiveRecord::Adapters::Abstract#checkout_verified_connection); the connection that the
+-- transaction runs on is kept in its `connection` field and in the context of the adapter, and
+-- the field is emptied when the failed one has been closed without another one. Then sets the
+-- limits of the transaction and keeps the token that settles it (see
 -- ActiveRecord::Adapters::Abstract#configure_transaction). The error of the first BEGIN on a
--- connection of the pool is not printed; the transaction fails with it when no connection can
--- run queries.
+-- connection of the pool is not printed; the transaction fails with it when no connection can run
+-- queries.
 -- @param adapter [ActiveRecord::Adapters::Abstract]
 -- @param transaction [ActiveRecord::Transaction]
 -- @return [String the error text when the transaction could not be begun, nil otherwise]
@@ -326,7 +326,7 @@ local function begin_transaction(adapter, transaction)
   adapter:begin_db_transaction(nil, on_first_error)
 
   if error_text != nil and connection != nil then
-    connection = adapter:recover_connection(connection)
+    connection = adapter:checkout_verified_connection(connection)
     transaction.connection = connection
 
     local context = adapter:get_context()
