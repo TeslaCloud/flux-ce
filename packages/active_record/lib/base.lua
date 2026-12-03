@@ -1567,8 +1567,8 @@ end
 -- Remembers the values of the columns of the object as the ones in its row, in the form in which
 -- they are written to the database (see ActiveRecord.type_to_db), so that #save can tell which of
 -- them have been changed since, a table changed in place included. These are the values that
--- the database has confirmed; while statements of #save are pending, the values that they send
--- are compared with instead.
+-- the database has confirmed; #save compares with them and with the values of its updates that
+-- are pending.
 function ActiveRecord.Base:_remember_attributes()
   local type_to_db = ActiveRecord.type_to_db
   local saved = {}
@@ -1581,57 +1581,62 @@ function ActiveRecord.Base:_remember_attributes()
 end
 
 --- @ignore
--- Stands for the value of a column that a failed statement has left unknown, which differs from
--- every value that a column can be written with.
+-- Stands for the value of a column that no statement has confirmed, which differs from every
+-- value that a column can be written with.
 local unknown_value = {}
 
 --- @ignore
--- Checks whether a column of the object would write another value than the one that its row
--- holds once the statements sent for it have run: the values of the last statement sent while
--- any is pending, else those last read from or confirmed for its row. Every column of an object
--- whose row is not known counts as changed.
-local function attribute_changed(record, column, value)
-  local saved = record._sent_attributes or record._saved_attributes
+-- Gives the values that the row of the object holds once the updates of it that are pending have
+-- run, which #save compares with: those last read from or confirmed for its row, and, for each
+-- column that a pending update writes, the value of the last one that writes it. The columns of an
+-- object whose row is not known are unknown, apart from those that a pending update writes. Nil
+-- when the row is not known and nothing is pending.
+-- @return [Map/Nil]
+local function compared_attributes(record)
+  local saved = record._saved_attributes
+  local writes = record._pending_writes
 
-  return !saved or saved[column] != value
+  if !writes then return saved end
+
+  local compared = {}
+
+  if saved then
+    for column, value in pairs(saved) do
+      compared[column] = value
+    end
+  else
+    for column in pairs(writes[1].written) do
+      compared[column] = unknown_value
+    end
+  end
+
+  for _, write in ipairs(writes) do
+    for column in pairs(write.columns) do
+      compared[column] = write.written[column]
+    end
+  end
+
+  return compared
 end
 
 --- @ignore
 -- Records an update of the object that is about to be sent, with the values of every column in
--- the form in which they are written and the set of the columns that it writes; those values are
--- what the row holds once it has run, and what the next save compares with until then.
-local function send_write(record, written, columns)
+-- the form in which they are written and the set of the columns that it writes.
+local function send_write(record, written, columns, full)
   local writes = record._pending_writes or {}
-  local write = {
-    written = written,
-    columns = columns,
-    full = (record._sent_attributes or record._saved_attributes) == nil
-  }
+  local write = { written = written, columns = columns, full = full }
 
   writes[#writes + 1] = write
   record._pending_writes = writes
-  record._sent_attributes = written
 
   return write
 end
 
 --- @ignore
--- Checks whether an update sent after the one at the given place in the list of pending updates
--- writes a column.
-local function written_later(writes, index, column)
-  for i = index, #writes do
-    if writes[i].columns[column] then return true end
-  end
-
-  return false
-end
-
---- @ignore
 -- Takes the answer to an update of the object (see send_write). When it has run, the columns
--- that it wrote are confirmed. When it has failed, the updates sent after it fail with its error
--- as well, since they did not write what they took it to have written, and the columns that it
--- wrote and none of them writes are compared with what was confirmed for them again, or count as
--- changed when nothing was. Once no update is pending, the confirmed values are compared with.
+-- that it wrote are confirmed, every column when the row was not known as it was sent. When it
+-- has failed, the updates sent after it fail with its error as well, since they did not write
+-- what they took it to have written.
 -- @return [String the error text of the update or of one sent before it; nil when both ran]
 local function write_answered(record, write, error_text)
   local writes = record._pending_writes or {}
@@ -1647,68 +1652,37 @@ local function write_answered(record, write, error_text)
 
   table.remove(writes, index)
 
-  if error_text == nil then
-    local saved = record._saved_attributes
+  if #writes == 0 then
+    record._pending_writes = nil
+  end
 
-    if write.full then
-      record._saved_attributes = write.written
-    elseif saved then
-      local confirmed = {}
-
-      for column, value in pairs(saved) do
-        confirmed[column] = value
-      end
-
-      for column in pairs(write.columns) do
-        confirmed[column] = write.written[column]
-      end
-
-      record._saved_attributes = confirmed
-    end
-  else
+  if error_text != nil then
     for i = index, #writes do
       writes[i].error_text = writes[i].error_text ?? error_text
     end
 
-    if #writes > 0 then
-      local saved = record._saved_attributes
-      local sent = {}
+    return error_text
+  end
 
-      for column, value in pairs(record._sent_attributes) do
-        sent[column] = value
-      end
+  local saved = record._saved_attributes
 
-      for column in pairs(write.columns) do
-        if !written_later(writes, index, column) then
-          if saved then
-            sent[column] = saved[column]
-          else
-            sent[column] = unknown_value
-          end
-        end
-      end
+  if write.full then
+    record._saved_attributes = write.written
+  elseif saved then
+    local confirmed = {}
 
-      record._sent_attributes = sent
+    for column, value in pairs(saved) do
+      confirmed[column] = value
     end
+
+    for column in pairs(write.columns) do
+      confirmed[column] = write.written[column]
+    end
+
+    record._saved_attributes = confirmed
   end
 
-  if #writes == 0 then
-    record._pending_writes = nil
-    record._sent_attributes = nil
-  end
-
-  return error_text ?? write.error_text
-end
-
---- @ignore
--- Ends the saves of the object that had nothing to write while an update of it was pending,
--- with the outcome of that update.
-local function end_waiting(write, error_text)
-  if !write.waiting then return end
-
-  for _, waiting in ipairs(write.waiting) do
-    waiting(error_text)
-  end
+  return write.error_text
 end
 
 local function report_save(callback, success, error_text)
@@ -1784,6 +1758,40 @@ local function finish_save(self, insert, callback)
   end
 end
 
+--- @ignore
+-- Ends a save of the object that has updated its row or had nothing to write, with the outcome of
+-- the update.
+local function end_update(self, callback, error_text)
+  if error_text != nil then
+    self.saving = false
+
+    report_save(callback, false, error_text)
+  else
+    finish_save(self, false, callback)
+  end
+end
+
+--- @ignore
+-- Ends a save whose update has been answered (see write_answered), then the saves that had
+-- nothing to write while it was pending, with its outcome. An error raised while one of them ends
+-- is printed, and the others still end.
+local function answer_update(self, write, callback, error_text)
+  local outcome = write_answered(self, write, error_text)
+  local success, exception = pcall(end_update, self, callback, outcome)
+
+  if !success then
+    error_with_traceback(exception)
+  end
+
+  for _, waiting in ipairs(write.waiting or {}) do
+    success, exception = pcall(end_update, self, waiting, outcome)
+
+    if !success then
+      error_with_traceback(exception)
+    end
+  end
+end
+
 local function insert_callback(self, callback, written)
   return function(result, query, time, bindings)
     print_query(self.class_name..' Create ('..time..'s)', query, bindings)
@@ -1799,24 +1807,24 @@ local function insert_callback(self, callback, written)
 end
 
 --- Saves the object to the database.
--- This is the function that actually commits data to the database. An object that is not
--- in the database yet is inserted with the columns that it has a value for, the id included
--- when it has one: the database gives the others their default, and the object takes the
--- defaults that are plain values over. An id that is given does not move the sequence that
--- PostgreSQL takes the next id from. An object that has been loaded is updated with only the
--- columns whose values differ from what its row holds once the statements sent for it have run:
--- while an update of it is pending, the values that the last one sends, otherwise those last read
--- from or confirmed for its row. They are compared in the form in which they are written (see
+-- This is the function that actually commits data to the database. An object that is not in the
+-- database yet is inserted with the columns that it has a value for, the id included when it has
+-- one: the database gives the others their default, and the object takes the defaults that are
+-- plain values over. An id that is given does not move the sequence that PostgreSQL takes the next
+-- id from. An object that has been loaded is updated with only the columns whose values differ
+-- from what its row holds once the statements sent for it have run: the values last read from or
+-- confirmed for its row, with, for each column that an update of it that is pending writes, the
+-- value of the last one. They are compared in the form in which they are written (see
 -- ActiveRecord.type_to_db), so that a table changed in place counts as changed and a number read
--- back as text does not. When none differ, nothing is sent: the save ends at once as a
--- successful one, or, while an update of the object is pending, with the outcome of that update,
--- once it has been answered. An object whose row is not known, as after a transaction whose
--- outcome could not be learned, writes every column. When the table has them, an object that is
--- inserted gets the current time for `created_at` and `updated_at` unless it holds a value for
--- them, and a loaded one gets it for `updated_at` only when a column is written, unless
--- `updated_at` has been given another value, which is written as it is. A failed update leaves
--- the columns that it wrote changed, so that the next save writes them again, and fails the
--- updates of the object sent after it, which took it to have run. Validations and the
+-- back as text does not. When none differ, nothing is sent: the save ends at once as a successful
+-- one, or, while an update of the object is pending, with the outcome of that update, once it has
+-- been answered. An object whose row is not known, as after a transaction whose outcome could not
+-- be learned, writes every column. When the table has them, an object that is inserted gets the
+-- current time for `created_at` and `updated_at` unless it holds a value for them, and a loaded
+-- one gets it for `updated_at` only when a column is written, unless `updated_at` has been given
+-- another value, which is written as it is. A failed update leaves the columns that it wrote
+-- changed, unless a pending update writes them, so that the next save writes them again, and fails
+-- the updates of the object sent after it, which took it to have run. Validations and the
 -- `before_save` callback run before every save, the `after_save` callback and the callback of the
 -- save after it, whether it has written anything or not. Once the save has ended, the objects of
 -- the loaded `has_many` and `has_one` relations are saved as well, each writing only what has
@@ -1928,6 +1936,7 @@ function ActiveRecord.Base:save(callback)
       ActiveRecord.Transaction.remember(self)
 
       local type_to_db = ActiveRecord.type_to_db
+      local compared = compared_attributes(self)
       local changes = nil
       local written = {}
 
@@ -1936,7 +1945,7 @@ function ActiveRecord.Base:save(callback)
 
         written[column] = value
 
-        if except[column] or !attribute_changed(self, column, value) then continue end
+        if except[column] or (compared and compared[column] == value) then continue end
 
         changes = changes or {}
         changes[column] = true
@@ -1945,7 +1954,7 @@ function ActiveRecord.Base:save(callback)
       local updated_at = schema.updated_at
 
       if updated_at then
-        if self.updated_at != nil and attribute_changed(self, 'updated_at', written.updated_at) then
+        if self.updated_at != nil and (!compared or compared.updated_at != written.updated_at) then
           changes = changes or {}
           changes.updated_at = true
         elseif changes then
@@ -1967,20 +1976,12 @@ function ActiveRecord.Base:save(callback)
         local last = writes[#writes]
 
         last.waiting = last.waiting or {}
-        last.waiting[#last.waiting + 1] = function(error_text)
-          if error_text != nil then
-            self.saving = false
-
-            report_save(callback, false, error_text)
-          else
-            finish_save(self, false, callback)
-          end
-        end
+        last.waiting[#last.waiting + 1] = callback or false
 
         return
       end
 
-      local write = send_write(self, written, changes)
+      local write = send_write(self, written, changes, compared == nil)
       local query = ActiveRecord.Database:update(self.table_name)
         query.record_id = self.id
         query:where('id', self.id)
@@ -1991,28 +1992,10 @@ function ActiveRecord.Base:save(callback)
 
         query:callback(function(_result, sql, time, bindings)
           print_query(self.class_name..' Update ('..time..'s)', sql, bindings)
-
-          local error_text = write_answered(self, write)
-
-          if error_text != nil then
-            self.saving = false
-
-            report_save(callback, false, error_text)
-          else
-            finish_save(self, false, callback)
-          end
-
-          end_waiting(write, error_text)
+          answer_update(self, write, callback)
         end)
 
-        query:on_error(function(error_text)
-          local outcome = write_answered(self, write, error_text)
-
-          self.saving = false
-
-          report_save(callback, false, outcome)
-          end_waiting(write, outcome)
-        end)
+        query:on_error(error_text -> answer_update(self, write, callback, error_text))
       query:execute()
     elseif insert_pending then
       self._save_pending = true
