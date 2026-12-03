@@ -78,8 +78,11 @@ end
 -- on it for a second longer than the transaction timeout, as when the network to it is down,
 -- which ends the statement that waits for it. A statement that the server has received, whose
 -- answer does not arrive, is ended the same way, since the connection probes the server after a
--- second of silence. The pg module opens a lost connection again when its next query needs it,
--- with the same limits.
+-- second of silence. The server probes its side of the connection in the same way and ends the
+-- session about a second longer than the transaction timeout after the machine of the game server
+-- has stopped answering, so that a session that the game server could not end, as when the
+-- network went down after a COMMIT had landed, does not stay open. The pg module opens a lost
+-- connection again when its next query needs it, with the same limits.
 -- @return [Any the connection of the pg module; nil and the error text when it cannot be opened]
 function ActiveRecord.Adapters.Pg:open_connection()
   local settings = self._settings
@@ -91,7 +94,9 @@ function ActiveRecord.Adapters.Pg:open_connection()
   local connection = pg.new_connection()
   local success, error_text = connection:connect(settings.host, settings.user, settings.password, settings.database,
     settings.port, 'connect_timeout='..math.max(math.ceil(self._checkout_timeout), 2)..' tcp_user_timeout='
-    ..math.ceil((self:transaction_timeout() + 1) * 1000)..' keepalives=1 keepalives_idle=1 keepalives_interval=1')
+    ..math.ceil((self:transaction_timeout() + 1) * 1000)..' keepalives=1 keepalives_idle=1 keepalives_interval=1 '
+    ..'options=\'-c tcp_keepalives_idle=1 -c tcp_keepalives_interval=1 -c tcp_keepalives_count='
+    ..math.ceil(self:transaction_timeout())..'\'')
 
   if success then
     success, error_text = connection:set_encoding(settings.encoding)

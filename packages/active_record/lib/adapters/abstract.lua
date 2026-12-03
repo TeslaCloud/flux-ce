@@ -354,28 +354,24 @@ end
 -- transaction (see #end_session), so that a COMMIT that may still be pending cannot land anymore,
 -- and then, for a transaction whose COMMIT was sent, asks the database whether it was committed
 -- (see #commit_outcome). Gives up when no connection that can run queries can be checked out (see
--- #checkout_verified_connection), and after the transaction timeout on each statement. While the
--- pool backs off (see #mark_unreachable), it gives up at once, unless it is told to try anyway,
--- as it is right after the transaction has ended, when the back-off may come from that very
--- transaction; an attempt that fails then puts the back-off back unless the failure has made the
--- pool back off longer (see #restore_backoff), and a transaction that it settles ends it.
+-- #checkout_verified_connection), and after the transaction timeout on each statement. It runs
+-- right after the transaction has ended, when a back-off of the pool (see #mark_unreachable) may
+-- come from that very transaction, and therefore tries while the pool backs off; an attempt that
+-- fails puts the back-off back unless the failure has made the pool back off longer (see
+-- #restore_backoff), and a transaction that it settles ends it. It is tried once: what it cannot
+-- end is ended by the database once it has stayed idle for too long.
 -- ```
--- local outcome = adapter:settle_transaction(transaction.token, true, true)
+-- local outcome = adapter:settle_transaction(transaction.token, true)
 -- ```
 -- @param token [Map what #configure_transaction returned]
 -- @param committing [Boolean whether the COMMIT of the transaction was sent]
--- @param force=false [Boolean whether to try while the pool backs off]
 -- @return [String 'committed' or 'rolled_back'; nil when the outcome could not be made final]
-function ActiveRecord.Adapters.Abstract:settle_transaction(token, committing, force)
+function ActiveRecord.Adapters.Abstract:settle_transaction(token, committing)
   if !istable(token) then return end
 
   local backoff, unreachable_until = self._pool_backoff, self._unreachable_until
 
-  if SysTime() < unreachable_until then
-    if !force then return end
-
-    self._unreachable_until = 0
-  end
+  self._unreachable_until = 0
 
   local helper = self:checkout_verified_connection()
 
@@ -423,7 +419,7 @@ function ActiveRecord.Adapters.Abstract:settle_transaction(token, committing, fo
 end
 
 --- @warning [Internal]
--- Puts back the back-off of the pool that #settle_transaction has lifted to try anyway, unless
+-- Puts back the back-off of the pool that #settle_transaction has lifted to try, unless
 -- the pool backs off longer by then, as after a failed attempt (see #mark_unreachable): the
 -- step and the end of the back-off are each the larger of the two, so that a back-off that had
 -- ended stays ended and one that the attempt has set is kept.

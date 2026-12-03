@@ -99,138 +99,49 @@ function ActiveRecord.Transaction:restore_records()
   end
 end
 
---- The transactions whose COMMIT got no answer while the database could not be reached, kept
--- until their outcome is learned, and those whose session could not be ended after their
--- ROLLBACK failed, see ActiveRecord.Transaction.settle_unsettled.
-local unsettled = ActiveRecord.Transaction.unsettled or {}
-
-ActiveRecord.Transaction.unsettled = unsettled
-
---- Seconds between two attempts to settle the transactions whose outcome is not known yet.
--- @return [Number]
-ActiveRecord.Transaction.settle_interval = 2
-
---- Gives the objects of a transaction whose outcome cannot be learned yet the state they had
--- before it, as a rollback does, except that the objects that keep a row forget what it holds,
--- so that their next save writes every column. Keeps the transaction for
--- ActiveRecord.Transaction.settle_unsettled and names in the console what is in doubt: the
--- rows of the objects, and the tables that other statements of the transaction wrote.
--- @param transaction [ActiveRecord::Transaction]
+--- Ends the transaction as rolled back after the outcome of its COMMIT could not be learned (see
+-- ActiveRecord::Adapters::Abstract#settle_transaction): gives the objects that it saved or
+-- destroyed their state from before it (see #restore_records), except that those that keep a row
+-- forget what the row holds, so that their next save writes every column, and names in the
+-- console every row in doubt, with its table, its id and whether the transaction inserted, saved
+-- or deleted it, and the tables that its other statements touched, as the database may hold the
+-- commit. Nothing undoes such a commit later.
 -- @param error_text [String why the outcome is not known]
-local function doubt(transaction, error_text)
-  local entry = { token = transaction.token, inserted = {}, destroyed = {}, saved = {} }
+function ActiveRecord.Transaction:doubt(error_text)
   local rows, written = {}, {}
 
-  for _, record in ipairs(transaction.records) do
-    local state = transaction.record_states[record]
+  for _, record in ipairs(self.records) do
+    local state = self.record_states[record]
     local name = record.table_name
 
     written[name] = true
 
     if state.id == nil and record.id != nil then
-      entry.inserted[#entry.inserted + 1] = { table_name = name, id = record.id }
       rows[#rows + 1] = name..' '..tostring(record.id)..' (inserted)'
     elseif record._destroyed and !state.destroyed then
-      entry.destroyed[#entry.destroyed + 1] = { record = record, id = state.id }
       rows[#rows + 1] = name..' '..tostring(state.id)..' (deleted)'
     elseif state.id != nil then
-      entry.saved[#entry.saved + 1] = { record = record, id = state.id }
       rows[#rows + 1] = name..' '..tostring(state.id)..' (saved)'
     end
   end
 
-  transaction:restore_records()
+  self:restore_records()
 
-  for _, record in ipairs(transaction.records) do
+  for _, record in ipairs(self.records) do
     if record.id != nil then
       record._saved_attributes = nil
     end
   end
 
-  for name in pairs(transaction.tables) do
+  for name in pairs(self.tables) do
     if !written[name] then
       rows[#rows + 1] = (name == false) ? 'tables that raw SQL names' : name..' (statements of the query builder)'
     end
   end
 
-  unsettled[#unsettled + 1] = entry
-
-  ErrorNoHalt('ActiveRecord - The outcome of a transaction is unknown until the database can be reached again ('
-    ..error_text..'). Memory has been rolled back; the database may hold what the transaction wrote to: '
+  ErrorNoHalt('ActiveRecord - A transaction has been rolled back in memory without knowing whether the database '
+    ..'committed it ('..error_text..'); the database may hold what it wrote, which nothing undoes: '
     ..(#rows > 0 and table.concat(rows, ', ') or 'nothing')..'\n')
-
-  timer.Create('ActiveRecord#settle', ActiveRecord.Transaction.settle_interval, 0, function()
-    ActiveRecord.Transaction.settle_unsettled()
-  end)
-end
-
---- Makes the database follow memory, as far as that is sound, for a transaction whose outcome was
--- unknown when memory was rolled back and which has turned out to be committed: the rows of the
--- objects that it inserted are deleted, since memory has none of them and those objects insert
--- rows of their own when they are saved again, and the objects that it saved or deleted, while
--- they still have the row in memory, are saved again with every column, those it deleted with
--- the id of their row, which brings their row back without the rows that the deletion removed
--- along with it.
--- @param entry [Map an element of the unsettled transactions]
-local function compensate(entry)
-  for _, row in ipairs(entry.inserted) do
-    local query = ActiveRecord.Database:delete(row.table_name)
-      query:where('id', row.id)
-    query:execute()
-  end
-
-  for _, written in ipairs(entry.destroyed) do
-    local record = written.record
-
-    if record.id == written.id and !record._destroyed then
-      record.fetched = false
-      record._saved_attributes = nil
-      record:save()
-    end
-  end
-
-  for _, written in ipairs(entry.saved) do
-    local record = written.record
-
-    if record.id == written.id and record.fetched and !record._destroyed then
-      record._saved_attributes = nil
-      record:save()
-    end
-  end
-end
-
---- @warning [Internal]
--- Tries to settle every transaction whose outcome was unknown when it ended (see
--- ActiveRecord::Adapters::Abstract#settle_transaction), every settle_interval seconds while there
--- is one, and makes the database follow memory for those that turn out to be committed (see
--- compensate). Prints the outcome of each transaction that it settles. Ends as well the sessions
--- of the transactions that were rolled back without their ROLLBACK reaching the database.
-function ActiveRecord.Transaction.settle_unsettled()
-  local adapter = ActiveRecord.adapter
-
-  for i = #unsettled, 1, -1 do
-    local entry = unsettled[i]
-    local outcome = adapter and adapter:settle_transaction(entry.token, !entry.abandoned)
-
-    if outcome != nil then
-      table.remove(unsettled, i)
-
-      if outcome == 'committed' then
-        compensate(entry)
-      end
-    end
-
-    if outcome != nil and !entry.abandoned then
-      ErrorNoHalt('ActiveRecord - A transaction whose outcome was unknown has been '..(outcome == 'committed'
-        and 'committed; the rows it inserted have been deleted, and those it saved or deleted written again from '
-        ..'memory, without the rows that its deletions removed along with theirs' or 'rolled back, as memory has been')
-        ..'\n')
-    end
-  end
-
-  if #unsettled == 0 then
-    timer.Remove('ActiveRecord#settle')
-  end
 end
 
 --- @warning [Internal]
@@ -462,10 +373,10 @@ local function run_transaction(adapter, transaction, body, failure)
 end
 
 --- Ends a transaction whose session may still be open on the database, after the connection
--- that it ran on has been closed: makes its outcome final and learns it (see
+-- that it ran on has been closed: tries once to make its outcome final and learn it (see
 -- ActiveRecord::Adapters::Abstract#settle_transaction). A transaction that was abandoned is
--- rolled back whatever happens, and its session, when it could not be ended at once, is ended by
--- ActiveRecord.Transaction.settle_unsettled once the database can be reached.
+-- rolled back whatever happens; a session that could not be ended is ended by the database once
+-- it has stayed idle for too long (see ActiveRecord::Base#transaction).
 -- @param adapter [ActiveRecord::Adapters::Abstract]
 -- @param transaction [ActiveRecord::Transaction]
 -- @param outcome [String 'abandoned' or 'unsettled', see run_transaction]
@@ -473,18 +384,10 @@ end
 --   could not be learned]
 local function settle(adapter, transaction, outcome)
   local committing = outcome == 'unsettled'
-  local settled = adapter:settle_transaction(transaction.token, committing, true)
+  local settled = adapter:settle_transaction(transaction.token, committing)
 
   if committing then
     return settled
-  end
-
-  if settled == nil and transaction.token != nil then
-    unsettled[#unsettled + 1] = { token = transaction.token, inserted = {}, destroyed = {}, abandoned = true }
-
-    timer.Create('ActiveRecord#settle', ActiveRecord.Transaction.settle_interval, 0, function()
-      ActiveRecord.Transaction.settle_unsettled()
-    end)
   end
 
   return 'rolled_back'
@@ -531,34 +434,34 @@ end
 -- at once (see `ActiveRecord::Adapters::Abstract#mark_unreachable`). The database ends a session
 -- that a transaction has left idle for three times the timeout on PostgreSQL, and a connection
 -- of the pool left idle for a minute on MySQL, so that a session that the server has given up
--- on holds no locks for long.
+-- on holds no locks for long; those are also the only ends of a session that the server could
+-- not end itself, and the rows of commit markers that such sessions leave on MySQL are deleted
+-- after a week (see `ActiveRecord::Adapters::Mysqloo#create_marker_table`).
 --
 -- What a caller can rely on:
 -- - After the commit callbacks, the database holds everything that the transaction wrote.
 -- - After the rollback callbacks with any error but the one below, the database holds nothing
 --   of it, and the objects that it saved or destroyed have their state from before it.
 -- - A COMMIT that fails on a connection of the pool, such as one whose answer the network lost,
---   leaves an outcome that is learned before any callback runs: the session of the transaction
---   is ended from another connection, after which its COMMIT cannot land anymore, and the
---   database is asked whether it was committed (`txid_status` on PostgreSQL; on MySQL the row of
---   the connection in `ar_commit_markers`, which every transaction on the pool writes; see
---   `ActiveRecord::Adapters::Abstract#settle_transaction`). The commit or rollback callbacks then
---   run as above. With T the transaction timeout and C the checkout timeout, this holds the
---   server after the failed COMMIT for at most C plus 3(T + 1) seconds on PostgreSQL, plus the
---   time that the resolver takes, and C + 4T + 3 seconds on MySQL, 11 and 13 seconds by default:
---   the opening of another connection, its setup, the end of the session and the question each
---   wait until their own limit. An attempt that fails makes the pool back off for twice as
---   long as before, from 2 up to 60 seconds, and the next attempt waits until the back-off ends.
--- - When the database cannot be reached to learn it, nothing is written: the objects get their
---   state from before the transaction and the rollback callbacks run, with an error that starts
---   with 'ActiveRecord - The outcome of the commit is unknown', and the console names the rows
---   and tables in doubt. The objects that keep a row write every column at their next save. Once
---   the database can be reached, the transaction is settled; if it turns out to be committed,
---   the rows of the objects that it inserted are deleted, so that they are not there twice when
---   those objects are saved again, and the objects that it saved or deleted are saved again from
---   memory, those it deleted with the id of their row, but without the rows that the deletion
---   removed along with theirs. Rows that other statements of the transaction wrote, such as those
---   of `update_all` or `upsert`, stay as it wrote them until their owner writes them again.
+--   leaves an outcome that is learned before any callback runs, in one attempt made at once: the
+--   session of the transaction is ended from another connection, after which its COMMIT cannot
+--   land anymore, and the database is asked whether it was committed (`txid_status` on
+--   PostgreSQL; on MySQL the row of the connection in `ar_commit_markers`, which every
+--   transaction on the pool writes; see `ActiveRecord::Adapters::Abstract#settle_transaction`).
+--   The commit or rollback callbacks then run as above. With T the transaction timeout and C the
+--   checkout timeout, this holds the server after the failed COMMIT for at most C plus 3(T + 1)
+--   seconds on PostgreSQL, plus the time that the resolver takes, and C + 4T + 3 seconds on
+--   MySQL, 11 and 13 seconds by default: the opening or the check of another connection, its
+--   setup, the end of the session and the question each wait until their own limit. An attempt
+--   that fails makes the pool back off (see `ActiveRecord::Adapters::Abstract#mark_unreachable`).
+-- - When that attempt learns nothing, the transaction ends as rolled back: the objects get their
+--   state from before it and the rollback callbacks run, with an error that starts with
+--   'ActiveRecord - The outcome of the commit is unknown'. The database may nevertheless hold the
+--   commit, which nothing undoes: the console names every row in doubt, with its table, its id
+--   and whether the transaction inserted, saved or deleted it, and the tables that its other
+--   statements touched, such as those of `update_all`, `upsert` or raw SQL (see
+--   `ActiveRecord::Transaction#doubt`). The objects that keep a row write every column at their
+--   next save.
 --
 -- What the server feels, measured on PostgreSQL and on MariaDB on the same machine as the
 -- server: a transfer of money between two players held the server for about 1 ms on PostgreSQL
@@ -572,10 +475,9 @@ end
 -- or for as long as the resolver takes when the name of the host cannot be resolved, 3.7 to 4.0
 -- seconds. A COMMIT whose answer the network lost was given up after 3.0 seconds on MariaDB and
 -- 3.1 on PostgreSQL, and its outcome learned in about 12 ms when the database answered; while it
--- did not, each attempt to learn it took as long as an opening that fails, 2.0 seconds on
--- MariaDB and 3.7 to 4.0 on PostgreSQL, so that the transaction held the server for 5.0 seconds
--- on MariaDB. On PostgreSQL, one attempt fell in each of the next two 10-second windows, and
--- then in fewer and fewer of them as the pool backed off longer.
+-- did not, the attempt to learn it took 2.0 seconds on MariaDB and 3.7 to 3.9 on PostgreSQL, or 8
+-- when the resolver took that long to give up on the name of the host, so that the transaction
+-- held the server for 5.0 and 7.3 seconds.
 --
 -- A transaction opened inside the function, or inside a callback of one of its statements,
 -- joins the open one: its function runs at once, its callbacks run on the outcome of the open
@@ -692,10 +594,9 @@ function ActiveRecord.Base:transaction(body)
     error_text = tostring(error_text)
 
     if outcome == nil then
-      error_text = 'ActiveRecord - The outcome of the commit is unknown until the database can be reached again: '
-        ..error_text
+      error_text = 'ActiveRecord - The outcome of the commit is unknown: '..error_text
 
-      doubt(transaction, error_text)
+      transaction:doubt(error_text)
     else
       transaction:restore_records()
     end

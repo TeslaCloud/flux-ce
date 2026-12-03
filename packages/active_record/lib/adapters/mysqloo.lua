@@ -181,13 +181,17 @@ ActiveRecord.Adapters.Mysqloo.pool_wait_timeout = 60
 
 --- Name of the internal table in which every transaction on a connection of the pool writes the
 -- number of the transaction in the row of the connection, which tells after a COMMIT whose
--- answer was lost whether it was committed (see #commit_outcome).
+-- answer was lost whether it was committed (see #commit_outcome). The row is deleted once the
+-- outcome is known (see #forget_session); the row of a connection that is closed without that,
+-- as when the outcome could not be learned, stays until the purge of the rows that have not been
+-- written for a week (see #create_marker_table).
 -- @return [String]
 ActiveRecord.Adapters.Mysqloo.marker_table = 'ar_commit_markers'
 
 --- Creates the table of the commit markers on a connection of the pool if it does not exist yet,
 -- as the table of the migrations that have been run is created, and deletes the rows that have
--- not been written for a week, those of connections that are gone.
+-- not been written for a week, those of connections that are gone. Runs once per start of the
+-- server, on its first connection of the pool.
 -- @param connection [Any a connected database object of MySQLOO]
 -- @return [Boolean whether the table exists]
 function ActiveRecord.Adapters.Mysqloo:create_marker_table(connection)
