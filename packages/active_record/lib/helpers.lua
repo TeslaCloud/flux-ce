@@ -546,11 +546,14 @@ end
 
 --- Converts a date-time string to a unix timestamp. It understands both the ISO 8601 form
 -- ('YYYY-MM-DDTHH:MM:SSZ') and the 'YYYY-MM-DD HH:MM:SS' form, which to_datetime writes
--- depending on the database and in which databases return date-time columns, and reads
--- either as UTC. A number is taken for a unix timestamp and returned as is.
+-- depending on the database and in which databases return date-time columns, either with a
+-- fraction of a second, which is kept, and a zone offset (+HH, +HH:MM or +HHMM, or Z), which is
+-- applied; without an offset the time is read as UTC. The string holds the date-time and nothing
+-- else. A number is taken for a unix timestamp and returned as is.
 -- ```
--- time_from_timestamp('2019-03-09T12:00:00Z') -- 1552132800
--- time_from_timestamp('2019-03-09 12:00:00')  -- 1552132800
+-- time_from_timestamp('2019-03-09T12:00:00Z')       -- 1552132800
+-- time_from_timestamp('2019-03-09 12:00:00')        -- 1552132800
+-- time_from_timestamp('2019-03-09 13:00:00.5+01')   -- 1552132800.5
 -- ```
 -- @param timestamp [String/Number]
 -- @return [Number unix timestamp, or nil if the value is not a date-time]
@@ -559,9 +562,20 @@ function time_from_timestamp(timestamp)
     return timestamp
   end
 
-  local yy, mm, dd, hh, m, ss = tostring(timestamp):match('(%d+)%-(%d+)%-(%d+)[T ](%d+):(%d+):(%d+)')
+  local yy, mm, dd, hh, m, ss, zone = tostring(timestamp)
+    :match('^(%d+)%-(%d+)%-(%d+)[T ](%d+):(%d+):(%d+%.?%d*)(.*)$')
 
-  if !yy then return end
+  if !yy or ss:end_with('.') then return end
+
+  local offset = 0
+
+  if zone != '' and zone != 'Z' then
+    local sign, zone_hours, zone_minutes = zone:match('^([+-])(%d%d):?(%d*)$')
+
+    if !sign or (zone_minutes != '' and #zone_minutes != 2) then return end
+
+    offset = (tonumber(zone_hours) * 3600 + (tonumber(zone_minutes) or 0) * 60) * (sign == '-' ? -1 : 1)
+  end
 
   local year, month = tonumber(yy), tonumber(mm)
   local shift = floor((14 - month) / 12)
@@ -571,7 +585,7 @@ function time_from_timestamp(timestamp)
   local day_number = tonumber(dd) + floor((153 * era_month + 2) / 5) + 365 * era_year
     + floor(era_year * 0.25) - floor(era_year / 100) + floor(era_year / 400)
 
-  return (day_number - unix_epoch_day) * 86_400 + tonumber(hh) * 3600 + tonumber(m) * 60 + tonumber(ss)
+  return (day_number - unix_epoch_day) * 86_400 + tonumber(hh) * 3600 + tonumber(m) * 60 + tonumber(ss) - offset
 end
 
 --- Escapes a string for use inside an SQL string literal, using the current adapter.

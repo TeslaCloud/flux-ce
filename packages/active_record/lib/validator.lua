@@ -23,12 +23,13 @@
 -- - `comparison = { greater_than = 'starts_at', ... }` with the keys of numericality's
 --   comparisons: the value compares so with the other side, which is another column of the
 --   object when it is a String, what a Function returns when given the object, and the value as
---   it is otherwise. The value of a datetime or timestamp column, on either side, and text
---   compared with one are read as unix times (see time_from_timestamp), so that the forms of
---   different databases compare right; a function may return either. A `created_at` or
+--   it is otherwise, which is a number. When either side is a datetime or timestamp
+--   column, text on both sides is read as a unix time (see time_from_timestamp), so that the
+--   forms of different databases compare right; a function may return either. A `created_at` or
 --   `updated_at` column of the table that is nil, as on an object that has not been saved,
---   compares as the current time, which the save writes into it. A nil on either side otherwise,
---   or two sides of different types, fail.
+--   compares as the current time, which the save writes into it, whether it is the column that is
+--   validated or the other side. A nil on either side otherwise, or two sides of different types,
+--   fail.
 -- - `inclusion = { 'small', 'large' }` or `{ within = { ... } }`: the value is one of the list.
 -- - `exclusion`: the same, with the value not in the list.
 -- - `format = '^%d+$'` or `{ with = '^%a', without = '%s' }`: the value, as text, matches the Lua
@@ -186,7 +187,7 @@ end
 -- a validation, or nil if the validation is registered and the value is of the right shape.
 -- @param id [Any the key used in the options of #validates]
 -- @param value [Any]
--- @return [String]
+-- @return [String, or nil if the value is of the right shape]
 function ActiveRecord.Validator:setting_error(id, value)
   if !self.validators[id] then
     return 'there is no validation named '..tostring(id)
@@ -282,10 +283,22 @@ local function read_number(value, only_integer)
   return number
 end
 
---- Returns a value as comparison compares it: text in a datetime or timestamp column, or compared
--- with one, as a unix time.
-local function comparable(value, column_type)
-  if time_types[column_type] and isstring(value) then
+--- Returns the value of a column as comparison reads it: the current time for a created_at or
+-- updated_at column of the table that is still nil, as the save writes it into the column.
+local function column_value(model, name, column_type)
+  local value = model[name]
+
+  if value == nil and filled_by_save[name] and time_types[column_type] then
+    return os.time()
+  end
+
+  return value
+end
+
+--- Returns a side of a comparison as it is compared: text as a unix time when one of the sides
+-- is a datetime or timestamp column.
+local function comparable(value, as_time)
+  if as_time and isstring(value) then
     return time_from_timestamp(value)
   end
 
@@ -401,31 +414,27 @@ end)
 ActiveRecord.Validator:add('comparison', function(model, column, val, _opts, success_callback, error_callback)
   local schema = model:get_schema()
   local column_type = schema[column]?.type
-  local value = comparable(model[column], column_type)
-  local valid = value != nil
+  local raw_value = column_value(model, column, column_type)
+  local valid = raw_value != nil
 
   for key, compare in pairs(comparisons) do
     local other = val[key]
 
     if valid and other != nil then
+      local other_type = nil
+
       if isstring(other) then
-        local other_type = schema[other]?.type
-        local other_value = model[other]
-
-        if other_value == nil and filled_by_save[other] and time_types[other_type] then
-          other_value = os.time()
-        end
-
-        other = comparable(other_value, other_type)
-      else
-        if isfunction(other) then
-          other = other(model)
-        end
-
-        other = comparable(other, column_type)
+        other_type = schema[other]?.type
+        other = column_value(model, other, other_type)
+      elseif isfunction(other) then
+        other = other(model)
       end
 
-      valid = other != nil and type(other) == type(value) and compare(value, other)
+      local as_time = time_types[column_type] or time_types[other_type]
+      local value = comparable(raw_value, as_time)
+
+      other = comparable(other, as_time)
+      valid = value != nil and other != nil and type(other) == type(value) and compare(value, other)
     end
   end
 
@@ -439,10 +448,22 @@ end, function(settings)
     return 'takes a table of comparisons'
   end
 
+  local given = false
+
   for key in pairs(comparisons) do
-    if settings[key] != nil then
-      return unknown_setting(settings, comparisons)
+    local other = settings[key]
+
+    if other != nil then
+      if !isstring(other) and !isfunction(other) and !isnumber(other) then
+        return 'takes a column name, a function or a number for '..key
+      end
+
+      given = true
     end
+  end
+
+  if given then
+    return unknown_setting(settings, comparisons)
   end
 
   return 'takes at least one of greater_than, greater_than_or_equal_to, equal_to, less_than, '
