@@ -84,6 +84,24 @@ local function raw(label, sql, bindings)
   end, nil, bindings)
 end
 
+--- Checks whether a check constraint of a table is recorded under a name, and raises an error
+-- naming the statement when the name is recorded for another table: a name belongs to one
+-- check constraint of the database, as MySQL demands, on every database.
+-- @param statement [String the statement that uses the name, for the error text]
+-- @param table_name [String]
+-- @param name [String]
+-- @return [Boolean]
+local function check_recorded(statement, table_name, name)
+  local check = ActiveRecord.metadata.checks[name]
+
+  if check and check.table != table_name then
+    error(statement..' - the check constraint '..name..' is on the table '..check.table..', not on '
+      ..tostring(table_name)..'!', 0)
+  end
+
+  return check != nil
+end
+
 --- Creates the indexes and foreign keys that t:references queued on a query.
 -- @param table_name [String]
 -- @param query [ActiveRecord::Query]
@@ -155,6 +173,17 @@ function Statements.create_table(name, options, callback)
 
       table.insert(query.create_list, 1, table.remove(query.create_list))
     end
+  end
+
+  local check_names = {}
+
+  for _, check in ipairs(query._checks or {}) do
+    if check_names[check.name] then
+      error('create_table - the check constraint '..check.name..' is given twice for '..name..'!', 0)
+    end
+
+    check_names[check.name] = true
+    check_recorded('create_table', name, check.name)
   end
 
   run_definition(query, 'Create Table')
@@ -397,6 +426,75 @@ local function sqlite_autoincrement(table_name)
   return isstring(definition) and definition:upper():find('%f[%w_]AUTOINCREMENT%f[^%w_]') != nil
 end
 
+--- Splits SQL into the text that lies outside of quotes and the quoted parts, each with the
+-- quotes around it, in their order; a quote character written twice stands for itself.
+-- @param sql [String]
+-- @param quotes [String the quote characters, e.g. "'" for text literals only]
+-- @return [List<Map> each part as its text and whether it is quoted]
+local function sql_parts(sql, quotes)
+  local parts = {}
+  local position, length = 1, #sql
+  local quote_pattern = '['..quotes:gsub('%p', '%%%0')..']'
+
+  while position <= length do
+    local start = sql:find(quote_pattern, position) or length + 1
+
+    if start > position then
+      parts[#parts + 1] = { text = sql:sub(position, start - 1), quoted = false }
+    end
+
+    if start > length then break end
+
+    local quote = sql:sub(start, start)
+    local finish = start
+
+    while true do
+      finish = sql:find(quote, finish + 1, true)
+
+      if !finish then
+        finish = length
+
+        break
+      elseif sql:sub(finish + 1, finish + 1) == quote then
+        finish += 1
+      else
+        break
+      end
+    end
+
+    parts[#parts + 1] = { text = sql:sub(start, finish), quoted = true }
+    position = finish + 1
+  end
+
+  return parts
+end
+
+--- Joins the parts that sql_parts returns into SQL again.
+-- @param parts [List<Map>]
+-- @return [String]
+local function join_sql_parts(parts)
+  local texts = {}
+
+  for index, part in ipairs(parts) do
+    texts[index] = part.text
+  end
+
+  return table.concat(texts)
+end
+
+--- Returns SQL without the text of its text literals, so that a search finds names only.
+-- @param sql [String]
+-- @return [String]
+local function without_literals(sql)
+  local parts = sql_parts(sql, "'")
+
+  for _, part in ipairs(parts) do
+    if part.quoted then part.text = "''" end
+  end
+
+  return join_sql_parts(parts)
+end
+
 --- Reads the check constraints of an SQLite table that are named table constraints, as the
 -- schema statements create them, from the SQL that SQLite keeps of the table, and counts the
 -- CHECK clauses of the table, named or not.
@@ -434,16 +532,25 @@ local function sqlite_check_constraints(table_name)
     position = index
   end
 
-  local _, clauses = definition:upper():gsub('%f[%w_]CHECK%f[^%w_]', '')
+  local unquoted = {}
+
+  for _, part in ipairs(sql_parts(definition, '\'"`')) do
+    if !part.quoted then unquoted[#unquoted + 1] = part.text end
+  end
+
+  local _, clauses = table.concat(unquoted, ' '):upper():gsub('%f[%w_]CHECK%f[^%w_]', '')
 
   return list, clauses
 end
 
---- Checks whether the SQL expression of a check constraint names one of the given columns.
+--- Checks whether the SQL expression of a check constraint names one of the given columns
+-- outside of its text literals.
 -- @param expression [String]
 -- @param columns [Map column names, as keys]
 -- @return [Boolean]
 local function expression_names(expression, columns)
+  expression = without_literals(expression)
+
   for column in pairs(columns) do
     if expression:find('%f[%w_]'..column:gsub('%p', '%%%0')..'%f[^%w_]') then
       return true
@@ -884,7 +991,8 @@ function Statements.remove_column(table_name, name, type, options)
 end
 
 --- Renames a column of an existing table. The check constraints that name it are given the new
--- name of the column in the metadata, as the database renames it in them.
+-- name of the column in the metadata outside of their text literals, as the database renames it
+-- in them.
 -- @param table_name [String table name]
 -- @param name [String current column name]
 -- @param new_name [String]
@@ -894,10 +1002,17 @@ function Statements.rename_column(table_name, name, new_name)
   ActiveRecord.rename_in_schema(table_name, name, new_name)
 
   local pattern = '%f[%w_]'..name:gsub('%p', '%%%0')..'%f[^%w_]'
+  local replacement = new_name:gsub('%%', '%%%%')
 
   for check_name, check in pairs(ActiveRecord.metadata.checks) do
-    if check.table == table_name and check.expression:find(pattern) then
-      check.expression = check.expression:gsub(pattern, (new_name:gsub('%%', '%%%%')))
+    if check.table == table_name and expression_names(check.expression, { [name] = true }) then
+      local parts = sql_parts(check.expression, "'")
+
+      for _, part in ipairs(parts) do
+        if !part.quoted then part.text = part.text:gsub(pattern, replacement) end
+      end
+
+      check.expression = join_sql_parts(parts)
       ActiveRecord.store_metadata('check', check_name, check)
     end
   end
@@ -1382,8 +1497,11 @@ end
 -- which the database checks on every insert and update. The rows that the table holds have to
 -- meet it already, or the statement fails. A write that breaks it fails as a statement, with an
 -- error text that names the constraint. Does nothing if a check constraint with the same name is
--- already recorded in the metadata. On SQLite, which cannot add constraints to existing tables,
--- the table is rebuilt with it (see rebuild_sqlite_table).
+-- already recorded in the metadata for the table, and raises an error if it is recorded for
+-- another one: a name is given to one check constraint of the database. On SQLite, which cannot
+-- add constraints to existing tables, the table is rebuilt with it (see rebuild_sqlite_table).
+-- MySQL enforces check constraints from 8.0.16, and ignores them before, and removes them from
+-- 8.0.19; MariaDB does both from 10.2.1.
 -- ```
 -- add_check_constraint('bounties', 'reward > 0')
 -- add_check_constraint('bounties', 'reward <= 100000', { name = 'bounties_reward_limit' })
@@ -1400,7 +1518,7 @@ function Statements.add_check_constraint(table_name, expression, options)
 
   local name = options.name or Statements.check_constraint_name(table_name, expression)
 
-  if ActiveRecord.metadata.checks[name] then return end
+  if check_recorded('add_check_constraint', table_name, name) then return end
 
   if ActiveRecord.adapter:is_sqlite() then
     rebuild_sqlite_table('add_check_constraint', table_name, { checks = { { name = name, expression = expression } } })
@@ -1413,8 +1531,9 @@ function Statements.add_check_constraint(table_name, expression, options)
 end
 
 --- Removes a check constraint from a table and from the metadata. It is found by its name, or by
--- its expression among those recorded for the table and then by the name given without one. On
--- SQLite the table is rebuilt without it (see rebuild_sqlite_table).
+-- its expression among those recorded for the table and then by the name given without one. A
+-- name that is recorded for another table raises an error, unless if_exists is given. On SQLite
+-- the table is rebuilt without it (see rebuild_sqlite_table).
 -- ```
 -- remove_check_constraint('bounties', 'reward > 0')
 -- remove_check_constraint('bounties', nil, { name = 'bounties_reward_limit' })
@@ -1424,7 +1543,7 @@ end
 -- @param expression=nil [String/Map SQL condition of the constraint, or the options; needed to
 --   revert the statement]
 -- @param options=nil [Map name, and if_exists (do nothing when the metadata does not record the
---   constraint)]
+--   constraint for the table)]
 function Statements.remove_check_constraint(table_name, expression, options)
   if istable(expression) then
     options, expression = expression, nil
@@ -1450,7 +1569,9 @@ function Statements.remove_check_constraint(table_name, expression, options)
       ..tostring(table_name)..' is given!', 0)
   end
 
-  if options.if_exists and !ActiveRecord.metadata.checks[name] then return end
+  if options.if_exists and ActiveRecord.metadata.checks[name]?.table != table_name then return end
+
+  check_recorded('remove_check_constraint', table_name, name)
 
   if ActiveRecord.adapter:is_sqlite() then
     rebuild_sqlite_table('remove_check_constraint', table_name, { drop_check = name })
