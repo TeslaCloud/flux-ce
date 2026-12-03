@@ -290,14 +290,14 @@ function Doors:save_accesses(entity)
   end
 
   DoorAccess:transaction(function(transaction)
-    DoorAccess:where('door_id', record.id):delete_all()
-    DoorAccess:upsert_all(rows, { unique_by = { 'door_id', 'character_id' } })
-
     transaction:after_commit(function()
       record.accesses_dirty = nil
     end)
 
     transaction:after_rollback(failed)
+
+    DoorAccess:where('door_id', record.id):delete_all()
+    DoorAccess:upsert_all(rows, { unique_by = { 'door_id', 'character_id' } })
   end)
 end
 

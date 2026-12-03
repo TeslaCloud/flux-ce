@@ -408,14 +408,6 @@ function StaticEnts:delete_rows(ids, callback)
   local map = game.GetMap()
 
   StaticEntity:transaction(function(transaction)
-    for i = 1, #ids, chunk_size do
-      StaticEntity:where({ map = map, id = table.slice(ids, i, i + chunk_size - 1) }):delete_all()
-    end
-
-    for i = 1, #lost, chunk_size do
-      StaticConstraint:where({ map = map, id = table.slice(lost, i, i + chunk_size - 1) }):delete_all()
-    end
-
     transaction:after_commit(function()
       self:forget_constraints(lost)
 
@@ -459,6 +451,14 @@ function StaticEnts:delete_rows(ids, callback)
         callback(false)
       end
     end)
+
+    for i = 1, #ids, chunk_size do
+      StaticEntity:where({ map = map, id = table.slice(ids, i, i + chunk_size - 1) }):delete_all()
+    end
+
+    for i = 1, #lost, chunk_size do
+      StaticConstraint:where({ map = map, id = table.slice(lost, i, i + chunk_size - 1) }):delete_all()
+    end
   end)
 end
 

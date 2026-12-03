@@ -67,17 +67,17 @@ function Vendors:commit_trade(actor, vendor, currency, amount, item_id, revert, 
   end
 
   Vendor:transaction(function(transaction)
-    if amount > 0 then
-      Currencies:save_balance(actor, currency)
-    end
-
-    self:save_trade(vendor, item_id)
-
     if on_commit then
       transaction:after_commit(on_commit)
     end
 
     transaction:after_rollback(rolled_back)
+
+    if amount > 0 then
+      Currencies:save_balance(actor, currency)
+    end
+
+    self:save_trade(vendor, item_id)
   end)
 
   return !failed

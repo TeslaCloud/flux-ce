@@ -182,6 +182,14 @@ do
     record.dirty = true
 
     Vendor:transaction(function(transaction)
+      transaction:after_commit(function()
+        record.dirty = nil
+      end)
+
+      transaction:after_rollback(function(error_text)
+        report_failure('Vendor '..record.name, error_text)
+      end)
+
       record:save()
 
       local id = record.id
@@ -194,14 +202,6 @@ do
 
       write_rows(VendorItem, 'template_id', id, item_rows(id, data), old_data and item_rows(id, old_data))
       write_rows(VendorFaction, 'faction_id', id, faction_rows(id, data), old_data and faction_rows(id, old_data))
-
-      transaction:after_commit(function()
-        record.dirty = nil
-      end)
-
-      transaction:after_rollback(function(error_text)
-        report_failure('Vendor '..record.name, error_text)
-      end)
     end)
   end
 end

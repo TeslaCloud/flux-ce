@@ -119,18 +119,18 @@ function Doors:save_trade(actor, root, currency, sold, revert, on_commit)
   end
 
   Door:transaction(function(transaction)
+    if on_commit then
+      transaction:after_commit(on_commit)
+    end
+
+    transaction:after_rollback(rolled_back)
+
     Currencies:save_balance(actor, currency)
     self:save_door(root)
 
     if sold then
       self:save_accesses(root)
     end
-
-    if on_commit then
-      transaction:after_commit(on_commit)
-    end
-
-    transaction:after_rollback(rolled_back)
   end)
 
   return !failed

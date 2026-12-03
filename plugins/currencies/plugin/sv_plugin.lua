@@ -246,12 +246,12 @@ end
 -- then written with its first save.
 -- ```
 -- Door:transaction(function(transaction)
---   Currencies:save_balance(actor, 'tokens')
---   door_record:save()
---
 --   transaction:after_rollback(function(error_text)
 --     actor:set_money('tokens', actor:get_money('tokens') + price)
 --   end)
+--
+--   Currencies:save_balance(actor, 'tokens')
+--   door_record:save()
 -- end)
 -- ```
 -- @param actor [Player]
@@ -355,14 +355,14 @@ function Currencies:save_transfer(giver, receiver, currency_id, paid, received, 
   end
 
   local committed = Currency:transaction(function(transaction)
-    self:save_holder(giver, currency_id)
-    self:save_holder(receiver, currency_id)
-
     if on_commit then
       transaction:after_commit(on_commit)
     end
 
     transaction:after_rollback(rolled_back)
+
+    self:save_holder(giver, currency_id)
+    self:save_holder(receiver, currency_id)
   end)
 
   return committed
@@ -643,11 +643,11 @@ function Currencies:drop_money(actor, currency, amount, position, normal)
   end
 
   local committed = DroppedMoney:transaction(function(transaction)
-    self:save_balance(actor, currency)
-    record:save()
-
     transaction:after_commit(notify_drop)
     transaction:after_rollback(rolled_back)
+
+    self:save_balance(actor, currency)
+    record:save()
   end)
 
   if committed == false then
@@ -698,14 +698,6 @@ function Currencies:save_pickup(actor, entity, record, received, on_commit)
   end
 
   local committed = DroppedMoney:transaction(function(transaction)
-    self:save_balance(actor, currency)
-
-    record:wait_for_pending()
-
-    if record.id then
-      record:destroy()
-    end
-
     transaction:after_commit(function()
       records[record] = nil
       record.removed = true
@@ -715,6 +707,14 @@ function Currencies:save_pickup(actor, entity, record, received, on_commit)
     end)
 
     transaction:after_rollback(rolled_back)
+
+    self:save_balance(actor, currency)
+
+    record:wait_for_pending()
+
+    if record.id then
+      record:destroy()
+    end
   end)
 
   return committed
@@ -865,16 +865,6 @@ do
     end
 
     DroppedMoney:transaction(function(transaction)
-      DroppedMoney:where('map', map):delete_all()
-      reset_records()
-
-      for record in pairs(records) do
-        if !record.removed then
-          record.dirty = nil
-          record:save()
-        end
-      end
-
       transaction:after_commit(function()
         self.dropped_money_stale = nil
 
@@ -886,6 +876,16 @@ do
       end)
 
       transaction:after_rollback(rolled_back)
+
+      DroppedMoney:where('map', map):delete_all()
+      reset_records()
+
+      for record in pairs(records) do
+        if !record.removed then
+          record.dirty = nil
+          record:save()
+        end
+      end
     end)
   end
 end
