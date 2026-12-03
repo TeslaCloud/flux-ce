@@ -499,8 +499,8 @@ end
 -- }
 -- ```
 -- @param config [Map database settings as found in config/database.yml: adapter, host,
---   port, user, password, database, encoding, socket, flags, pool, checkout_timeout and
---   transaction_timeout]
+--   port, user, password, database, encoding, socket, flags, pool, checkout_timeout,
+--   transaction_timeout and async_commit]
 function ActiveRecord.establish_connection(config)
   local adapter_class, reason = find_adapter(config)
 

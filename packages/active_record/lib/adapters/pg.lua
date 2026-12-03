@@ -3,7 +3,10 @@
 -- asynchronously unless the adapter is in sync mode, bind parameters are numbered ($1,
 -- $2 and so on), and insert queries get the id of the new row through RETURNING id.
 -- Schema changes can be rolled back, so migrations run in a transaction. It is the only
--- adapter that `flux db:create` can create the database for.
+-- adapter that `flux db:create` can create the database for. The primary connection commits
+-- without waiting for the disk unless the database settings turn `async_commit` off, while the
+-- connections of the pool, which run the transactions, always wait for it (see
+-- #primary_connection_parameters).
 
 class 'ActiveRecord::Adapters::Pg' extends 'ActiveRecord::Adapters::Abstract'
 
@@ -210,11 +213,30 @@ function ActiveRecord.Adapters.Pg:connect_timeout()
   return math.max(math.ceil(self._checkout_timeout), 2)
 end
 
+--- Returns the connection parameters that the primary connection adds to its address and login,
+-- which the pg module keeps when it opens a lost connection again: `synchronous_commit` off, as
+-- `options='-c synchronous_commit=off'`, unless the database settings set `async_commit` to
+-- false. A commit on the primary connection then returns before PostgreSQL has written it to
+-- disk, which PostgreSQL does within three times its `wal_writer_delay`, 0.6 seconds by default.
+-- A crash of PostgreSQL or of its machine loses the commits of that last stretch: the database
+-- comes back as if they had been rolled back, in order and without corruption. A crash or a
+-- restart of the game server loses nothing that PostgreSQL has received. As a save writes only
+-- the changed columns, a lost write stays lost until its column changes again. The connections
+-- of the pool, which run the transactions of ActiveRecord.transaction (#open_connection), do not
+-- get these parameters and keep the setting of the server, so their COMMIT waits for the disk.
+-- @param config [Map database settings]
+-- @return [String the connection parameters, or nil when async_commit is false]
+function ActiveRecord.Adapters.Pg:primary_connection_parameters(config)
+  return config.async_commit != false ? "options='-c synchronous_commit=off'" : nil
+end
+
 --- Connects to a PostgreSQL server through the 'pg' module and sets the connection
--- encoding. Reports a failed connection with #connection_failed. The settings are kept for the
--- connections of the pool (see ActiveRecord::Adapters::Abstract#configure_pool).
+-- encoding, with the parameters of #primary_connection_parameters. Reports a failed connection
+-- with #connection_failed. The settings, without those parameters, are kept for the connections
+-- of the pool (see ActiveRecord::Adapters::Abstract#configure_pool).
 -- @param config [Map database settings: host, user, password, database, port (5432 if
---   omitted), encoding ('UTF8' if omitted), pool, checkout_timeout and transaction_timeout]
+--   omitted), encoding ('UTF8' if omitted), pool, checkout_timeout, transaction_timeout and
+--   async_commit (true if omitted)]
 -- @param on_connected=nil [Function called with the adapter once the connection is ready]
 -- @param on_failed=nil [Function called with the adapter and the error text when the
 --   connection fails, in place of #on_connection_failed]
@@ -243,7 +265,8 @@ function ActiveRecord.Adapters.Pg:connect(config, on_connected, on_failed)
   if pg then
     self.connection = pg.new_connection()
 
-    local success, err = self.connection:connect(host, user, password, database, port)
+    local success, err = self.connection:connect(host, user, password, database, port,
+      self:primary_connection_parameters(config))
 
     if success then
       success, err = self.connection:set_encoding(config.encoding or 'UTF8')
