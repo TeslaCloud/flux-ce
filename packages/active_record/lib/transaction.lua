@@ -401,8 +401,12 @@ end
 -- waits, so that a statement can use the result of the one before (the id of an insert, the
 -- object `find_or_create_by` finds); the connection goes back into the pool once the
 -- transaction has ended. The statements after a failed one are not sent and their error
--- callbacks are called, and the transaction is rolled back. An error raised by the function
--- rolls the transaction back as well; it is printed and not raised again. When no connection
+-- callbacks are called, and the transaction is rolled back. A save that is refused before it
+-- sends a statement, as when the object is not valid (see `ActiveRecord::Base#save`), and an
+-- error raised by the callback of a statement fail it the same way, the error printed once with
+-- its traceback. An error raised by the function rolls the transaction back as well; it is
+-- printed and not raised again. An error raised by a commit or rollback callback is printed, the
+-- other callbacks still run and the outcome stays what it is. When no connection
 -- can be checked out or BEGIN fails, the transaction fails at once: the function still runs,
 -- its statements are not sent and their error callbacks are called, and the rollback callbacks
 -- run. Every object that the function has saved or destroyed gets back the id, the loaded state

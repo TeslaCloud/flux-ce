@@ -718,16 +718,18 @@ function ActiveRecord.Adapters.Abstract:placeholder(_index)
   return '?'
 end
 
---- Calls the error callback of a query, if it has one. An error that it raises is printed.
+--- Calls the error callback of a query, if it has one. An error that it raises is handled as
+-- one that the callback of a query raises (see ActiveRecord::Adapters::Abstract#callback_failed).
+-- @param adapter [ActiveRecord::Adapters::Abstract]
 -- @param error_callback=nil [Function]
 -- @param error_text [String]
-local function call_error_callback(error_callback, error_text)
+local function call_error_callback(adapter, error_callback, error_text)
   if !isfunction(error_callback) then return end
 
   local status, exception = pcall(error_callback, tostring(error_text))
 
   if !status then
-    error_with_traceback(exception)
+    adapter:callback_failed(exception)
   end
 end
 
@@ -907,7 +909,7 @@ function ActiveRecord.Adapters.Abstract:raw_query(query, callback, query_type, b
 
   if watch then
     if watch.error_text then
-      return call_error_callback(error_callback, 'Not sent, an earlier statement of the transaction failed: '
+      return call_error_callback(self, error_callback, 'Not sent, an earlier statement of the transaction failed: '
         ..tostring(watch.error_text))
     end
 
@@ -938,7 +940,7 @@ end
 -- @param raise=true [Boolean passed on to #query_failed]
 -- @return [Any whatever #query_failed returns]
 function ActiveRecord.Adapters.Abstract:report_failure(query, error_text, error_callback, raise)
-  call_error_callback(error_callback, error_text)
+  call_error_callback(self, error_callback, error_text)
 
   local expected = error_callback and expected_failures[error_callback]
 
@@ -951,8 +953,9 @@ function ActiveRecord.Adapters.Abstract:report_failure(query, error_text, error_
   return self:query_failed(query, error_text, raise)
 end
 
---- Calls the callback of a query that has succeeded. An error raised by the callback is
--- printed and does not reach the caller of the query.
+--- Calls the callback of a query that has succeeded. An error raised by the callback does not
+-- reach the caller of the query: it is printed, and inside of a transaction it fails the
+-- transaction (see #callback_failed).
 -- @param callback [Function receives the result, the query string, the time the query took
 --   in seconds, the bindings and the number of affected rows]
 -- @param result [Any result of the query]
@@ -967,12 +970,23 @@ function ActiveRecord.Adapters.Abstract:run_callback(callback, result, query, qu
 
   if !status then
     ErrorNoHalt('ActiveRecord - '..self:get_sql_std()..' callback error!\n')
-    error_with_traceback(a)
+    self:callback_failed(a)
 
     return
   end
 
   return a, b, c, d
+end
+
+--- Handles an error that a callback of a query has raised: prints it with its traceback and,
+-- while the queries are watched for a transaction, fails the transaction with it as a failed
+-- statement does (see #fail_watch), so that the statements after it are not sent and the
+-- transaction rolls back. ActiveRecord::Base#save calls it for the callbacks that it runs.
+-- @param exception [Any what the callback raised]
+function ActiveRecord.Adapters.Abstract:callback_failed(exception)
+  error_with_traceback(tostring(exception))
+
+  self:fail_watch(exception)
 end
 
 --- Converts a value that ActiveRecord::Query#bind binds to the form in which the adapter

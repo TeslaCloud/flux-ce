@@ -1430,7 +1430,8 @@ end
 --- Finds the first object whose columns have the values given, or creates and saves one with
 -- them. Another server of the database can create the same object between the query and the
 -- insert, see #create_or_find_by. An object that fails its validations is handed to the
--- callback unsaved, without an id.
+-- callback unsaved, without an id; inside of a transaction, that fails the transaction (see
+-- #save).
 -- ```
 -- Whitelist:find_or_create_by({ user_id = id, faction_id = faction }, function(whitelist) ... end)
 -- ```
@@ -1462,7 +1463,8 @@ end
 -- as a failed query. Inside a transaction the insert is made in a savepoint, so that hitting a
 -- unique index leaves the transaction as it was, while any other failure of the insert, and a
 -- failure of what the callbacks of the object save along with it, fails the transaction. An
--- object that fails its validations is handed to the callback unsaved, without an id.
+-- object that fails its validations is handed to the callback unsaved, without an id, and fails
+-- the transaction that is open (see #save).
 -- ```
 -- Recognize:create_or_find_by({ character_id = id, target_id = target }, function(record) ... end)
 -- ```
@@ -1692,6 +1694,17 @@ local function report_save(callback, success, error_text)
 end
 
 --- @ignore
+-- Ends a save that is refused before a statement is sent, with false and the reason. Inside of a
+-- transaction the refusal first fails the transaction as a failed statement does (see
+-- ActiveRecord::Adapters::Abstract#fail_watch), so that the statements of the transaction after
+-- it are not sent and the transaction rolls back with the reason.
+local function refuse_save(callback, error_text)
+  ActiveRecord.adapter:fail_watch(error_text)
+
+  report_save(callback, false, error_text)
+end
+
+--- @ignore
 -- Calls the callbacks of the saves that were asked for while an insert was running.
 local function report_pending(self, success, error_text)
   local callbacks = self._save_pending_callbacks
@@ -1774,20 +1787,21 @@ end
 --- @ignore
 -- Ends a save whose update has been answered (see write_answered), then the saves that had
 -- nothing to write while it was pending, with its outcome. An error raised while one of them ends
--- is printed, and the others still end.
+-- is handled as one that the callback of a query raises (see
+-- ActiveRecord::Adapters::Abstract#callback_failed), and the others still end.
 local function answer_update(self, write, callback, error_text)
   local outcome = write_answered(self, write, error_text)
   local success, exception = pcall(end_update, self, callback, outcome)
 
   if !success then
-    error_with_traceback(exception)
+    ActiveRecord.adapter:callback_failed(exception)
   end
 
   for _, waiting in ipairs(write.waiting or {}) do
     success, exception = pcall(end_update, self, waiting, outcome)
 
     if !success then
-      error_with_traceback(exception)
+      ActiveRecord.adapter:callback_failed(exception)
     end
   end
 end
@@ -1831,7 +1845,11 @@ end
 -- changed of it and nothing when nothing has, which keeps a stale loaded object from overwriting
 -- what another has written to its row; a relation that was not loaded is nil and left alone. An
 -- object that has been destroyed is not saved. Inside of a transaction, the statements started
--- before on the row of the object are waited for first (see #wait_for_pending).
+-- before on the row of the object are waited for first (see #wait_for_pending), and a save that
+-- is refused before it sends a statement, because the object is not valid or has been destroyed,
+-- fails the transaction as a failed statement does: the statements after it are not sent and the
+-- transaction rolls back with the reason, which the callback of the save gets as well; so does
+-- an error that the callback of the save raises once its statement has run.
 -- ```
 -- local obj = Object.new()
 --   obj.money = 100
@@ -1848,7 +1866,7 @@ end
 -- @return [ActiveRecord::Base(self)]
 function ActiveRecord.Base:save(callback)
   if self._destroyed then
-    report_save(callback, false, self.class_name..' has been destroyed')
+    refuse_save(callback, self.class_name..' has been destroyed')
 
     return self
   end
@@ -2012,14 +2030,14 @@ function ActiveRecord.Base:save(callback)
       ErrorNoHalt(self.class_name..' does not have a valid ID after saving. This should never happen!\n')
       ErrorNoHalt('Please report this issue to TeslaCloud along with your logs.\n')
 
-      report_save(callback, false, self.class_name..' has no ID')
+      refuse_save(callback, self.class_name..' has no ID')
     end
   end, function(model, column, err_code)
     if model.invalid then
       model:invalid(column, err_code)
     end
 
-    report_save(callback, false, tostring(column)..' failed the '..tostring(err_code)..' validation')
+    refuse_save(callback, tostring(column)..' failed the '..tostring(err_code)..' validation')
   end)
 
   return self
