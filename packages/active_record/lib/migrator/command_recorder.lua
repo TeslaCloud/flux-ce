@@ -323,10 +323,29 @@ function ActiveRecord.CommandRecorder:revert(callback)
   end
 end
 
---- Runs the recorded statements in order.
+--- Checks whether a drop_table of a table comes after a position of a list of statements.
+local function dropped_after(commands, table_name, position)
+  for index = position + 1, #commands do
+    local entry = commands[index]
+
+    if entry.command == 'drop_table' and entry.args[1] == table_name then
+      return true
+    end
+  end
+
+  return false
+end
+
+--- Runs the recorded statements in order. A remove_index of a table that a later drop_table of
+-- the recorded statements drops is left out: dropping the table drops its indexes, and MySQL
+-- refuses to drop an index on its own that a foreign key of the table needs.
 function ActiveRecord.CommandRecorder:replay()
-  for _, entry in ipairs(self.commands) do
-    ActiveRecord.ddl(entry.command, unpack(entry.args, 1, entry.args.n))
+  local commands = self.commands
+
+  for index, entry in ipairs(commands) do
+    if entry.command != 'remove_index' or !dropped_after(commands, entry.args[1], index) then
+      ActiveRecord.ddl(entry.command, unpack(entry.args, 1, entry.args.n))
+    end
   end
 end
 
