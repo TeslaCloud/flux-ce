@@ -1,10 +1,10 @@
 --- Client hooks of the Items plugin: shows the progress of picking an item up by holding
 -- the use key, builds the menu of an item with its use, take, drop, destroy, pin and custom
--- options, drives the hotbar (the number keys, the mouse wheel and primary attack, the
--- selection that follows the active weapon, the keys that act on a hovered item and the bar
--- shown while the context menu is open), adds the inventory tab to the tab menu and makes the
--- bare background of the menu drop what is dragged onto it, and adds the items tab to the spawn
--- menu along with the `fl_icon_editor` console command.
+-- options, drives the hotbar (the number keys of the top row, the mouse wheel and primary
+-- attack, the selection that follows the active weapon, the keys that act on a hovered item and
+-- the bar shown while the context menu is open), adds the inventory tab to the tab menu and
+-- makes the bare background of the menu drop what is dragged onto it, and adds the items tab to
+-- the spawn menu along with the `fl_icon_editor` console command.
 
 local IsValid = IsValid
 local IN_WALK = IN_WALK
@@ -18,10 +18,10 @@ local label_background_color = Color(10, 12, 17, 200)
 local aborted_hold_start
 local held_entities = {}
 
---- The slots of the number key binds.
+--- The slot binds, which the weapon selector reacts to with the walk key held.
 local slot_binds = {
-  slot1 = 1, slot2 = 2, slot3 = 3, slot4 = 4, slot5 = 5,
-  slot6 = 6, slot7 = 7, slot8 = 8, slot9 = 9, slot0 = 0
+  slot1 = true, slot2 = true, slot3 = true, slot4 = true, slot5 = true,
+  slot6 = true, slot7 = true, slot8 = true, slot9 = true, slot0 = true
 }
 
 --- The steps of the mouse wheel binds.
@@ -58,16 +58,16 @@ function Items:PreDrawHalos()
   end
 end
 
---- Makes the selection of the hotbar follow the active weapon, reads the keys that act on a
--- hovered item (see `Hotbar.poll_hover_keys`), and aborts taking an item once it gets too far
--- from the center of the local player's screen. The server is asked once per hold.
+--- Makes the selection of the hotbar follow the active weapon, reads the number keys and the
+-- drop key (see `Hotbar.poll_keys`), and aborts taking an item once it gets too far from the
+-- center of the local player's screen. The server is asked once per hold.
 function Items:Think()
   local client = PLAYER
 
   if !IsValid(client) then return end
 
   Hotbar.follow_active_weapon()
-  Hotbar.poll_hover_keys()
+  Hotbar.poll_keys()
 
   local hold_start = client:get_nv('hold_start')
 
@@ -214,38 +214,24 @@ function Items:OnContextMenuClose()
   Hotbar.close_popup()
 end
 
---- Turns the number keys and the mouse wheel into the selection of the hotbar, and primary
--- attack into nothing while the hands hold an item of the hotbar, see `Hotbar.filter_attack`.
--- Leaves every bind alone while the walk key is held or the weapon selector is open (see
--- `Hotbar.is_selector_open`), when the binds drive the weapon selector, and while the local
--- player is dead; while the selector is open, the command still has primary attack taken from
--- it while an item is held. The mouse wheel is also left alone in a vehicle and while primary
--- attack is held, which the physgun uses. While the cursor is over an item, the presses of the
--- binds of the number keys and the drop key are taken and do nothing, since those keys act on
--- the item, and so are the releases of the binds whose presses have been taken (see
--- `Hotbar.take_hover_bind`).
+--- Keeps the binds of the keys that the hotbar acts on from the game (see `Hotbar.take_bind`):
+-- a number key of the top row whose slot the bar shows, which selects that slot or acts on a
+-- hovered item whatever it is bound to, and the drop key while an item is hovered. Every other
+-- bind, the slot binds included, passes while the walk key is held, the weapon selector is open
+-- (see `Hotbar.is_selector_open`) or the local player is dead, so that the slot binds and the
+-- mouse wheel drive the weapon selector with the walk key held. Otherwise the slot binds are
+-- swallowed and select nothing, wherever they are bound, so that the hidden weapon selection of
+-- the engine never runs, and the mouse wheel selects the slot a step away, except in a vehicle
+-- and while primary attack is held, which the physgun uses.
 -- @param client [Player]
 -- @param bind [String]
 -- @param pressed [Boolean]
+-- @param code [Number KEY_ enumerator of the key that has triggered the bind]
 -- @return [Boolean true when the hotbar has taken the bind, nil otherwise]
-function Items:PlayerBindPress(client, bind, pressed)
-  if Hotbar.take_hover_bind(bind, pressed) then return true end
+function Items:PlayerBindPress(client, bind, pressed, code)
+  if Hotbar.take_bind(bind, pressed, code) then return true end
   if !pressed or client:KeyDown(IN_WALK) or !client:Alive() or Hotbar.is_selector_open() then return end
-
-  local slot = slot_binds[bind]
-
-  if slot then
-    --- Called on the client when the local player presses one of the slot binds, `slot1` to
-    -- `slot9` and `slot0`, without the walk key held and while the weapon selector is not open.
-    -- The Items plugin handles it by selecting that slot of the hotbar, if the player is shown
-    -- it. It is run with `Plugin.call`, so gamemode functions do not receive it.
-    -- @param client [Player The local player]
-    -- @param slot [Number Number of the slot taken from the bind]
-    -- @realm [client]
-    Plugin.call('PlayerSelectSlot', client, slot)
-
-    return true
-  end
+  if slot_binds[bind] then return true end
 
   local step = cycle_binds[bind]
 
@@ -263,16 +249,16 @@ function Items:PlayerSelectSlot(_client, slot)
   Hotbar.select_key(slot)
 end
 
---- Keeps the weapon selector away from the number keys and the mouse wheel unless the walk key
--- is held or the selector is open already: without either they belong to the hotbar, so the
--- selector only opens with the walk key held. While the cursor is over an item, the binds of
--- the keys that act on it are kept away from it in any case.
+--- Keeps the weapon selector away from the keys that the hotbar acts on (see
+-- `Hotbar.takes_key`), and from the slot binds and the mouse wheel unless the walk key is held
+-- or the selector is open already, so that the selector only opens with the walk key held.
 -- @param client [Player]
 -- @param bind [String]
 -- @param _pressed [Boolean]
+-- @param code [Number KEY_ enumerator of the key that has triggered the bind]
 -- @return [Boolean false for those binds, nil otherwise]
-function Items:ShouldOpenWeaponSelect(client, bind, _pressed)
-  if Hotbar.is_hover_bind(bind) then return false end
+function Items:ShouldOpenWeaponSelect(client, bind, _pressed, code)
+  if Hotbar.takes_key(code) then return false end
 
   if (slot_binds[bind] or cycle_binds[bind]) and !client:KeyDown(IN_WALK) and !Hotbar.is_selector_open() then
     return false
@@ -291,9 +277,7 @@ end
 --- Checks once a second whether the slots of the hotbar that the local player is shown have
 -- changed, as their permissions may have.
 function Items:OneSecond()
-  if Hotbar.update_layout() then
-    Hotbar.refresh()
-  end
+  Hotbar.refresh_layout()
 end
 
 --- Refreshes the hotbar when the `items_hotbar_slots` config arrives.

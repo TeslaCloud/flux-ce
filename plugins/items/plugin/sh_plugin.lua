@@ -74,12 +74,13 @@
 -- item, and any item that can be used can be pinned to it. Slot 8 holds the hands, and slots
 -- 9 and 0 the physgun and the tool gun of the players who may use them. One slot is
 -- selected, and what is in it is in the hands of the player: the mouse wheel and the number
--- keys select a slot, primary attack runs the hotbar action of a held item that is not a
--- weapon (see `ItemBase:on_hotbar_use`), and with the walk key held the number keys and the
--- wheel open the weapon selector instead, which keeps them and primary attack for as long as
--- it is open: the hotbar then selects nothing and runs no action, and still keeps primary
--- attack from the hands weapon while an item is held. The `items_hotbar_slots` config sets how
--- many of the slots 1 to 7 the players have.
+-- keys of the top row, whatever they are bound to, select a slot, primary attack runs the
+-- hotbar action of a held item that is not a weapon (see `ItemBase:on_hotbar_use`), and with
+-- the walk key held the slot binds and the wheel open the weapon selector instead, which keeps
+-- them, the number keys and primary attack for as long as it is open: the hotbar then selects
+-- nothing and runs no action, and still keeps primary attack from the hands weapon while an
+-- item is held. The `items_hotbar_slots` config sets how many of the slots 1 to 7 the players
+-- have.
 --
 -- The plugin also adds the GiveItem command, the 'item' argument type that completes item IDs
 -- for commands, an items tab to the spawn menu, and the `has_item` and `has_item_data`

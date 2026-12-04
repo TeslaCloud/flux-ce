@@ -272,7 +272,10 @@ function PANEL:is_faded()
   return self.faded == true
 end
 
---- Closes the menu: fades the active panel out, remembers it for the next time the menu
+--- Closes the menu: ends a drag that started in the menu, or the wait for one, without dropping
+-- what is dragged, takes the mouse capture from its panel and gives the mouse and the keyboard
+-- back to the game at once, so that the cursor hides and keys reach their binds during the
+-- closing animation. Then fades the active panel out, remembers it for the next time the menu
 -- opens, calls its on_close method, slides the button bar away before removing the menu and
 -- runs the TabMenuClosed hook. Does nothing if the menu is closing already.
 function PANEL:close_menu()
@@ -280,6 +283,16 @@ function PANEL:close_menu()
 
   self.closing = true
   self.blur_target = 0
+
+  local drag_source = dragndrop.m_DraggingMain or dragndrop.m_DragWatch
+
+  if IsValid(drag_source) and drag_source:HasParent(self) then
+    dragndrop.StopDragging()
+    drag_source:MouseCapture(false)
+  end
+
+  self:SetMouseInputEnabled(false)
+  self:SetKeyboardInputEnabled(false)
 
   if IsValid(self.active_panel) then
     self.active_panel:AlphaTo(0, Theme.get_option('menu_anim_duration'), 0)

@@ -224,20 +224,9 @@ function PANEL:PaintOver(w, h)
   end
 end
 
---- Tells the Hotbar library that the cursor is over the slot, for the keys that act on the
--- hovered item (see `Hotbar.poll_hover_keys`).
-function PANEL:OnCursorEntered()
-  Hotbar.hover(self)
-end
-
---- Tells the Hotbar library that the cursor has left the slot.
-function PANEL:OnCursorExited()
-  Hotbar.unhover(self)
-end
-
 --- Returns what the keys of the hotbar act on while the cursor is over the slot: its item, if
 -- the inventory of the slot is part of the storage of the local player (see
--- `Hotbar.get_hover_target`).
+-- `Hotbar.get_hover_target`, which asks the slot under the visible cursor).
 -- @return [Item the item of the slot, Nil, Item the instance of the stack that the drop key
 --   drops; nothing for an empty slot or a slot of another inventory]
 function PANEL:get_hover_target()

@@ -15,7 +15,8 @@
 -- the slot. A press or a drag of the slot whose drag state is cleared under it, as
 -- `fl_inventory:rebuild` does, ends with its release or with a press of the other button, and
 -- neither that press nor the releases that follow do anything. While the cursor is over an
--- entry, the number keys move it and the drop key drops its item.
+-- entry, the number keys move it and the drop key drops its item, on the bar that the context
+-- menu or a key press shows only with a quick press.
 
 local IsValid = IsValid
 local math_scale = math.scale

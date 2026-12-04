@@ -215,8 +215,9 @@ do
   -- @param client [Player]
   -- @param bind [String the bind's command]
   -- @param pressed [Boolean whether the bind was pressed rather than released]
+  -- @param code [Number KEY_ enumerator of the key that has triggered the bind]
   -- @return [Boolean true if the bind was consumed, nil otherwise]
-  function PLUGIN:PlayerBindPress(client, bind, pressed)
+  function PLUGIN:PlayerBindPress(client, bind, pressed, code)
     if !client:InVehicle() and !client:KeyDown(IN_ATTACK) then
       --- Asks whether the weapon selector should handle a bind.
       -- Called on the client for every bind the local player presses or releases while they
@@ -224,8 +225,9 @@ do
       -- @param client [Player The local player]
       -- @param bind [String The command of the bind]
       -- @param pressed [Boolean Whether the bind was pressed rather than released]
+      -- @param code [Number The KEY_ enumerator of the key that has triggered the bind]
       -- @return [Boolean Return false to make the selector ignore the bind]
-      if hook.Run('ShouldOpenWeaponSelect', client, bind, pressed) != false then
+      if hook.Run('ShouldOpenWeaponSelect', client, bind, pressed, code) != false then
         local weapon_count = #client:GetWeapons()
         local old_index = self.weapon_index
         bind = bind:lower()

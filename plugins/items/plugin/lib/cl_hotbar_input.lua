@@ -1,23 +1,38 @@
---- Keys and drops of the hotbar in the interfaces that show the items of the local player: the
--- inventory tab of the tab menu, the bar of the context menu and the container view.
+--- Keys of the hotbar, and the keys and drops of the interfaces that show the items of the local
+-- player: the inventory tab of the tab menu, the bar of the context menu and the container view.
 --
--- While the cursor is over an item of the storage of the local player or over an entry of the
--- bar, the number keys and the drop key (`Hotbar.drop_key`) act on it. A number key puts the
--- item on the slot of that number, the same request as dragging it there (`fl_hotbar_place`),
--- or moves the entry there (`fl_hotbar_move`); the key of the slot of the hovered entry, keys
--- 8, 9 and 0 and those of slots past the item slots of the player do nothing. The drop key
--- drops one instance of the item into the world with the drop request of the inventory panels
--- (`fl_item_drop`): the hovered instance of a stack, the item of an equipped entry, or one
--- instance of a pinned item that the player carries, which leaves the pin on the bar.
+-- The number keys of the top row, `KEY_1` to `KEY_0`, and the drop key (`Hotbar.drop_key`) are
+-- read once a frame (`Hotbar.poll_keys`), whatever they are bound to. A number key counts only
+-- when the bar shows its slot to the local player (`Hotbar.shows_slot`); the hotbar leaves the
+-- keys of the other slots alone, so their binds run. While the cursor is over no item, a number
+-- key selects the slot of its number (`PlayerSelectSlot`), unless the local player is dead or
+-- holds the walk key, the weapon selector is open, or a panel has the keyboard, as the tab menu,
+-- the container view and every text field have.
 --
--- The item slots note the cursor entering and leaving them (`Hotbar.hover`), and the keys are
--- read once a frame while one of them is hovered (`Hotbar.poll_hover_keys`): a panel that has
--- the keyboard gets the keys in place of the binds, and none may have it, as in the context
--- menu or after the menu of an item has been opened. Meanwhile the presses of the binds of
--- those keys, and the releases of the binds whose presses have been taken, do not reach the
--- hotbar, the weapon selector or the game (`Hotbar.take_hover_bind`). Nothing is read while
--- the cursor is over no item, while something is dragged, while a text field has the keyboard
--- or while the game menu or the console is open.
+-- While the cursor is over an item of the storage of the local player or over an entry of a
+-- bar, the number keys and the drop key act on it instead. A number key puts the item on the
+-- slot of that number, the same request as dragging it there (`fl_hotbar_place`), or moves the
+-- entry there (`fl_hotbar_move`); the key of the slot of the hovered entry, keys 8, 9 and 0 and
+-- those of slots past the item slots of the player do nothing. The drop key drops one instance
+-- of the item into the world with the drop request of the inventory panels (`fl_item_drop`):
+-- the hovered instance of a stack, the item of an equipped entry, or one instance of a pinned
+-- item that the player carries, which leaves the pin on the bar. In the inventory screens it
+-- drops as it goes down. On the bar that the context menu or a key press shows
+-- (`Hotbar.is_popup_slot`) it drops only on a quick press, one that ends within
+-- `Hotbar.quick_drop_time` with the cursor still over the same slot, and drops the instance
+-- that the slot showed when the key went down; a longer press drops nothing and runs the bind
+-- of the key once that time is up, so that Q held over the bar opens the spawn menu a fifth of
+-- a second late. The hotbar runs both halves of such a bind: the release of a `+` command that
+-- it has run stays taken, and the hotbar runs the `-` command itself once the key is up or the
+-- game window loses focus, so that Q released closes the spawn menu.
+--
+-- An item slot is hovered only while the cursor is visible and the engine reports that slot
+-- under it (`Hotbar.get_hovered_slot`). No key is read while something is dragged, while the
+-- game window does not have focus, while a text field has the keyboard, while a binder traps a
+-- key or while the game menu or the console is open, and a press of the drop key that is still
+-- pending then neither drops nor runs its bind. The presses of the binds of the keys that the
+-- hotbar acts on, and the releases of the binds whose presses have been taken, reach neither
+-- the weapon selector nor the game (`Hotbar.take_bind`).
 --
 -- An entry dragged off the bar is taken off the hotbar when it is dropped onto an inventory
 -- panel of the storage of the local player, and stays when it is dropped onto another one
@@ -32,10 +47,15 @@
 -- @module [Hotbar]
 
 const IsValid = IsValid
+const RealTime = RealTime
+const has_focus = system.HasFocus
+const IN_WALK = IN_WALK
 const is_key_down = input.IsKeyDown
-const lookup_key_binding = input.LookupKeyBinding
+const is_key_trapping = input.IsKeyTrapping
 const is_game_ui_visible = gui.IsGameUIVisible
 const is_console_visible = gui.IsConsoleVisible
+const is_cursor_visible = vgui.CursorVisible
+const get_hovered_panel = vgui.GetHoveredPanel
 const get_keyboard_focus = vgui.GetKeyboardFocus
 const is_dragging = dragndrop.IsDragging
 
@@ -45,46 +65,66 @@ mod 'Hotbar'
 -- `KEY_` code on the client.
 Hotbar.drop_key = Hotbar.drop_key or KEY_Q
 
+--- The longest press of the drop key, in seconds, that drops the hovered entry of the bar that
+-- the context menu or a key press shows; a longer one runs the bind of the key. A plugin or the
+-- project may set another on the client.
+Hotbar.quick_drop_time = Hotbar.quick_drop_time or 0.2
+
 --- The slots of the number keys.
 const key_slots = {
   [KEY_1] = 1, [KEY_2] = 2, [KEY_3] = 3, [KEY_4] = 4, [KEY_5] = 5,
   [KEY_6] = 6, [KEY_7] = 7, [KEY_8] = 8, [KEY_9] = 9, [KEY_0] = 0
 }
 
-local hovered_panel
 local is_polling = false
 local key_states = {}
 local taken_binds = {}
 local drop_ids = {}
+local drop_slot
+local drop_item_obj
+local drop_press_key
+local drop_pressed_at
+local drop_bind
+local replayed_bind
+local replayed_key
 
---- Notes that the cursor has entered an item slot, which the keys act on while it is there.
--- @param panel [Panel the fl_inventory_item or fl_hotbar_slot]
-function Hotbar.hover(panel)
-  hovered_panel = panel
-  is_polling = false
-end
+--- Returns the item slot under the cursor: a panel that answers `get_hover_target`, such as an
+-- `fl_inventory_item` or `fl_hotbar_slot`, that the engine reports under the visible cursor.
+-- Nothing is hovered while the cursor is hidden or something is dragged.
+-- @return [Panel the slot, nil when the cursor is over none]
+function Hotbar.get_hovered_slot()
+  if !is_cursor_visible() or is_dragging() then return end
 
---- Notes that the cursor has left an item slot.
--- @param panel [Panel the fl_inventory_item or fl_hotbar_slot]
-function Hotbar.unhover(panel)
-  if hovered_panel == panel then
-    hovered_panel = nil
-    is_polling = false
+  local panel = get_hovered_panel()
+
+  if IsValid(panel) and panel.get_hover_target and panel:IsVisible() then
+    return panel
   end
 end
 
---- Returns what the keys act on while the cursor is over an item slot, as the slot tells it
--- (see `fl_inventory_item` and `fl_hotbar_slot`). Nothing is hovered while something is
--- dragged or the slot is hidden or gone.
+--- Returns what the keys act on while the cursor is over an item slot (see
+-- `Hotbar.get_hovered_slot`), as the slot tells it (see `fl_inventory_item` and
+-- `fl_hotbar_slot`).
 -- @return [Item the item to put on a slot, Number the slot of the hovered entry of the bar, nil
 --   for an item of an inventory, Item the instance that the drop key drops, nil if there is
 --   none; nothing when no item is hovered]
 function Hotbar.get_hover_target()
-  local panel = hovered_panel
+  local panel = Hotbar.get_hovered_slot()
 
-  if !IsValid(panel) or !panel:IsVisible() or is_dragging() then return end
+  if panel then
+    return panel:get_hover_target()
+  end
+end
 
-  return panel:get_hover_target()
+--- Checks whether an item slot is one of the bar that the context menu or a key press shows
+-- (`Hotbar.popup_panel`), where the drop key drops only on a quick press, rather than one of an
+-- inventory screen, where it drops at once.
+-- @param panel [Panel the fl_inventory_item or fl_hotbar_slot]
+-- @return [Boolean]
+function Hotbar.is_popup_slot(panel)
+  local popup = Hotbar.popup_panel
+
+  return IsValid(popup) and panel:GetParent() == popup
 end
 
 --- Tells what a number key does to the hovered item or entry.
@@ -120,8 +160,19 @@ function Hotbar.drop_entry(slot)
   end
 end
 
---- Acts on the hovered item or entry for a key that has gone down, see the file description.
--- The drop key closes the menus of items, whose item may be gone after the drop.
+--- Drops an item for the drop key: closes the menus of items, whose item may be gone after the
+-- drop, and asks the server to drop the item, if there is one.
+-- @param item_obj [Item/Nil the instance to drop, nil for a pin that the player has none of]
+function Hotbar.drop_for_key(item_obj)
+  CloseDermaMenus()
+
+  if item_obj then
+    Hotbar.drop_item(item_obj)
+  end
+end
+
+--- Acts on the hovered item or entry for a key, see the file description: the drop key drops it
+-- (see `Hotbar.drop_for_key`).
 -- @param key [Number KEY_ enumerator]
 function Hotbar.press_hover_key(key)
   local item_obj, hovered_slot, drop_obj = Hotbar.get_hover_target()
@@ -129,11 +180,7 @@ function Hotbar.press_hover_key(key)
   if !item_obj then return end
 
   if key == Hotbar.drop_key then
-    CloseDermaMenus()
-
-    if drop_obj then
-      Hotbar.drop_item(drop_obj)
-    end
+    Hotbar.drop_for_key(drop_obj)
 
     return
   end
@@ -148,15 +195,75 @@ function Hotbar.press_hover_key(key)
   end
 end
 
---- Checks whether the keys may be read: an item is hovered, no text field has the keyboard and
--- neither the game menu nor the console is open.
+--- Checks whether the keys may be read at all: the game window has focus, no text field has
+-- the keyboard, no binder traps a key and neither the game menu nor the console is open.
 -- @return [Boolean]
 local function can_read_keys()
-  if !Hotbar.get_hover_target() or is_game_ui_visible() or is_console_visible() then return false end
+  if !has_focus() or is_game_ui_visible() or is_console_visible() or is_key_trapping() then return false end
 
   local focus = get_keyboard_focus()
 
   return !IsValid(focus) or focus:GetClassName() != 'TextEntry'
+end
+
+--- Checks whether the number keys select slots while the cursor is over no item: the local
+-- player is alive and does not hold the walk key, the weapon selector is closed (see
+-- `Hotbar.is_selector_open`) and no panel has the keyboard, which would take the keys from the
+-- binds of the game.
+-- @return [Boolean]
+local function can_select_keys()
+  local client = PLAYER
+
+  return IsValid(client) and client:Alive() and !client:KeyDown(IN_WALK) and !Hotbar.is_selector_open()
+    and !IsValid(get_keyboard_focus())
+end
+
+--- Acts on a key that has gone down. A number key whose slot the bar does not show does nothing.
+-- Over an item the key acts on the item (see `Hotbar.press_hover_key`), except that the drop key
+-- over a slot of the bar that the context menu or a key press shows starts a press that drops
+-- the instance the slot shows only if it is quick. Over no item, a number key selects the slot
+-- of its number while the number keys select slots.
+-- @param key [Number KEY_ enumerator]
+function Hotbar.press_key(key)
+  local is_drop = key == Hotbar.drop_key
+  local slot = key_slots[key]
+
+  if !is_drop and !Hotbar.shows_slot(slot) then return end
+
+  local panel = Hotbar.get_hovered_slot()
+
+  if panel then
+    local item_obj, _hovered_slot, drop_obj = panel:get_hover_target()
+
+    if item_obj then
+      if is_drop and Hotbar.is_popup_slot(panel) then
+        drop_slot, drop_item_obj, drop_press_key, drop_pressed_at = panel, drop_obj, key, RealTime()
+
+        return
+      end
+
+      if is_drop then
+        drop_bind = nil
+      end
+
+      Hotbar.press_hover_key(key)
+
+      return
+    end
+  end
+
+  if is_drop or !can_select_keys() then return end
+
+  --- Called on the client when the local player presses one of the number keys of the top
+  -- row, `KEY_1` to `KEY_9` and `KEY_0`, whatever is bound to it, while the bar shows its slot
+  -- to them, the cursor is over no item, the player is alive and does not hold the walk key,
+  -- the weapon selector is closed and no panel has the keyboard. The Items plugin handles it by
+  -- selecting that slot of the hotbar. It is run with `Plugin.call`, so gamemode functions do
+  -- not receive it.
+  -- @param client [Player The local player]
+  -- @param slot [Number Number of the slot of the key, 1 to 9 or 0]
+  -- @realm [client]
+  Plugin.call('PlayerSelectSlot', PLAYER, slot)
 end
 
 --- Notes whether a key is down and tells whether it has gone down since it was last read.
@@ -171,24 +278,95 @@ local function went_down(key)
   return down and !was_down
 end
 
---- Reads the number keys and the drop key while an item is hovered and acts on the hovered item
--- for one key a frame: the drop key if it has gone down, otherwise one of the number keys that
--- have. The first read after the cursor has entered a slot, or after the keys could not be read,
--- only notes which keys are down, so that a key held before does not count; a key that goes
--- down in the very frame the cursor enters a slot counts as held before. A hovered slot that has
--- been removed without the cursor leaving it is forgotten. Called every frame; returns at once
--- while no item slot is hovered and allocates nothing.
-function Hotbar.poll_hover_keys()
-  if !hovered_panel then return end
+--- Runs the `-` half of the `+` command that `run_drop_bind` has run, with the code of its key,
+-- and forgets it. Its release stays taken (see `Hotbar.take_bind`), so this is the one release
+-- that runs.
+local function release_drop_bind()
+  local command = '-'..replayed_bind:sub(2)..' '..replayed_key
 
-  if !IsValid(hovered_panel) then
-    Hotbar.unhover(hovered_panel)
+  replayed_bind, replayed_key = nil, nil
+
+  PLAYER:ConCommand(command)
+end
+
+--- Runs the bind of the drop key whose press has been taken, if its key is still down, as the
+-- engine runs a bind: a command that starts with `+` gets the code of the key, and the hotbar
+-- keeps it to run its `-` half itself once the key is up (see `release_drop_bind`), while its
+-- release stays taken. A command without a `+` has no release, and its mark is removed.
+-- Forgets the bind either way.
+local function run_drop_bind()
+  local bind, key = drop_bind, drop_press_key
+
+  drop_bind = nil
+
+  if !bind or !is_key_down(key) then return end
+
+  if !bind:start_with('+') then
+    taken_binds[bind] = false
+
+    PLAYER:ConCommand(bind)
 
     return
   end
 
+  if replayed_bind then
+    release_drop_bind()
+  end
+
+  replayed_bind, replayed_key = bind, key
+
+  PLAYER:ConCommand(bind..' '..key)
+end
+
+--- Forgets a pending press of the drop key without dropping anything or running its bind.
+local function cancel_drop_press()
+  drop_slot, drop_item_obj, drop_pressed_at, drop_bind = nil, nil, nil, nil
+end
+
+--- Settles a pending press of the drop key. Once it has lasted longer than
+-- `Hotbar.quick_drop_time` with the key down, the press drops nothing and its bind runs. Once
+-- the key is up, the instance that the slot showed when the key went down is dropped if the
+-- press was quick and the cursor is still over that slot.
+local function settle_drop_press()
+  local elapsed = RealTime() - drop_pressed_at
+  local quick_drop_time = Hotbar.quick_drop_time
+
+  if is_key_down(drop_press_key) then
+    if elapsed > quick_drop_time then
+      drop_slot, drop_item_obj, drop_pressed_at = nil, nil, nil
+
+      run_drop_bind()
+    end
+
+    return
+  end
+
+  local panel, item_obj = drop_slot, drop_item_obj
+
+  cancel_drop_press()
+
+  if elapsed <= quick_drop_time and IsValid(panel) and panel == Hotbar.get_hovered_slot() then
+    Hotbar.drop_for_key(item_obj)
+  end
+end
+
+--- Reads the number keys and the drop key and acts on one key a frame (see `Hotbar.press_key`):
+-- the drop key if it has gone down, otherwise one of the number keys that have. First runs the
+-- `-` half of a bind of the drop key that the hotbar has run once its key is up or the game
+-- window has lost focus, whatever else has happened meanwhile. While the keys cannot be read, a
+-- pending press of the drop key is forgotten, and the first read after that only notes which
+-- keys are down, so that a key held before does not count. Then settles a pending press of the
+-- drop key, and runs the bind of a press of the drop key that has been taken without starting
+-- one. Called every frame; allocates nothing.
+function Hotbar.poll_keys()
+  if replayed_bind and (!has_focus() or !is_key_down(replayed_key)) then
+    release_drop_bind()
+  end
+
   if !can_read_keys() then
     is_polling = false
+
+    cancel_drop_press()
 
     return
   end
@@ -211,38 +389,46 @@ function Hotbar.poll_hover_keys()
   end
 
   if pressed_key and !fresh then
-    Hotbar.press_hover_key(pressed_key)
+    Hotbar.press_key(pressed_key)
+  end
+
+  if drop_pressed_at then
+    settle_drop_press()
+  elseif drop_bind then
+    run_drop_bind()
   end
 end
 
---- Checks whether a bind is one that the number keys or the drop key trigger while an item is
--- hovered, which the keys act on instead.
--- @param bind [String]
+--- Checks whether the hotbar acts on a key, so that its bind does not run: a number key whose
+-- slot the bar shows (see `Hotbar.shows_slot`) while an item is hovered or while the number keys
+-- select slots, or the drop key while an item is hovered.
+-- @param code [Number/Nil KEY_ enumerator]
 -- @return [Boolean]
-function Hotbar.is_hover_bind(bind)
-  if !hovered_panel or !Hotbar.get_hover_target() then return false end
+function Hotbar.takes_key(code)
+  local is_drop = code == Hotbar.drop_key
+  local slot = key_slots[code]
 
-  if bind == lookup_key_binding(Hotbar.drop_key) then return true end
+  if (!is_drop and slot == nil) or !can_read_keys() then return false end
+  if !is_drop and !Hotbar.shows_slot(slot) then return false end
+  if Hotbar.get_hover_target() then return true end
 
-  for key in pairs(key_slots) do
-    if bind == lookup_key_binding(key) then
-      return true
-    end
-  end
-
-  return false
+  return !is_drop and can_select_keys()
 end
 
---- Tells whether the hotbar takes a bind that has gone down or up, so that it does not reach
--- the game. A press is taken when it is a bind of the number keys or the drop key while an item
--- is hovered (see `Hotbar.is_hover_bind`), and marks the bind; a press that is not taken removes
--- the mark. A release is taken exactly when the bind is marked, whatever is hovered, and removes
--- the mark, so that the release of a bind always goes where its press went. Allocates nothing
--- but the first mark of a bind.
+--- Tells whether the hotbar takes a bind that has gone down or up, so that it reaches neither
+-- the weapon selector nor the game. A press is taken when the hotbar acts on its key (see
+-- `Hotbar.takes_key`), and marks the bind; the bind of a taken press of the drop key is kept,
+-- so that `Hotbar.poll_keys` runs it once the press turns out to be no quick one. A press that
+-- is not taken removes the mark. A release is taken exactly when the bind is marked, whatever
+-- is hovered, and removes the mark, so that the release of a bind always goes where its press
+-- went: the release of a `+` command that the hotbar has run for a long press of the drop key
+-- stays taken, as the hotbar runs its `-` half itself. Allocates nothing but the first mark of
+-- a bind.
 -- @param bind [String]
 -- @param pressed [Boolean true when the bind has gone down, false when it has gone up]
+-- @param code [Number/Nil KEY_ enumerator of the key that has triggered the bind]
 -- @return [Boolean]
-function Hotbar.take_hover_bind(bind, pressed)
+function Hotbar.take_bind(bind, pressed, code)
   if !pressed then
     if !taken_binds[bind] then return false end
 
@@ -251,7 +437,7 @@ function Hotbar.take_hover_bind(bind, pressed)
     return true
   end
 
-  if !Hotbar.is_hover_bind(bind) then
+  if !Hotbar.takes_key(code) then
     if taken_binds[bind] then
       taken_binds[bind] = false
     end
@@ -260,6 +446,10 @@ function Hotbar.take_hover_bind(bind, pressed)
   end
 
   taken_binds[bind] = true
+
+  if code == Hotbar.drop_key then
+    drop_bind, drop_press_key = bind, code
+  end
 
   return true
 end
@@ -313,7 +503,7 @@ end
 --   that holds fl_inventory panels]
 -- @return [Boolean]
 function Hotbar.is_cursor_in_air(receiver)
-  if vgui.GetHoveredPanel() != receiver then return false end
+  if get_hovered_panel() != receiver then return false end
 
   for panel in pairs(Hotbar.panels) do
     if Hotbar.is_cursor_on_card(panel) then return false end

@@ -12,9 +12,10 @@
 -- `Hotbar.select` selects a slot and puts its weapon in the hands: the weapon of a weapon
 -- entry, the physgun of slot 9 and the tool gun of slot 0, and the hands weapon for slot 8,
 -- an empty slot and any other entry, which the player then holds. The mouse wheel steps
--- through the slots with `Hotbar.cycle` and the number keys pick them with
--- `Hotbar.select_key`. When the active weapon changes by other means, the selection follows
--- it (`Hotbar.follow_active_weapon`); a player without a valid active weapon holds nothing.
+-- through the slots with `Hotbar.cycle` and the number keys of the top row, whatever they are
+-- bound to, pick them with `Hotbar.select_key`. When the active weapon changes by other means,
+-- the selection follows it (`Hotbar.follow_active_weapon`); a player without a valid active
+-- weapon holds nothing.
 -- While the selected slot holds an item that is not a weapon and the player is alive and out
 -- of a vehicle, primary attack does not reach the hands weapon and runs the hotbar action of
 -- the item instead (`Hotbar.filter_attack`, `ItemBase:on_hotbar_use`), unless a handler of
@@ -108,6 +109,24 @@ function Hotbar.update_layout()
   Hotbar.layout_count = Hotbar.build_layout(layout, slot_count, physgun, toolgun)
 
   return true
+end
+
+--- Works out again which slots the local player is shown (see `Hotbar.update_layout`), as their
+-- permissions may have changed, and refreshes the hotbar when the slots have changed.
+function Hotbar.refresh_layout()
+  if Hotbar.update_layout() then
+    Hotbar.refresh()
+  end
+end
+
+--- Checks whether the bar shows a slot to the local player, after working out the shown slots
+-- again (see `Hotbar.refresh_layout`).
+-- @param slot [Number]
+-- @return [Boolean]
+function Hotbar.shows_slot(slot)
+  Hotbar.refresh_layout()
+
+  return Hotbar.is_displayed(slot)
 end
 
 --- Fills the state of one slot, see `Hotbar.get_slot_state`.
@@ -305,10 +324,7 @@ function Hotbar.select_key(slot)
 
   next_key_press = cur_time + key_delay
 
-  if Hotbar.update_layout() then
-    Hotbar.refresh()
-  end
-
+  Hotbar.refresh_layout()
   Hotbar.select(slot)
 end
 
