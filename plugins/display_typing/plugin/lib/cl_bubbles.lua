@@ -5,9 +5,10 @@
 -- of the player is on screen the bubble sits above it; otherwise it is held at the edge of
 -- the screen in the direction of the player, with a pointer that way, and a player who is
 -- behind the viewer ends up at the bottom. Bubbles fade in and out, ease towards their place
--- and size, and are moved apart when several of them would overlap. A bubble is hidden
--- when the player is dead, not drawn or out of range, and when a wall is in the way unless
--- the 'display_typing_through_walls' config is enabled.
+-- and size, and are moved apart when several of them would overlap, and off the target ID
+-- that the local player is shown. A bubble is hidden when the player is dead, not drawn or
+-- out of range, and when a wall is in the way unless the 'display_typing_through_walls'
+-- config is enabled.
 --
 -- Themes restyle the bubbles with the 'typing_bubble_name', 'typing_bubble_kind' and
 -- 'typing_bubble_text' fonts, the 'typing_bubble_background', 'typing_bubble_text' and
@@ -531,46 +532,105 @@ function DisplayTyping:aim_bubble(bubble)
   bubble.goal_y = center_y + direction_y * reach
 end
 
---- Moves bubbles apart so that they do not cover each other. Older bubbles keep the place
--- they want; a newer one that would overlap is moved up or down until it is clear of the
--- ones before it. A bubble above a head moves up, away from the player, unless it is close
--- to the top of the screen; one at the edge moves towards the middle of the screen.
+--- Moves a box up or down until it is clear of another box, if the two overlap.
+-- @param x [Number center x of the box]
+-- @param y [Number center y of the box]
+-- @param w [Number width of the box]
+-- @param h [Number height of the box]
+-- @param other_x [Number center x of the other box]
+-- @param other_y [Number center y of the other box]
+-- @param other_w [Number width of the other box]
+-- @param other_h [Number height of the other box]
+-- @param push [Number 1 to move the box down, -1 to move it up]
+-- @param gap [Number space to keep between the boxes]
+-- @return [Number center y of the box, Boolean true if it has been moved]
+local function clear_box(x, y, w, h, other_x, other_y, other_w, other_h, push, gap)
+  local clear_y = (h + other_h) * 0.5 + gap
+
+  if abs(x - other_x) < (w + other_w) * 0.5 + gap and abs(y - other_y) < clear_y then
+    return other_y + push * clear_y, true
+  end
+
+  return y, false
+end
+
+--- Moves a listed bubble from the place it wants up or down until it is clear of an area and
+-- of the bubbles listed before it; a step of `DisplayTyping:arrange_bubbles`.
+-- @param index [Number position of the bubble in the list of the frame]
+-- @param push [Number 1 to move the bubble down, -1 to move it up]
+-- @param gap [Number space to keep between boxes]
+-- @param area_x [Number center x of the area to keep clear of, nil if there is none]
+-- @param area_y [Number center y of the area]
+-- @param area_w [Number width of the area]
+-- @param area_h [Number height of the area]
+-- @return [Number center y of the bubble]
+local function clear_bubble(index, push, gap, area_x, area_y, area_w, area_h)
+  local bubble = listed[index]
+  local x, y = bubble.goal_x, bubble.goal_y
+  local w, h = bubble.goal_w, bubble.goal_h
+
+  for _pass = 1, index + 1 do
+    local moved = false
+
+    if area_x then
+      y, moved = clear_box(x, y, w, h, area_x, area_y, area_w, area_h, push, gap)
+    end
+
+    for j = 1, index - 1 do
+      local other = listed[j]
+      local shifted
+
+      y, shifted = clear_box(x, y, w, h, other.place_x, other.place_y, other.goal_w, other.goal_h, push, gap)
+      moved = moved or shifted
+    end
+
+    if !moved then break end
+  end
+
+  return y
+end
+
+--- Moves bubbles apart so that they do not cover each other or the target ID that is shown
+-- (`Flux.TargetID:get_area`), with room for the pointer of a bubble above the target ID.
+-- The target ID and older bubbles keep their place; a newer bubble that would overlap is moved
+-- up or down until it is clear of them. A bubble above a head moves up, away from the player,
+-- unless it is close to the top of the screen; one at the edge moves towards the middle of the
+-- screen. A bubble that would be moved up past the top margin moves down in the same frame,
+-- and keeps moving down for as long as it has to move.
 -- @param count [Number how many bubbles are listed for drawing this frame]
 function DisplayTyping:arrange_bubbles(count)
   local gap = metrics.gap
   local margin = metrics.margin
   local view_h = view.h
+  local left, top, right, bottom = Flux.TargetID:get_area(view.origin)
+  local area_x, area_y, area_w, area_h
+
+  if left then
+    top -= metrics.pointer
+    area_x, area_y = (left + right) * 0.5, (top + bottom) * 0.5
+    area_w, area_h = right - left, bottom - top
+  end
 
   for i = 1, count do
     local bubble = listed[i]
-    local x, y = bubble.goal_x, bubble.goal_y
-    local w, h = bubble.goal_w, bubble.goal_h
+    local h = bubble.goal_h
+    local low, high = margin + h * 0.5, view_h - margin - h * 0.5
 
-    bubble.push = bubble.push or (y < view_h * (bubble.edge ? 0.5 : 0.25) ? 1 : -1)
+    bubble.push = bubble.push or (bubble.goal_y < view_h * (bubble.edge ? 0.5 : 0.25) ? 1 : -1)
 
-    for _pass = 1, i do
-      local moved = false
+    local y = clear_bubble(i, bubble.push, gap, area_x, area_y, area_w, area_h)
 
-      for j = 1, i - 1 do
-        local other = listed[j]
-        local clear_x = (w + other.goal_w) * 0.5 + gap
-        local clear_y = (h + other.goal_h) * 0.5 + gap
-
-        if abs(x - other.place_x) < clear_x and abs(y - other.place_y) < clear_y then
-          y = other.place_y + bubble.push * clear_y
-          moved = true
-        end
-      end
-
-      if !moved then break end
+    if y < low and bubble.push < 0 then
+      bubble.push = 1
+      y = clear_bubble(i, 1, gap, area_x, area_y, area_w, area_h)
     end
 
     if y == bubble.goal_y then
       bubble.push = nil
     end
 
-    bubble.place_x = x
-    bubble.place_y = clamp(y, margin + h * 0.5, view_h - margin - h * 0.5)
+    bubble.place_x = bubble.goal_x
+    bubble.place_y = clamp(y, low, high)
   end
 end
 

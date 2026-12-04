@@ -124,7 +124,8 @@ else
   end
 
   --- Draws the amount, written by `Currencies:format`, when the local player looks at the
-  -- entity, fading out with distance.
+  -- entity, fading out over 300 units, and records the area of the text with
+  -- `Flux.TargetID:set_area`.
   -- @param x [Number]
   -- @param y [Number]
   -- @param distance [Number distance between the local player and the entity]
@@ -143,15 +144,20 @@ else
       self.target_title = Currencies:format(currency, amount)
     end
 
-    local title = self.target_title
     local alpha = 255 - 255 * (distance / 300)
+
+    if alpha <= 0 then return end
+
+    local title = self.target_title
     local font = Theme.get_font('tooltip_large')
-    local text_w = util.text_size(title, font)
+    local text_w, text_h = util.text_size(title, font)
     local accent = Theme.get_color('accent_light')
 
     title_color.r, title_color.g, title_color.b, title_color.a = accent.r, accent.g, accent.b, alpha
     outline_color.a = alpha
 
     draw.SimpleTextOutlined(title, font, x - text_w * 0.5, y, title_color, nil, nil, 1, outline_color)
+
+    Flux.TargetID:set_area(self, text_w * -0.5, 0, text_w * 0.5, text_h)
   end
 end

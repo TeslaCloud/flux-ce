@@ -455,8 +455,9 @@ else
     return layout
   end
 
-  --- Draws the name and the description of the item when the local player looks at it up close.
-  -- Requests the item from the server and draws a loading cog if it is not known yet.
+  --- Draws the name and the description of the item when the local player looks at it up close,
+  -- and records the area of their box with `Flux.TargetID:set_area`. Requests the item from the
+  -- server and draws a loading cog if it is not known yet.
   -- @param x [Number screen position]
   -- @param y [Number screen position]
   -- @param distance [Number distance between the local player and the entity]
@@ -540,6 +541,8 @@ else
 
       y += line_heights[i]
     end
+
+    Flux.TargetID:set_area(self, box_x - x, -padding, box_x - x + box_width, box_height - padding)
 
     --- Called on the client every frame after the name and the description of an item
     -- entity have been drawn as its target ID. Handlers can draw more lines below them.

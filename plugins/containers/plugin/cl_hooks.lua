@@ -6,7 +6,8 @@ local target_fade = 255 / 300
 local target_desc_color = Color(255, 255, 255)
 local target_outline_color = Color(0, 0, 0)
 
---- Draws the name and the description of the container that the local player is looking at.
+--- Draws the name and the description of the container that the local player is looking at,
+-- and records their area with `Flux.TargetID:set_area`.
 -- @param entity [Entity]
 -- @param x [Number screen position]
 -- @param y [Number screen position]
@@ -18,6 +19,7 @@ function Containers:DrawEntityTargetID(entity, x, y, dist)
     if container_data then
       local title, is_custom = self:get_container_name(entity)
       local alpha = 255 - dist * target_fade
+      local top, half_width = y, 0
 
       target_desc_color.a = alpha
       target_outline_color.a = alpha
@@ -42,6 +44,7 @@ function Containers:DrawEntityTargetID(entity, x, y, dist)
           target_outline_color
         )
 
+        half_width = text_w * 0.5
         y = y + text_h + 4
       end
 
@@ -49,7 +52,7 @@ function Containers:DrawEntityTargetID(entity, x, y, dist)
 
       if desc then
         local font = Theme.get_font('tooltip_normal')
-        local text_w, _text_h = util.text_size(desc, font)
+        local text_w, text_h = util.text_size(desc, font)
 
         draw.SimpleTextOutlined(
           desc,
@@ -62,7 +65,12 @@ function Containers:DrawEntityTargetID(entity, x, y, dist)
           1,
           target_outline_color
         )
+
+        half_width = math.max(half_width, text_w * 0.5)
+        y += text_h
       end
+
+      Flux.TargetID:set_area(entity, -half_width, 0, half_width, y - top)
     end
   end
 end

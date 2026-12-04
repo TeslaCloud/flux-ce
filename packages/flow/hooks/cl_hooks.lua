@@ -10,6 +10,8 @@ local CurTime = CurTime
 local ScrW = ScrW
 local ScrH = ScrH
 local math_clamp = math.Clamp
+local math_min = math.min
+local math_max = math.max
 local surface_set_draw_color = surface.SetDrawColor
 local surface_draw_rect = surface.DrawRect
 const rounded_box = Shadow.rounded_box
@@ -368,12 +370,7 @@ function GM:HUDDrawTargetID()
 
       if util.vector_obstructed(client_pos, pos, target_filter) then return end
 
-      local dist = pos:Distance(client_pos)
-
-      pos.z = pos.z + 10 + dist * 0.075
-
-      local screen_pos = pos:ToScreen()
-      local x, y = screen_pos.x, screen_pos.y
+      local x, y, dist = Flux.TargetID:get_position(pos, client_pos)
 
       if ent:IsPlayer() and ent:has_initialized() and ent:Alive() then
         --- Called on the client every frame to draw the target ID of the player that the local
@@ -419,8 +416,9 @@ function GM:AdjustPlayerInfoLines(target, _x, _y, _distance, lines)
 end
 
 --- Collects the target ID lines of a player through the AdjustPlayerInfoLines hook and draws
--- them in order of priority, fading out between 500 and 640 units of distance. Nothing is
--- drawn if the PreDrawPlayerInfo hook returns false.
+-- them in order of priority, fading out between 500 and 640 units of distance, and records
+-- the area they take with `Flux.TargetID:set_area`. Nothing is drawn if the PreDrawPlayerInfo
+-- hook returns false.
 -- @param target [Player the player being looked at]
 -- @param x [Number screen x of the horizontal center of the text]
 -- @param y [Number screen y of the first line]
@@ -472,6 +470,9 @@ function GM:DrawPlayerTargetID(target, x, y, distance)
 
   outline_color.a = alpha
 
+  local start_y = y
+  local left, top, right, bottom = x, y, x, y
+
   for _, entry in SortedPairsByMemberValue(lines, 'priority') do
     local font = entry.font or Theme.get_font('tooltip_small')
     local entry_color = entry.color or color_white
@@ -483,22 +484,17 @@ function GM:DrawPlayerTargetID(target, x, y, distance)
     for i = 1, #wrapped do
       local line = wrapped[i]
       local w, h = text_size(line, font)
+      local line_x, line_y = x - w * 0.5 + offset_x, y + offset_y
 
-      draw_text_outlined(
-        line,
-        font,
-        x - w * 0.5 + offset_x,
-        y + offset_y,
-        color,
-        nil,
-        nil,
-        1,
-        outline_color
-      )
+      draw_text_outlined(line, font, line_x, line_y, color, nil, nil, 1, outline_color)
 
+      left, right = math_min(left, line_x), math_max(right, line_x + w)
+      top, bottom = math_min(top, line_y), math_max(bottom, line_y + h)
       y = y + h + 1
     end
   end
+
+  Flux.TargetID:set_area(target, left - x, top - start_y, right - x, bottom - start_y)
 
   --- Called on the client every frame after the target ID lines of a player have been
   -- drawn, for drawing more below them. Not called when PreDrawPlayerInfo has returned
