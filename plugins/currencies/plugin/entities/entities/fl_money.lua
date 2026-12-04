@@ -39,7 +39,8 @@ function ENT:set_currency_amount(value)
 end
 
 if SERVER then
-  --- Sets up physics, use type and collision group, and wakes the physics object.
+  --- Sets up physics, use type and collision group, and wakes the physics object. A money model
+  -- without a collision model gets a box instead, see `Entity:init_physics_box`.
   function ENT:Initialize()
     self:SetSolid(SOLID_VPHYSICS)
     self:SetMoveType(MOVETYPE_VPHYSICS)
@@ -48,6 +49,12 @@ if SERVER then
     self:SetCollisionGroup(COLLISION_GROUP_PASSABLE_DOOR)
 
     local phys_obj = self:GetPhysicsObject()
+
+    if !IsValid(phys_obj) then
+      self:init_physics_box()
+
+      phys_obj = self:GetPhysicsObject()
+    end
 
     if IsValid(phys_obj) then
       phys_obj:EnableMotion(true)

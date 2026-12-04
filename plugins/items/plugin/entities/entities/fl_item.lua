@@ -50,7 +50,8 @@ function ENT:OnRemove()
 end
 
 if SERVER then
-  --- Sets up the physics and the use type of the item entity.
+  --- Sets up the physics and the use type of the item entity. An item whose model has no
+  -- collision model gets a box instead, see `Entity:init_physics_box`.
   function ENT:Initialize()
     self:SetSolid(SOLID_VPHYSICS)
     self:SetMoveType(MOVETYPE_VPHYSICS)
@@ -58,6 +59,12 @@ if SERVER then
     self:SetUseType(ONOFF_USE)
 
     local phys_obj = self:GetPhysicsObject()
+
+    if !IsValid(phys_obj) then
+      self:init_physics_box()
+
+      phys_obj = self:GetPhysicsObject()
+    end
 
     if IsValid(phys_obj) then
       phys_obj:EnableMotion(true)
