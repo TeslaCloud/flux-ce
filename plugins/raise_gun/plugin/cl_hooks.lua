@@ -1,6 +1,6 @@
 --- Client side of the Raise Weapon plugin: holds the view model of a lowered weapon in its
 -- lowered pose and keeps the attack keys of the local player out of their commands while
--- their weapon is lowered.
+-- their weapon is lowered, but for those that the ShouldBlockLoweredAttack hook leaves to it.
 
 local rotation_translate = {
   ['default'] = Angle(30, -30, -25),
@@ -8,6 +8,9 @@ local rotation_translate = {
 }
 
 local lowered_offset = Vector()
+
+--- The keys that the PlayerCanAttack hook is asked about for every user command.
+const attack_keys = { IN_ATTACK, IN_ATTACK2 }
 
 --- Works out the lowered pose of a weapon: how far its view model is turned and moved
 -- when the weapon is fully lowered.
@@ -122,31 +125,57 @@ function RaiseGun:CalcViewModelView(weapon, view_model, old_eye_pos, old_eye_ang
   return old_eye_pos, eye_angles
 end
 
---- Removes the attack keys from the command when the PlayerCanAttack hook returns false.
+--- Removes every attack key that the PlayerCanAttack hook refuses from the command. A key
+-- that is removed here does not reach the server either, since the command is sent the way
+-- the client leaves it.
 -- @param _actor [Player]
 -- @param user_cmd [CUserCmd]
 function RaiseGun:StartCommand(_actor, user_cmd)
-  --- Asks whether the local player may attack.
-  -- Called on the client for every user command that is built; the plugin's own handler
-  -- denies it while the weapon is lowered.
-  -- @return [Boolean Return false to strip the primary and secondary attack keys from the
-  --   command]
-  if hook.Run('PlayerCanAttack') == false then
-    user_cmd:RemoveKey(IN_ATTACK | IN_ATTACK2)
+  local client = PLAYER
+
+  for _, key in ipairs(attack_keys) do
+    --- Asks whether the local player may attack with a key.
+    -- Called on the client for every user command that is built, once for primary and once
+    -- for secondary attack. The plugin's own handler refuses both while the weapon is
+    -- lowered, apart from the keys that `ShouldBlockLoweredAttack` leaves to the weapon.
+    -- @param client [Player The local player]
+    -- @param key [Number IN_ATTACK or IN_ATTACK2]
+    -- @return [Boolean Return false to take the key out of the command]
+    if hook.Run('PlayerCanAttack', client, key) == false then
+      user_cmd:RemoveKey(key)
+    end
   end
 end
 
---- Prevents the local player from attacking while their weapon is lowered, unless it is a
--- weapon that is never raised: such a weapon is used in the lowered pose.
--- @return [Boolean false if the weapon is lowered, nil otherwise]
-function RaiseGun:PlayerCanAttack()
-  local client = PLAYER
+--- Prevents the local player from attacking while their weapon is lowered. A weapon that is
+-- never raised is used in the lowered pose and keeps both keys, and so does any key that the
+-- ShouldBlockLoweredAttack hook leaves to the weapon; such a key reaches the server, where the
+-- fire of a lowered weapon stays blocked.
+-- @param client [Player the local player]
+-- @param key [Number IN_ATTACK or IN_ATTACK2]
+-- @return [Boolean false if the weapon is lowered and the key is kept from it, nil otherwise]
+function RaiseGun:PlayerCanAttack(client, key)
+  if client:is_weapon_raised() then return end
 
-  if !client:is_weapon_raised() then
-    local weapon = client:GetActiveWeapon()
+  local weapon = client:GetActiveWeapon()
 
-    if !IsValid(weapon) or self:get_fixed_state(weapon) != false then
-      return false
-    end
+  if !IsValid(weapon) then return false end
+  if self:get_fixed_state(weapon) == false then return end
+
+  --- Asks whether an attack key is taken out of the commands of the local player while their
+  -- weapon is lowered. Called on the client for every user command that is built while the
+  -- weapon is lowered, once for each attack key, but not for a weapon that is never raised.
+  -- A key that is left in the command reaches the server and the plugins that read it there,
+  -- while the weapon still does not fire: the server keeps the next fire of a lowered weapon
+  -- out of reach, and the weapon brings that time to the client. The Pickup Objects plugin
+  -- leaves secondary attack to the hands, which pick things up with it, and primary attack
+  -- while they hold something, which throws it.
+  -- @param client [Player The local player]
+  -- @param weapon [Weapon The lowered active weapon of the player]
+  -- @param key [Number IN_ATTACK or IN_ATTACK2]
+  -- @return [Boolean Return false to leave the key in the command]
+  -- @realm [client]
+  if hook.Run('ShouldBlockLoweredAttack', client, weapon, key) != false then
+    return false
   end
 end

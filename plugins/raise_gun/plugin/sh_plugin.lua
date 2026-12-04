@@ -2,11 +2,14 @@
 -- for a second.
 -- Holding the key again lowers the weapon, and so does switching weapons. A lowered weapon
 -- cannot fire and is held in a lowered pose; the physgun, gravity gun, tool gun and camera
--- always count as raised. The state is read and changed with `Player:is_weapon_raised`,
+-- always count as raised. The attack keys are kept out of the commands of a player whose
+-- weapon is lowered, except those that a `ShouldBlockLoweredAttack` handler leaves in them for
+-- a plugin to read, such as secondary attack with the hands, which the Pickup Objects plugin
+-- picks things up with. The state is read and changed with `Player:is_weapon_raised`,
 -- `Player:set_weapon_raised` and `Player:toggle_weapon_raised`, and plugins take part through
 -- the `PlayerCanRaiseWeapon`, `ShouldWeaponBeRaised`, `WeaponRaiseStateChanged`,
--- `PlayerApplyWeaponRaiseState`, `WeaponRaised`, `WeaponLowered`, `PlayerCanAttack` and
--- `GetWeaponLoweredView` hooks.
+-- `PlayerApplyWeaponRaiseState`, `WeaponRaised`, `WeaponLowered`, `PlayerCanAttack`,
+-- `ShouldBlockLoweredAttack` and `GetWeaponLoweredView` hooks.
 --
 -- A weapon can fix its own state and its lowered pose with fields, which are read from the
 -- item that gives the weapon (the item template whose `weapon_class` is the class of the

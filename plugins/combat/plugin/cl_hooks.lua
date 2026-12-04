@@ -53,9 +53,11 @@ function CombatSystem:PostDrawTranslucentRenderables(depth, skybox)
 end
 
 --- Prevents the local player from attacking while their weapon is frozen.
+-- @param client [Player the local player]
+-- @param _key [Number IN_ATTACK or IN_ATTACK2]
 -- @return [Boolean false if the weapon is frozen, nil otherwise]
-function CombatSystem:PlayerCanAttack()
-  local weapon = PLAYER:GetActiveWeapon()
+function CombatSystem:PlayerCanAttack(client, _key)
+  local weapon = client:GetActiveWeapon()
 
   if IsValid(weapon) and weapon:is_frozen() then
     return false

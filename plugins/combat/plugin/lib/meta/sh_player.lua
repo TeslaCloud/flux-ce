@@ -59,6 +59,15 @@ function player_meta:has_turn(turn_type)
   return self:get_turns(turn_type) > 0
 end
 
+--- Checks whether the turn based combat lets the player attack: always outside of a combat,
+-- and in a combat only during their own turn while they have an attack turn left.
+-- @return [Boolean]
+function player_meta:can_attack()
+  if !self:in_combat() then return true end
+
+  return !self:is_frozen() and self:has_turn(TURN_ATTACK)
+end
+
 --- Resets the player's attack and move turns at the start of their turn, using the weapon's turns if it has any.
 function player_meta:restore_turns()
   local turns = {

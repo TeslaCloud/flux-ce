@@ -3,7 +3,8 @@
 -- the others stay frozen, a player has 60 seconds, an attack turn and two move turns (a
 -- weapon item may set its own number of attack turns with a `turns` field), and an NPC acts
 -- for 4 seconds. Walking uses up the move turns, attacking, switching weapons and reloading
--- the attack turns, using or moving an item a move turn. A player ends their turn with the
+-- the attack turns, using or moving an item a move turn. The hands pick up and throw objects
+-- only while the player may attack (`Player:can_attack`). A player ends their turn with the
 -- Show Help key (F1), and one who has not acted yet in it tries to leave the combat, which a
 -- hit interrupts. A combat ends when nobody is left who is willing to fight.
 --

@@ -1,6 +1,7 @@
 --- Server hooks of the turn based combat: starting and joining combats when players and NPCs
--- attack each other, rolling the attacks, taking the turns of players for what they do, and
--- removing the dead and the removed from their combats.
+-- attack each other, rolling the attacks, taking the turns of players for what they do,
+-- keeping the hands from picking up and throwing objects without an attack turn, and removing
+-- the dead and the removed from their combats.
 
 local config_get = Config.get
 
@@ -54,7 +55,7 @@ end
 -- @return [Boolean true to block the switch, nil otherwise]
 function CombatSystem:PlayerSwitchWeapon(actor)
   if actor:in_combat() then
-    if actor:is_frozen() or !actor:has_turn(TURN_ATTACK) then
+    if !actor:can_attack() then
       return true
     else
       actor:take_turn(TURN_ATTACK, actor:get_turns(TURN_ATTACK))
@@ -77,7 +78,7 @@ end
 -- @param raised [Boolean true if the weapon is about to be raised]
 -- @return [Boolean false to prevent raising, nil otherwise]
 function CombatSystem:PlayerCanRaiseWeapon(actor, raised)
-  if raised and actor:in_combat() and (actor:is_frozen() or !actor:has_turn(TURN_ATTACK)) then
+  if raised and !actor:can_attack() then
     return false
   end
 end
@@ -87,7 +88,30 @@ end
 -- @param _weapon [Weapon held weapon]
 -- @return [Boolean false to keep the weapon lowered, nil otherwise]
 function CombatSystem:ShouldWeaponBeRaised(actor, _weapon)
-  if actor:in_combat() and (actor:is_frozen() or !actor:has_turn(TURN_ATTACK)) then
+  if !actor:can_attack() then
+    return false
+  end
+end
+
+--- Keeps the hands from picking up or grabbing objects in combat while the player may not
+-- attack. Letting go of what they hold stays allowed.
+-- @param actor [Player player picking the object up]
+-- @param _ent [Entity object being picked up]
+-- @param _drag [Boolean whether the object is a ragdoll that is going to be dragged]
+-- @return [Boolean false to prevent the pickup, nil otherwise]
+function CombatSystem:PlayerCanPickupObject(actor, _ent, _drag)
+  if !actor:can_attack() then
+    return false
+  end
+end
+
+--- Keeps the hands from throwing what they hold in combat while the player may not attack;
+-- the player can still drop it.
+-- @param actor [Player player throwing the object]
+-- @param _ent [Entity object being thrown]
+-- @return [Boolean false to prevent the throw, nil otherwise]
+function CombatSystem:PlayerCanThrowObject(actor, _ent)
+  if !actor:can_attack() then
     return false
   end
 end

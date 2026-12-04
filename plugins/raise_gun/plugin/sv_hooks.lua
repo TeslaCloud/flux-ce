@@ -2,6 +2,9 @@
 -- is held, lowers the weapon a player switches to, blocks the fire of a lowered weapon and
 -- lets a raised one fire again.
 
+--- The attack keys whose commands a lowered weapon is checked for before it handles them.
+const attack_buttons = IN_ATTACK | IN_ATTACK2
+
 --- Starts a one second timer that toggles the player's weapon raise when reload is pressed.
 -- Does nothing while the `raise_gun_enabled` config is off.
 -- @param actor [Player]
@@ -132,5 +135,26 @@ function RaiseGun:PlayerThink(actor, cur_time)
     end
   elseif weapon.fl_fire_blocked then
     self:release_fire(weapon, cur_time + (fixed_state == nil and self:get_fire_delay() or 0))
+  end
+end
+
+--- Blocks the fire of a lowered weapon before it handles a command that holds an attack key,
+-- if its fire is not blocked yet: the weapon has been lowered by something other than
+-- `Player:set_weapon_raised`, such as running while the `raise_gun_sprint_lowers_weapon`
+-- config is on, and `PlayerThink` has not come round to it. A command without an attack key
+-- is left alone, and so is a weapon that is never raised.
+-- @param actor [Player]
+-- @param user_cmd [CUserCmd]
+function RaiseGun:StartCommand(actor, user_cmd)
+  if (user_cmd:GetButtons() & attack_buttons) == 0 then return end
+
+  local weapon = actor:GetActiveWeapon()
+
+  if !IsValid(weapon) or self:get_fixed_state(weapon) != nil or actor:is_weapon_raised() then return end
+
+  local cur_time = CurTime()
+
+  if !weapon.fl_fire_blocked or self:is_fire_unblocked(weapon, cur_time) then
+    self:block_fire(weapon, cur_time)
   end
 end
