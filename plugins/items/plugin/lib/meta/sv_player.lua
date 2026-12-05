@@ -6,6 +6,19 @@ local pairs = pairs
 local table_add = table.Add
 local player_meta = FindMetaTable('Player')
 
+--- Checks whether an item may go into an inventory (see the `CanItemTransfer` hook) and has room
+-- there.
+-- @param inventory [Inventory]
+-- @param item_obj [Item an item, or an item template]
+-- @return [Boolean]
+local function can_take(inventory, item_obj)
+  if hook.Run('CanItemTransfer', item_obj, inventory) == false then return false end
+
+  local x, y = inventory:find_position(item_obj, inventory:get_item_size(item_obj))
+
+  return x != nil and y != nil
+end
+
 --- @warning [Internal]
 -- Creates the player's default inventories.
 function player_meta:create_inventories()
@@ -314,6 +327,39 @@ function player_meta:give_item(id, amount, data, inv_type)
   inventory:sync()
 
   return success, error_text, given
+end
+
+--- Finds the inventory that an item would go into on behalf of the player: the given inventory,
+-- such as the one that holds the item that another item has been dropped onto, or else an
+-- inventory of the storage of the player (see `Hotbar.storage_types`), the first that the item
+-- may go into (see the `CanItemTransfer` hook) and that has room for it. Creates and moves
+-- nothing, so it tells beforehand whether an item can be given.
+-- ```
+-- local template = Item.find_by_id('cartridge')
+-- local inventory = actor:find_inventory_for(template, Inventories.find_by_item(other))
+--
+-- if !inventory then
+--   return false, 'error.inventory.no_space'
+-- end
+--
+-- inventory:give_item('cartridge')
+-- inventory:sync()
+-- ```
+-- @param item_obj [Item an item that is in no inventory, or an item template]
+-- @param inventory=nil [Inventory the inventory to try first]
+-- @return [Inventory, nil if there is none]
+function player_meta:find_inventory_for(item_obj, inventory)
+  if inventory and can_take(inventory, item_obj) then
+    return inventory
+  end
+
+  for inv_type in pairs(Hotbar.storage_types) do
+    local storage = self:get_inventory(inv_type)
+
+    if storage and storage != inventory and can_take(storage, item_obj) then
+      return storage
+    end
+  end
 end
 
 --- Takes one item from the player.

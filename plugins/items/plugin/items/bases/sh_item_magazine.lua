@@ -49,8 +49,8 @@ function ItemMagazine:get_fraction_left()
 end
 
 if SERVER then
-  --- Fills the magazine with rounds from an ammunition item, as many as fit and the item has,
-  -- and synchronizes the inventories of both. Server-side only.
+  --- Fills the magazine with rounds from an ammunition item, as many as fit and the item has.
+  -- Leaves the inventory of the magazine to `Item.combine` to synchronize. Server-side only.
   -- @param box [Item an ammunition item of the kind of the magazine]
   -- @return [Boolean whether any rounds have been moved, String error phrase]
   function ItemMagazine:fill(box)
@@ -67,8 +67,6 @@ if SERVER then
     end
 
     self:set_rounds(rounds + taken)
-
-    Inventories.find_by_item(self)?.:sync()
 
     return true
   end

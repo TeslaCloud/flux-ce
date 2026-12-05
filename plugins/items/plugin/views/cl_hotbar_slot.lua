@@ -3,13 +3,14 @@
 -- `Hotbar.refresh` has worked out for its slot: the key number, the item of the entry with the
 -- amount of a pinned item, dimmed when the player has none of it, the fixed icons of the hands,
 -- the physgun and the tool gun, and a ring around the selected or hovered slot, drawn over
--- everything else, which shows a drop that would be used on the equipped item of the slot.
+-- everything else, which shows a drop that would be combined with the item of the slot.
 -- `PANEL:update` compares that state with what the slot shows and recreates the icon or the
 -- model of the item only when the item or the kind of the entry has changed.
 --
--- An item dragged from an inventory onto one of the item slots is put on it, unless it can be
--- used on the equipped item of the slot, such as a magazine on a weapon (see
--- `ItemBase:can_combine`), and an entry dragged onto another item slot is moved there. An
+-- An item dragged from an inventory onto one of the item slots is put on it, unless it is
+-- combined with the item of the slot, the equipped item or the instance that a pinned entry
+-- uses, such as a magazine with a weapon (see `lib/sh_combine.lua`), and an entry dragged onto
+-- another item slot is moved there, never combined. An
 -- entry dragged onto an inventory of the storage of the player, or right-clicked, is taken
 -- off; one dragged onto the world outside the card of its bar, or onto the bare background of
 -- the inventory tab or of the tab menu outside that card, has its item dropped, and one
@@ -53,8 +54,8 @@ local fixed_slots = {
 local dpanel = baseclass.Get('DPanel')
 
 --- Puts an item that has been dragged from an inventory onto the slot, after what
--- `Hotbar.receive_inventory_item` does for the bar and every slot, or uses it on the equipped
--- item of the slot if it can be used on that item.
+-- `Hotbar.receive_inventory_item` does for the bar and every slot, or combines it with the item
+-- of the slot (see `PANEL:find_combine_target`).
 -- @param receiver [Panel the fl_hotbar_slot]
 -- @param dropped [List<Panel> the dragged fl_inventory_item panels]
 -- @param is_dropped [Boolean]
@@ -63,12 +64,11 @@ local function receive_item(receiver, dropped, is_dropped)
 
   if !item_obj or !Hotbar.is_item_slot(receiver.slot) then return end
 
-  local equipped = receiver:find_combine_target(item_obj)
+  local dragged = dropped[1]:get_dragged_item()
+  local target = dragged and receiver:find_combine_target(dragged)
 
-  if equipped then
-    local instance_ids = dropped[1].instance_ids
-
-    Cable.send('fl_item_combine', instance_ids[#instance_ids], equipped.instance_id)
+  if target then
+    Cable.send('fl_item_combine', dragged.instance_id, target.instance_id)
   else
     Cable.send('fl_hotbar_place', receiver.slot, item_obj.instance_id)
   end
@@ -92,28 +92,30 @@ end
 
 local PANEL = {}
 
---- Finds the item that an item dropped onto the slot is used on instead of being put on the
--- slot: the equipped item of the slot, if the dropped item can be used on it (see
--- `ItemBase:can_combine`).
--- @param item_obj [Item]
+--- Finds the item that an item dropped onto the slot is combined with instead of being put on
+-- the slot: the item of its entry, the equipped item or the instance that a pinned entry uses,
+-- if either of them can be used on the other (see `Item.find_combination`).
+-- @param item_obj [Item the instance that the drop uses (see
+--   `fl_inventory_item:get_dragged_item`)]
 -- @return [Item, nil if there is none]
 function PANEL:find_combine_target(item_obj)
-  local equipped = self.kind == 'equip' and self.item_data
+  local state = self.kind and Hotbar.get_slot_state(self.slot)
+  local target = state and state.instance
 
-  if equipped and item_obj != equipped and item_obj:can_combine(equipped) then
-    return equipped
+  if target and Item.find_combination(item_obj, target) then
+    return target
   end
 end
 
---- Checks whether the item dragged from an inventory over the slot would be used on the
--- equipped item of the slot if it were dropped (see `PANEL:find_combine_target`).
+--- Checks whether the item dragged from an inventory over the slot would be combined with the
+-- item of the slot if it were dropped (see `PANEL:find_combine_target`).
 -- @return [Boolean]
 function PANEL:is_combine_hovered()
   local drag_slot = Flux.inventory_drag_slot
 
   if !IsValid(drag_slot) or !drag_slot:IsDragging() or !self:IsHovered() then return false end
 
-  local item_obj = drag_slot.item_data
+  local item_obj = drag_slot:get_dragged_item()
 
   return item_obj != nil and self:find_combine_target(item_obj) != nil
 end
@@ -270,7 +272,7 @@ end
 -- the player has none of, the key number, the amount of a pinned item, what the theme and the
 -- paint_over_slot callback of the item draw, and last the ring around the selected or hovered
 -- slot, which keeps its color whatever is under it, in the success color of the theme while an
--- item dragged over the slot would be used on its equipped item.
+-- item dragged over the slot would be combined with its item.
 -- @param w [Number]
 -- @param h [Number]
 function PANEL:PaintOver(w, h)

@@ -54,6 +54,7 @@ en:
       nothing_to_reload: You carry nothing to reload this weapon with.
       nothing_to_unload: The weapon is not loaded.
       destroy_not_empty: Empty this item before you destroy it.
+      replace_worn: Take this item off first.
       destroy_equipped: "You cannot destroy this item while it cannot be unequipped."
       drop_equipped: "You cannot drop this item while it cannot be unequipped."
       nothing_to_treat: You have no wounds that this could treat.
@@ -67,6 +68,7 @@ en:
       disabled: The inventory is disabled.
       cant_equip: This item cannot be equipped.
       too_big: The item is too big.
+      not_accepted: This item cannot go into that inventory.
       missing: There is no inventory to put the item into.
   item:
     action:

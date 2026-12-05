@@ -324,6 +324,32 @@ end
 
 The hotbar can be changed in the inventory tab of the tab menu, in the context menu and, for the keys, in the container view. An item of the main inventory or the pockets is put on a slot by dragging it there, or by pressing the number of the slot while the cursor is over the item; an entry is moved to another slot the same way. Dragging an entry back onto the inventory, or right-clicking it, takes it off; dragging it onto the world, or onto the bare background of the inventory tab or of the tab menu, drops its item, and dragging it onto any other panel, a button of the tab menu included, leaves it where it is. An item dragged out of an inventory is told apart the same way on those backgrounds and on the background of the container view (`Inventories.receive_item_on_background`): dropped onto their thin air it is dropped into the world, and dropped onto any other panel on them, the title bar and border of the window of an opened bag included, it stays in its inventory. Pressing Q (`Hotbar.drop_key`) while the cursor is over an item or an entry drops one of it into the world; a pinned entry stays on the bar. In the inventory tab and the container view the item drops as the key goes down. On the bar of the context menu only a quick press drops it, one that ends within `Hotbar.quick_drop_time` (a fifth of a second) over the same entry; a longer press drops nothing and does what the key is bound to once that time is up, so that Q held over the bar opens the spawn menu and its release closes it. A quick press drops the item that the entry showed when the key went down. An equipped item that cannot be unequipped cannot be dropped either, and stays with a player who dies.
 
+An item can be used on another one by dragging either of them onto the other, in an inventory, across two open inventories, onto an entry of the hotbar or as an entry onto an item. The combination is written on one of the two items: `can_combine(other, dragged)` on both realms says whether it applies, and `combine(actor, other, dragged)` on the server does it, where `dragged` tells whether the item itself was dragged. A repair kit that mends a weapon and stays where it was:
+
+```lua
+ITEM.name = 'item.repair_kit.name'
+ITEM.description = 'item.repair_kit.description'
+ITEM.model = 'models/items/item_item_crate.mdl'
+
+function ITEM:can_combine(other)
+  return other:is('weapon')
+end
+
+if SERVER then
+  function ITEM:combine(_actor, weapon)
+    if weapon:get_data('condition', 100) >= 100 then
+      return false, 'error.repair_kit.not_damaged'
+    end
+
+    weapon:set_data('condition', 100)
+
+    return true
+  end
+end
+```
+
+Both items stay where they were unless the callback consumes, replaces or gives items. The rule that decides which item's callback runs, every place a drop combines, and the recipes for what a callback may do are at the top of [`plugins/items/plugin/lib/sh_combine.lua`](../plugins/items/plugin/lib/sh_combine.lua).
+
 While the cursor rests on an item in an inventory, on the hotbar or in the items tab of the spawn menu, a card describes it: its name with the amount of a stack, its category, whether it is equipped and its description. Holding Shift adds its details. Every player sees the fields of its custom data that the item names in `ITEM.visible_data`, a map of data keys to a name phrase, to `true` for the value under its key, or to a table of `name`, `text` (a phrase shown with the field, `{value}` standing for the value), `format` and `order`:
 
 ```lua

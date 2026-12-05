@@ -200,6 +200,13 @@ function Inventory:is_default()
   return self.default
 end
 
+--- Checks whether the inventory is an equipment inventory, which holds the items that its
+-- owner wears, by its type starting with `equipment`.
+-- @return [Boolean]
+function Inventory:is_equipment()
+  return self.type:start_with('equipment')
+end
+
 --- @warning [Internal]
 -- Rebuilds the inventory slots hash.
 function Inventory:rebuild()

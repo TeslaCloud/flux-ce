@@ -51,20 +51,53 @@ PANEL.instance_ids = {}
 PANEL.icon = nil
 PANEL.rotated = false
 
---- Checks whether the item of the slot is the one that the dragged item would be used on if it
--- were dropped onto the hovered slot (see `fl_inventory:find_combine_target`).
+--- Checks whether the item of the slot is the one that the dragged item would be combined with
+-- if it were dropped onto the hovered slot (see `fl_inventory:get_hovered_combine_target`).
 -- @param drag_slot [Panel the dragged fl_inventory_item panel]
 -- @param drop_slot [Panel the hovered fl_inventory_item slot]
 -- @return [Boolean]
 function PANEL:is_combine_target(drag_slot, drop_slot)
   local panel = Inventories.find(drop_slot:get_inventory_id())?.panel
 
-  return IsValid(panel) and panel:find_combine_target(drag_slot, drop_slot) == self.item_data
+  return IsValid(panel) and panel:get_hovered_combine_target(drag_slot, drop_slot) == self.item_data
 end
 
---- Draws the slot: its rounded background, the drag and drop highlight, the outline of a
--- hovered or special item and the slot icon. Calls the paint_slot callback of the item
--- afterward.
+--- Returns the instance of the slot that a drop of the slot onto another item uses: the last
+-- of its stack, which its menu acts on as well.
+-- @return [Item, nil for an empty slot]
+function PANEL:get_dragged_item()
+  local instance_ids = self.instance_ids
+
+  return Item.find_instance_by_id(instance_ids[#instance_ids])
+end
+
+--- Returns the item that a dragged entry of the hotbar uses if it is dropped onto the slot,
+-- where it is combined with the item of the slot, the first of its stack (see
+-- `Item.find_combination`).
+-- @param source [Panel the dragged fl_hotbar_slot]
+-- @return [Item the item of the entry, nil when the drop would not combine]
+function PANEL:get_entry_combination(source)
+  local target = self.item_data
+  local state = target and Hotbar.get_slot_state(source.slot)
+  local entry_obj = state and state.instance
+
+  if entry_obj and Item.find_combination(entry_obj, target) then
+    return entry_obj
+  end
+end
+
+--- Checks whether an entry of the hotbar is being dragged over the slot and would be combined
+-- with its item if it were dropped (see `PANEL:get_entry_combination`).
+-- @return [Boolean]
+function PANEL:is_entry_combine_hovered()
+  local source = dragndrop.m_DraggingMain
+
+  return IsValid(source) and source.kind != nil and self:IsHovered() and self:get_entry_combination(source) != nil
+end
+
+--- Draws the slot: its rounded background, the drag and drop highlight, in the success color
+-- where a drop would combine, the outline of a hovered or special item and the slot icon.
+-- Calls the paint_slot callback of the item afterward.
 -- @param w [Number]
 -- @param h [Number]
 function PANEL:Paint(w, h)
@@ -88,12 +121,12 @@ function PANEL:Paint(w, h)
           if drag_slot.item_data != item_obj then
             local slot_data = drag_slot.item_data
 
-            if slot_data.id == item_obj.id and slot_data.stackable
+            if self:is_combine_target(drag_slot, drop_slot) then
+              draw_color = tinted(get_color('success', slot_color_valid), 170)
+            elseif slot_data.id == item_obj.id and slot_data.stackable
             and drag_slot.item_count < slot_data.max_stack
             and drop_slot.item_count < slot_data.max_stack then
               draw_color = tinted(get_color('warning', slot_color_stack), 170)
-            elseif slot_data:can_combine(item_obj) and self:is_combine_target(drag_slot, drop_slot) then
-              draw_color = tinted(get_color('success', slot_color_valid), 170)
             else
               draw_color = tinted(get_color('danger', slot_color_invalid), 170)
             end
@@ -121,6 +154,10 @@ function PANEL:Paint(w, h)
 
       if self:IsHovered() then
         outline_color = get_color('accent_light')
+      end
+
+      if self:is_entry_combine_hovered() then
+        draw_color = tinted(get_color('success', slot_color_valid), 170)
       end
     end
   end
@@ -247,9 +284,7 @@ function PANEL:get_hover_target()
 
   if !item_obj or !Hotbar.is_storage(Inventories.find(self.inventory_id), PLAYER) then return end
 
-  local instance_ids = self.instance_ids
-
-  return item_obj, nil, Item.find_instance_by_id(instance_ids[#instance_ids])
+  return item_obj, nil, self:get_dragged_item()
 end
 
 --- Remembers the slot as the one that the item is being dragged from.

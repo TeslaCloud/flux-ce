@@ -111,14 +111,6 @@ function ItemWeapon:get_ammo_slot(item_obj)
   end
 end
 
---- Checks whether the weapon can be used on an item: on a magazine, an ammunition item or a
--- loader that it takes, which it is loaded with (see `ItemWeapon:get_ammo_slot`).
--- @param other [Item]
--- @return [Boolean]
-function ItemWeapon:can_combine(other)
-  return self:get_ammo_slot(other) != nil
-end
-
 --- Returns the rounds that the loaded magazine holds and its capacity, as the magazine item
 -- keeps them. The client knows them from the `attached_id` and `attached_data` fields that the
 -- server sends with the weapon.
@@ -566,52 +558,13 @@ if SERVER then
     self:apply_rounds(owner, weapon)
   end
 
-  --- Uses the weapon on an item that `ItemWeapon:can_combine` accepts, which loads it. Called
-  -- by `Item.combine`.
-  -- @param actor [Player]
-  -- @param other [Item]
-  -- @return [Boolean whether anything has been loaded, String error phrase]
-  function ItemWeapon:combine(actor, other)
-    return self:load(actor, other)
-  end
-
-  --- Finds where an item that is in no inventory and lies nowhere would go back to on behalf of
-  -- a player: the inventory that holds the weapon, or else an inventory of the storage of the
-  -- player, the first that would take it through a transfer (see the `CanItemTransfer` hook)
-  -- and has room for it.
-  -- @param actor [Player]
-  -- @param item_obj [Item an item, or an item template for an item that has yet to be created]
-  -- @return [Inventory, nil if there is none]
-  function ItemWeapon:find_stow_inventory(actor, item_obj)
-    local own = Inventories.find_by_item(self)
-    local candidates = { own }
-
-    for inv_type in pairs(Hotbar.storage_types) do
-      local storage = actor:get_inventory(inv_type)
-
-      if storage and storage != own then
-        candidates[#candidates + 1] = storage
-      end
-    end
-
-    for _, inventory in ipairs(candidates) do
-      if hook.Run('CanItemTransfer', item_obj, inventory) != false then
-        local x, y = inventory:find_position(item_obj, inventory:get_item_size(item_obj))
-
-        if x and y then
-          return inventory
-        end
-      end
-    end
-  end
-
-  --- Puts an item back on behalf of a player where `ItemWeapon:find_stow_inventory` finds room
-  -- for it, and synchronizes that inventory.
+  --- Puts an item back on behalf of a player where `Player:find_inventory_for` finds room for it,
+  -- trying the inventory that holds the weapon first, and synchronizes that inventory.
   -- @param actor [Player]
   -- @param item_obj [Item an item that is in no inventory and lies nowhere]
   -- @return [Boolean whether the item has been put somewhere]
   function ItemWeapon:stow(actor, item_obj)
-    local inventory = self:find_stow_inventory(actor, item_obj)
+    local inventory = actor:find_inventory_for(item_obj, Inventories.find_by_item(self))
 
     if !inventory or !inventory:add_item(item_obj) then return false end
 
@@ -643,19 +596,17 @@ if SERVER then
       end
     end
 
-    if !inventory:release_item(magazine) then
-      return false, 'error.inventory.invalid_item'
-    end
+    if !old then
+      if !inventory:release_item(magazine) then
+        return false, 'error.inventory.invalid_item'
+      end
+    else
+      local exchanged, error_text = inventory:exchange_item(magazine, old, x, y, rotated)
 
-    if old then
-      old.rotated = rotated
-
-      if !inventory:add_item(old, x, y) then
-        magazine.rotated = rotated
-        inventory:add_item(magazine, x, y)
+      if !exchanged then
         inventory:sync()
 
-        return false, 'error.inventory.no_space'
+        return false, error_text
       end
     end
 
@@ -887,10 +838,9 @@ if SERVER then
   end
 
   --- Puts loose rounds back into ammunition items of an ID on behalf of a player: into those in
-  -- their storage that have room, and the rest into one extra item where
-  -- `ItemWeapon:find_stow_inventory` finds room for it. Works out first whether all the rounds
-  -- find a place and changes nothing if they do not, which is also the case when they would
-  -- need more than one extra item.
+  -- their storage that have room, and the rest into one extra item where `ItemWeapon:stow`
+  -- would put it. Works out first whether all the rounds find a place and changes nothing if
+  -- they do not, which is also the case when they would need more than one extra item.
   -- @param actor [Player]
   -- @param ammo_id [String ID of the ammunition item]
   -- @param rounds [Number]
@@ -921,7 +871,7 @@ if SERVER then
     if left > 0 then
       if left > template.capacity then return false end
 
-      inventory = self:find_stow_inventory(actor, template)
+      inventory = actor:find_inventory_for(template, Inventories.find_by_item(self))
 
       if !inventory then return false end
 

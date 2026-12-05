@@ -70,9 +70,10 @@
 -- - `on_entity_destroyed(entity, damage_info)`: the entity of the item has lost all of
 --   its health and is about to be removed along with the item; return false to do
 --   without the default break effect.
--- - `combine(actor, other)`: a player uses the item on another item that `can_combine`
---   accepts, by dragging one onto the other or through a menu button (see `Item.combine`);
---   return true if anything has changed, or false and optionally an error phrase.
+-- - `combine(actor, other, dragged)`: a player uses the item on another item that
+--   `can_combine` accepts, by dragging one onto the other or through a menu button; return
+--   true if anything has changed, or false and optionally an error phrase. What it may do is
+--   described at the top of `lib/sh_combine.lua`.
 -- - `restore_attached(item_obj)`: an item saved as attached to this one (see `Item.attach`)
 --   has been loaded; attach it again and return true, or return false to have it put where
 --   an item whose holder is gone goes (see `Inventories.place_items`). The instance attached
@@ -94,7 +95,7 @@
 --
 -- And on both:
 --
--- - `can_combine(other)`: whether the item can be used on another item, see
+-- - `can_combine(other, dragged)`: whether the item can be used on another item, see
 --   `ItemBase:can_combine`; the client asks it to tell a drop of one item onto another from a
 --   move.
 -- - `get_pin_rank()`: which of the carried instances of a pinned item its slot of the hotbar
@@ -441,13 +442,17 @@ function ItemBase:on_loadout(_owner) end
 -- @param _owner [Player]
 function ItemBase:on_save(_owner) end
 
---- Checks whether the item can be used on another item, such as a magazine on a weapon. An
--- item that returns true defines the `combine(actor, other)` callback on the server, which
--- `Item.combine` calls. Called on both realms with the instances that each realm knows.
--- Override it; items cannot be combined by default.
+--- Checks whether the item can be used on another item, such as a key on a locked box. An item
+-- that returns true defines the `combine(actor, other, dragged)` callback on the server, which
+-- `Item.combine` calls with the same `other` and `dragged`. Called on both realms with the
+-- instances that each realm knows, on the client every frame while an item is dragged over
+-- another. Which of the two items a drop asks and what `combine` may do are described in
+-- `lib/sh_combine.lua`. Override it; items cannot be combined by default.
 -- @param _other [Item]
+-- @param _dragged [Boolean true when the item is dragged onto `other`, false when `other` is
+--   dragged onto it]
 -- @return [Boolean]
-function ItemBase:can_combine(_other)
+function ItemBase:can_combine(_other, _dragged)
   return false
 end
 

@@ -54,6 +54,7 @@ pt-br:
       nothing_to_reload: Você não tem nada para recarregar esta arma.
       nothing_to_unload: A arma não está carregada.
       destroy_not_empty: Esvazie este item antes de destruí-lo.
+      replace_worn: Tire este item primeiro.
       destroy_equipped: "Você não pode destruir este item enquanto ele não puder ser desequipado."
       drop_equipped: "Você não pode largar este item enquanto ele não puder ser desequipado."
       nothing_to_treat: Você não tem ferimentos que isto possa tratar.
@@ -67,6 +68,7 @@ pt-br:
       disabled: O inventário está desativado.
       cant_equip: Este item não pode ser equipado.
       too_big: O item é grande demais.
+      not_accepted: Este item não pode ir para esse inventário.
       missing: Não há nenhum inventário onde colocar o item.
   item:
     action:

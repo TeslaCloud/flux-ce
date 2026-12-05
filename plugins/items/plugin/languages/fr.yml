@@ -54,6 +54,7 @@ fr:
       nothing_to_reload: "Vous ne portez rien pour recharger cette arme."
       nothing_to_unload: "L'arme n'est pas chargée."
       destroy_not_empty: "Videz cet objet avant de le détruire."
+      replace_worn: "Retirez d'abord cet objet."
       destroy_equipped: "Vous ne pouvez pas détruire cet objet tant qu’il ne peut pas être déséquipé."
       drop_equipped: "Vous ne pouvez pas lâcher cet objet tant qu’il ne peut pas être déséquipé."
       nothing_to_treat: "Vous n'avez aucune blessure que ceci pourrait soigner."
@@ -67,6 +68,7 @@ fr:
       disabled: "L'inventaire est désactivé."
       cant_equip: "Cet objet ne peut pas être équipé."
       too_big: "L'objet est trop grand."
+      not_accepted: "Cet objet ne peut pas aller dans cet inventaire."
       missing: "Il n'y a aucun inventaire où mettre l'objet."
   item:
     action:

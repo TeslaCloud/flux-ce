@@ -1016,7 +1016,7 @@ end
 function Items:CanItemTransfer(item_obj, inventory, x, y)
   local inv_type = inventory.type
 
-  if inv_type:start_with('equipment') and (!item_obj.equip_slot or item_obj.equip_inv != inv_type) then
+  if inventory:is_equipment() and (!item_obj.equip_slot or item_obj.equip_inv != inv_type) then
     return false, 'error.inventory.cant_equip'
   end
 

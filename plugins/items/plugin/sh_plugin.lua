@@ -19,7 +19,7 @@
 -- `PlayerUseItem`, `PlayerTakeItem`, `PlayerDropItem`, `PlayerDestroyItem` and
 -- `PlayerUsedItem` hooks, which this plugin handles by doing what the action says. An item
 -- can also be used on another one, by dragging one onto the other or through a menu button,
--- such as a magazine on a weapon (see `Item.combine`).
+-- such as a repair kit on a weapon or a magazine on a weapon (see `lib/sh_combine.lua`).
 --
 -- Weapon items hold their rounds themselves, not the players: in a magazine item that is
 -- loaded into them and goes wherever they go, or loose in an integral magazine, loaded from

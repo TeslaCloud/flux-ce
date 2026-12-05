@@ -34,16 +34,17 @@
 -- hotbar acts on, and the releases of the binds whose presses have been taken, reach neither
 -- the weapon selector nor the game (`Hotbar.take_bind`).
 --
--- An entry dragged off the bar is taken off the hotbar when it is dropped onto an inventory
--- panel of the storage of the local player, and stays when it is dropped onto another one
--- (`Hotbar.receive_entry_on_inventory`). Dropped onto the world outside the card of its bar,
--- or onto the bare background of the inventory tab or of the tab menu outside that card, its
--- item is dropped as the drop key drops it (`Hotbar.receive_entry_in_world`,
--- `Hotbar.is_world_panel`, `Hotbar.is_cursor_on_card`, `Hotbar.is_cursor_in_air`). Any other
--- panel keeps the entry, the buttons of the tab menu included. An item dragged out of an
--- inventory is told apart the same way: dropped onto the thin air of those backgrounds or of
--- the container view it is dropped into the world, and onto any other panel on them it stays
--- in its inventory (`Inventories.receive_item_on_background`).
+-- An entry dragged off the bar onto an item of an inventory panel is combined with that item
+-- when either of them can be used on the other (see `lib/sh_combine.lua`). Otherwise it is
+-- taken off the hotbar when it is dropped onto an inventory panel of the storage of the local
+-- player, and stays when it is dropped onto another one (`Hotbar.receive_entry_on_inventory`).
+-- Dropped onto the world outside the card of its bar, or onto the bare background of the
+-- inventory tab or of the tab menu outside that card, its item is dropped as the drop key drops
+-- it (`Hotbar.receive_entry_in_world`, `Hotbar.is_world_panel`, `Hotbar.is_cursor_on_card`,
+-- `Hotbar.is_cursor_in_air`). Any other panel keeps the entry, the buttons of the tab menu
+-- included. An item dragged out of an inventory is told apart the same way: dropped onto the
+-- thin air of those backgrounds or of the container view it is dropped into the world, and onto
+-- any other panel on them it stays in its inventory (`Inventories.receive_item_on_background`).
 -- @module [Hotbar]
 
 const IsValid = IsValid
@@ -476,9 +477,11 @@ function Hotbar.is_cursor_on_card(panel)
   return x >= -margin and y >= -margin and x < w + margin and y < h + margin
 end
 
---- Handles an entry of the bar dropped onto an inventory panel: takes it off the hotbar if the
--- inventory is part of the storage of the local player, which unequips an equipped item where
--- it lies, and keeps it otherwise. It is the receiver of the inventory panels for entries.
+--- Handles an entry of the bar dropped onto an inventory panel: combines its item with the
+-- item of the slot under the cursor when either can be used on the other (see
+-- `fl_inventory_item:get_entry_combination`), and otherwise takes the entry off the hotbar if
+-- the inventory is part of the storage of the local player, which unequips an equipped item
+-- where it lies, and keeps it if not. It is the receiver of the inventory panels for entries.
 -- @param receiver [Panel the fl_inventory]
 -- @param dropped [List<Panel> the dragged fl_hotbar_slot panels]
 -- @param is_dropped [Boolean]
@@ -489,7 +492,12 @@ function Hotbar.receive_entry_on_inventory(receiver, dropped, is_dropped)
 
   source.drop_handled = true
 
-  if source.kind and Hotbar.is_storage(receiver:get_inventory(), PLAYER) then
+  local slot = get_hovered_panel()
+  local entry_obj = IsValid(slot) and slot.get_entry_combination and slot:get_entry_combination(source)
+
+  if entry_obj then
+    Cable.send('fl_item_combine', entry_obj.instance_id, slot.item_data.instance_id)
+  elseif source.kind and Hotbar.is_storage(receiver:get_inventory(), PLAYER) then
     Cable.send('fl_hotbar_clear', source.slot)
   end
 end

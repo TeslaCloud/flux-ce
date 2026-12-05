@@ -3,6 +3,9 @@
 
 local next = next
 local math_max = math.max
+local math_min = math.min
+local table_insert = table.insert
+local table_key_from_value = table.KeyFromValue
 local table_has_value = table.HasValue
 local table_remove_by_value = table.RemoveByValue
 
@@ -304,6 +307,138 @@ function Inventory:destroy_item(item_obj)
   end
 
   return released
+end
+
+--- Takes an item out of the inventory with `Inventory:release_item` and puts another one, which
+-- is in no inventory and lies nowhere, in with `Inventory:add_item`, measured against the
+-- inventory as it was before the first item left it. When the other item cannot be added, the
+-- first one goes back where and how it was, at its place in its stack. Removes neither item and
+-- does not synchronize the inventory. An item equipped on the hotbar loses its entry either way,
+-- and a handler of the transfer hooks that takes the cells of the first item in between leaves
+-- it in no inventory.
+-- @param item_obj [Item an item of the inventory]
+-- @param other [Item the item to put in]
+-- @param x [Number column for the other item, or nil to let `Inventory:add_item` find one]
+-- @param y [Number row for the other item, or nil to let `Inventory:add_item` find one]
+-- @param rotated [Boolean whether the other item goes in turned]
+-- @return [Boolean whether the other item is in the inventory, String error phrase]
+function Inventory:exchange_item(item_obj, other, x, y, rotated)
+  local old_x, old_y, old_rotated = item_obj.x, item_obj.y, item_obj.rotated
+  local width, height = self.width, self.height
+  local instance_id = item_obj.instance_id
+  local index = table_key_from_value(self:get_slot(old_x, old_y), instance_id)
+
+  if !self:release_item(item_obj) then
+    return false, 'error.inventory.invalid_item'
+  end
+
+  self:set_size(width, height)
+  other.rotated = rotated
+
+  local added, error_text = self:add_item(other, x, y)
+
+  if added then return true end
+
+  self:set_size(width, height)
+  item_obj.rotated = old_rotated
+
+  if self:add_item(item_obj, old_x, old_y) and index and item_obj.x == old_x and item_obj.y == old_y then
+    local slots = self.slots
+    local w, h = self:get_item_size(item_obj)
+
+    for i = old_y, old_y + h - 1 do
+      local row = slots[i]
+
+      for k = old_x, old_x + w - 1 do
+        local stack = row[k]
+
+        table_remove_by_value(stack, instance_id)
+        table_insert(stack, math_min(index, #stack + 1), instance_id)
+      end
+    end
+  end
+
+  return false, error_text
+end
+
+--- Removes an item of the inventory and creates another one in its place, such as a used
+-- tool that leaves a broken one behind, and synchronizes the inventory. It serves the slots
+-- of ordinary inventories: an item of an equipment inventory is refused, and so is an item
+-- that still holds something (see `ItemBase:has_contents`), while an item equipped on the
+-- hotbar is replaced and loses its entry. The new item takes the position of the old one,
+-- turned if it only fits that way; when the old item shares its slot with the rest of a stack,
+-- which stays there, the new item goes where `Inventory:add_item` puts it, onto a stack of its
+-- kind or to the best free position. Nothing is removed or created when the new item does not
+-- fit or may not go into the inventory (see the `CanItemTransfer` hook), and the old item stays
+-- where and how it was.
+-- ```
+-- local new_item, error_text = inventory:replace_item(item_obj, 'broken_lockpick')
+--
+-- if !new_item then
+--   return false, error_text
+-- end
+-- ```
+-- @param item_obj [Item an item of the inventory]
+-- @param id [String item id of the new item]
+-- @param data=nil [Map fields to override on the new item, as `Item.create` takes them]
+-- @return [Item the new item, or false; String error phrase]
+function Inventory:replace_item(item_obj, id, data)
+  local template = Item.find_by_id(id)
+
+  if !template or item_obj.inventory_id != self.id or !self:has_item_by_id(item_obj.instance_id) then
+    return false, 'error.inventory.invalid_item'
+  end
+
+  if self:is_equipment() then
+    return false, 'error.item.replace_worn'
+  end
+
+  if item_obj:has_contents() then
+    return false, 'error.item.destroy_not_empty'
+  end
+
+  local allowed, error_text = hook.Run('CanItemTransfer', template, self)
+
+  if allowed == false then
+    return false, error_text or 'error.inventory.not_accepted'
+  end
+
+  local x, y = item_obj.x, item_obj.y
+  local w, h = self:get_item_size(template)
+  local instance_id = item_obj.instance_id
+  local rotated = false
+
+  if #self:get_slot(x, y) > 1 then
+    if !self:find_position(template, w, h) then
+      return false, 'error.inventory.no_space'
+    end
+
+    x, y = nil, nil
+  elseif !self:fits_in_bounds(x, y, w, h) or !self:overlaps_only_itself(instance_id, x, y, w, h) then
+    if !self:fits_in_bounds(x, y, h, w) or !self:overlaps_only_itself(instance_id, x, y, h, w) then
+      return false, 'error.inventory.no_space'
+    end
+
+    rotated = true
+  end
+
+  local new_item = Item.create(id, data)
+
+  if !new_item then
+    return false, 'error.inventory.invalid_item'
+  end
+
+  local exchanged, exchange_error = self:exchange_item(item_obj, new_item, x, y, rotated)
+
+  if exchanged then
+    Item.remove(item_obj)
+  else
+    Item.remove(new_item)
+  end
+
+  self:sync()
+
+  return exchanged and new_item, exchange_error
 end
 
 --- @warning [Internal]

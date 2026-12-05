@@ -89,9 +89,10 @@ if CLIENT then
 end
 
 --- Checks whether the item can be used on another one: an ammunition item on a magazine or a
--- loader of its kind, which it fills, and the other way round (see `ItemAmmo:get_ammo_id` and
--- `ItemAmmo:get_ammo_role`), or any of them on a weapon item that takes it, which it loads
--- (see `ItemWeapon:get_ammo_slot`).
+-- loader of its kind, which it fills (see `ItemAmmo:get_ammo_id` and `ItemAmmo:get_ammo_role`),
+-- or any of them on a weapon item that takes it, which it loads (see
+-- `ItemWeapon:get_ammo_slot`). Which side of a drop is asked is described in
+-- `lib/sh_combine.lua`.
 -- @param other [Item]
 -- @return [Boolean]
 function ItemAmmo:can_combine(other)
@@ -99,7 +100,7 @@ function ItemAmmo:can_combine(other)
     return other:get_ammo_slot(self) != nil
   end
 
-  if !other.get_ammo_role or (self:get_ammo_role() == 'loose') == (other:get_ammo_role() == 'loose') then
+  if self:get_ammo_role() != 'loose' or !other.get_ammo_role or other:get_ammo_role() == 'loose' then
     return false
   end
 
@@ -115,12 +116,12 @@ end
 function ItemAmmo:find_load_target(owner)
   local held = owner:get_active_weapon_item()
 
-  if held and held:is('weapon') and self:can_combine(held) then
+  if held and held:is('weapon') and Item.find_combination(self, held) then
     return held
   end
 
   for _, item_obj in ipairs(Hotbar.get_equipped(owner)) do
-    if item_obj:is('weapon') and self:can_combine(item_obj) then
+    if item_obj:is('weapon') and Item.find_combination(self, item_obj) then
       return item_obj
     end
   end
@@ -128,10 +129,11 @@ function ItemAmmo:find_load_target(owner)
   local weapon, holder
 
   for _, item_obj in ipairs(Hotbar.get_storage_items(owner)) do
-    if item_obj != self and self:can_combine(item_obj) then
+    if Item.find_combination(self, item_obj) then
       if item_obj:is('weapon') then
         weapon = weapon or item_obj
-      elseif item_obj:get_ammo_role() != 'loose' and (!holder or item_obj:get_rounds() < holder:get_rounds()) then
+      elseif item_obj.get_ammo_role and item_obj:get_ammo_role() != 'loose'
+      and (!holder or item_obj:get_rounds() < holder:get_rounds()) then
         holder = item_obj
       end
     end
@@ -181,11 +183,9 @@ if SERVER then
   function ItemAmmo:combine(actor, other)
     if other:is('weapon') then
       return other:load(actor, self)
-    elseif self:get_ammo_role() == 'loose' then
-      return other:fill(self)
     end
 
-    return self:fill(other)
+    return other:fill(self)
   end
 
   --- Called on the server when a player presses the load button of the menu. Uses the item on

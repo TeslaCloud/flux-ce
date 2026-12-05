@@ -1,14 +1,16 @@
 --- The `fl_inventory` panel displays an inventory as a grid of `fl_inventory_item` slots
 -- and lets the player drag items around.
 -- It is created with `Inventory:create_panel` and is rebuilt every time the inventory is
--- synchronized. Dropping an item onto a slot asks the server to move it there, or to use it on
--- the item there if it can be used on that item (see `ItemBase:can_combine`). The parent of
+-- synchronized. Dropping an item onto a slot asks the server to move it there, or to combine it
+-- with the item there if either of them can be used on the other (see `lib/sh_combine.lua`).
+-- An entry of the hotbar dropped onto an item is combined with it the same way. The parent of
 -- the panel is a background: dropping an item onto its thin air asks the server to drop it into
 -- the world, and dropping it onto anything else on it, the parts of the panel around its slots
 -- included, keeps it where it is (`Inventories.receive_item_on_background`). Pressing R rotates
 -- the item that is being dragged.
--- An entry of the hotbar dropped onto the panel is taken off the hotbar if the inventory is
--- part of the storage of the local player and stays otherwise (see `lib/cl_hotbar_input.lua`).
+-- Any other entry of the hotbar dropped onto the panel is taken off the hotbar if the inventory
+-- is part of the storage of the local player and stays otherwise (see
+-- `lib/cl_hotbar_input.lua`).
 
 local IsValid = IsValid
 
@@ -205,15 +207,17 @@ function PANEL:start_dragging(dropped)
   end
 end
 
---- Finds the item that an item dropped onto the inventory is used on instead of being moved:
--- the one item, other than the dragged ones, that the area it would take covers, if the dragged
--- item can be used on it (see `ItemBase:can_combine`). The slots ask it while an item is dragged
--- over them, to show the drop that would combine.
+--- Finds the item that an item dropped onto the inventory is combined with instead of being
+-- moved: the one item, other than the dragged ones, that the area it would take covers, the
+-- first of its stack, if either of them can be used on the other (see `Item.find_combination`,
+-- which is asked with the instance that the drop uses, see `fl_inventory_item:get_dragged_item`).
+-- The slots ask it through `PANEL:get_hovered_combine_target` while an item is dragged over
+-- them, to show the drop that would combine.
 -- @param dropped [Panel the dropped fl_inventory_item panel]
 -- @param drop_slot [Panel the fl_inventory_item slot it is dropped onto]
 -- @return [Item, nil if there is none]
 function PANEL:find_combine_target(dropped, drop_slot)
-  local item_obj = dropped.item_data
+  local item_obj = dropped:get_dragged_item()
   local inventory = self:get_inventory()
 
   if !item_obj or !inventory then return end
@@ -243,15 +247,32 @@ function PANEL:find_combine_target(dropped, drop_slot)
 
   local target = found_id and Item.find_instance_by_id(found_id)
 
-  if target and item_obj:can_combine(target) then
+  if target and Item.find_combination(item_obj, target) then
     return target
   end
 end
 
+--- Returns what `PANEL:find_combine_target` returns for an item dragged over a slot, worked out
+-- once per frame and drop slot for all the slots of the inventory that paint it.
+-- @param dropped [Panel the dragged fl_inventory_item panel]
+-- @param drop_slot [Panel the hovered fl_inventory_item slot]
+-- @return [Item, nil if there is none]
+function PANEL:get_hovered_combine_target(dropped, drop_slot)
+  local frame = FrameNumber()
+
+  if self.combine_frame != frame or self.combine_drop_slot != drop_slot then
+    self.combine_frame = frame
+    self.combine_drop_slot = drop_slot
+    self.combine_target = self:find_combine_target(dropped, drop_slot)
+  end
+
+  return self.combine_target
+end
+
 --- Handles an item panel being dropped onto the inventory by asking the server to move
--- its items to the hovered slot, or to use the last of them on the one item that it would
--- cover there if it can be used on that item (see `ItemBase:can_combine`). Holding CTRL moves
--- half of the stack, SHIFT a single item.
+-- its items to the hovered slot, or to combine the last of them with the one item that it
+-- would cover there (see `PANEL:find_combine_target`), which shows both items where they were
+-- until the server tells otherwise. Holding CTRL moves half of the stack, SHIFT a single item.
 -- @param dropped [Panel the fl_inventory_item panel that has been dropped]
 function PANEL:on_drop(dropped)
   local drop_slot = Flux.inventory_drop_slot
