@@ -107,11 +107,14 @@ function GM:PlayerInitialSpawn(actor)
   Cable.send(nil, 'fl_player_initial_spawn', actor:EntIndex())
 end
 
---- Resets the state of a spawning player (model, collisions, visibility and the movement
--- speeds from the config), runs the PostPlayerSpawn hook and creates their hands model.
+--- Resets the state of a spawning player (whether they may use the flashlight, which the
+-- `CanUseFlashlight` field of the flux_player class decides, model, collisions, visibility
+-- and the movement speeds from the config), runs the PostPlayerSpawn hook and creates their
+-- hands model.
 -- @param actor [Player]
 function GM:PlayerSpawn(actor)
   player_manager.SetPlayerClass(actor, 'flux_player')
+  actor:AllowFlashlight(baseclass.Get('flux_player').CanUseFlashlight)
 
   --- GMod's `PlayerSetModel` hook, run by Flux on the server every time a player spawns,
   -- before the rest of their state is reset. The gamemode's handler applies the model
@@ -139,9 +142,10 @@ function GM:PlayerSpawn(actor)
   actor:SetNotSolid(false)
   actor:SetCanZoom(false)
 
-  --- Called on the server every time a player spawns, after their model, collisions,
-  -- visibility and movement speeds have been reset and before their hands model is
-  -- created. This is the place to set up whatever the player should spawn with.
+  --- Called on the server every time a player spawns, after their flashlight permission,
+  -- model, collisions, visibility and movement speeds have been reset and before their hands
+  -- model is created. This is the place to set up whatever the player should spawn with,
+  -- `AllowFlashlight(false)` for a player who may not use the flashlight included.
   -- The gamemode's handler gives the loadout, plus the tool gun and the physics gun to
   -- players with the permissions for them, then runs the hook on the player's own client,
   -- where it is called without arguments.
