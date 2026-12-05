@@ -1,31 +1,35 @@
 # The dependencies, the project and the gmsv_file package are fetched in their own
 # stages, so that changes to them do not invalidate the large server download
-# below. Build with "--no-cache-filter deps,project,gmsv_file" to pull in their
-# newest versions.
-FROM alpine/git:2.54.1 AS deps
-RUN git clone --depth 1 https://github.com/TeslaCloud/flux-dependencies.git /deps
+# below. Docker asks their sources at every build and fetches them again only when
+# they have changed, so a build always takes their newest versions.
+ARG LUA_SHARED=flux
+
+FROM scratch AS deps
+ADD https://github.com/TeslaCloud/flux-dependencies.git /deps
 
 # Flux's build of the Lua library of the server, which replaces the stock
-# bin/linux64/lua_shared.so: Flux does not run on the stock one. An empty
-# LUA_SHARED_URL keeps the stock library. Build with "--no-cache-filter
-# lua_shared" to download its newest version.
-FROM alpine:3.24 AS lua_shared
+# bin/linux64/lua_shared.so: Flux does not run on the stock one. Build with
+# "--build-arg LUA_SHARED=stock" to keep the stock library.
+FROM scratch AS lua_shared_flux
 ARG LUA_SHARED_URL=https://data.nighty.cloud/gmod/lua_shared.so
-RUN mkdir /lua_shared && if [ -n "$LUA_SHARED_URL" ]; then \
-      wget -q -O /lua_shared/lua_shared.so "$LUA_SHARED_URL"; \
-    fi
+ADD $LUA_SHARED_URL /lua_shared/lua_shared.so
+
+FROM scratch AS lua_shared_stock
+WORKDIR /lua_shared
+
+FROM lua_shared_$LUA_SHARED AS lua_shared
 
 # PROJECT is the folder name of the project, which is its gamemode and the one the
 # server starts.
-FROM alpine/git:2.54.1 AS project
+FROM scratch AS project
 ARG PROJECT_REPO=https://github.com/TeslaCloud/hl2rp.git
 ARG PROJECT=hl2rp
-RUN git clone --depth 1 "$PROJECT_REPO" "/project/$PROJECT"
+ADD $PROJECT_REPO /project/$PROJECT
 
 # The Lua side of the "file" binary module, a dependency of Flux. The module
 # itself comes from the dependencies repo.
-FROM alpine/git:2.54.1 AS gmsv_file
-RUN git clone --depth 1 https://github.com/Meow/gmsv_file.git /gmsv_file
+FROM scratch AS gmsv_file
+ADD https://github.com/Meow/gmsv_file.git /gmsv_file
 
 FROM steamcmd/steamcmd:debian-trixie
 
