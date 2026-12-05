@@ -729,17 +729,16 @@ function Items:EntityRemoved(entity)
   end
 end
 
---- Leaves the ammo types of the rounds that items hold out of the reserve ammo that is saved
--- with a character, since the items keep those rounds themselves.
--- @param _owner [Player]
+--- Leaves the ammo types whose rounds the weapon items of a player keep out of the reserve ammo
+-- that is saved with their character (see `Items:get_item_reserve`), since the items keep
+-- those rounds themselves.
+-- @param owner [Player]
 -- @param _character [Character]
 -- @param ammo [Map amounts by ammo type name]
-function Items:AdjustCharacterAmmo(_owner, _character, ammo)
-  for _, item_table in pairs(Item.all()) do
-    local ammo_class = item_table.ammo_class
-
-    if ammo_class then
-      ammo[ammo_class] = nil
+function Items:AdjustCharacterAmmo(owner, _character, ammo)
+  for ammo_name in pairs(ammo) do
+    if self:get_item_reserve(owner, game.GetAmmoID(ammo_name)) != nil then
+      ammo[ammo_name] = nil
     end
   end
 end

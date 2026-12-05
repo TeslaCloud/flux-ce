@@ -1,14 +1,15 @@
 --- ItemMagazine is the base class for detachable magazines, which hold the rounds that a weapon
--- item fires (see `ItemWeapon.magazine`). Like any `ItemAmmo` it has an `ammo_class` and a
--- `capacity` (18 by default), keeps its rounds in its `rounds` custom data and shows them after
--- its name and on its slot; a new magazine is empty. Magazines do not stack.
+-- item fires (see `ItemWeapon.magazine`). A derived item sets `ammo`, the ID of the ammunition
+-- item whose rounds it holds (see `ItemAmmo:get_ammo_id`), and `capacity` (18 by default).
+-- Like any `ItemAmmo` it keeps its rounds in its `rounds` custom data and shows them after its
+-- name and on its slot; a new magazine is empty, and an empty one stays. Magazines do not
+-- stack.
 --
--- Dragging a box of rounds of its ammo type onto the magazine, or the magazine onto the box,
--- fills it from the box. Dragging it onto a weapon item that takes it, or the weapon onto it,
--- loads it into the weapon, and so does the load button of its menu, with the weapon in the
--- hands of the player or else the first one in their storage that takes it (see
--- `ItemAmmo:find_load_target`). A loaded magazine is attached to its weapon (see
--- `Item.attach`) until it is unloaded or swapped for another one; an empty one stays.
+-- Dragging an ammunition item of its kind onto the magazine, or the magazine onto it, fills the
+-- magazine as far as it goes. Dragging it onto a weapon item that takes it, or the weapon onto
+-- it, loads it into the weapon, and so does the load button of its menu, with the weapon that
+-- `ItemAmmo:find_load_target` finds. A loaded magazine is attached to its weapon (see
+-- `Item.attach`) until it is unloaded or swapped for another one.
 -- @module [ItemMagazine]
 
 if !ItemAmmo then
@@ -28,6 +29,18 @@ function ItemMagazine:get_rounds()
   return self:get_data('rounds', 0)
 end
 
+--- Returns the kind of rounds that the magazine holds: its `ammo`.
+-- @return [String the ID of an ammunition item]
+function ItemMagazine:get_ammo_id()
+  return self.ammo
+end
+
+--- Tells what the item is among the items that hold rounds (see `ItemAmmo:get_ammo_role`).
+-- @return [String 'magazine']
+function ItemMagazine:get_ammo_role()
+  return 'magazine'
+end
+
 --- Returns 1: a magazine is a whole item however many rounds it holds, so neither its weight
 -- nor the price a vendor pays for it depend on them.
 -- @return [Number]
@@ -35,35 +48,10 @@ function ItemMagazine:get_fraction_left()
   return 1
 end
 
---- Checks whether the magazine can be used on another item: on a box of rounds of its ammo
--- type, which fills it, or on a weapon item that takes it, which it is loaded into.
--- @param other [Item]
--- @return [Boolean]
-function ItemMagazine:can_combine(other)
-  if other:is('ammo') then
-    return other.ammo_class == self.ammo_class
-  end
-
-  return other:is('weapon') and other:get_ammo_slot(self) == 'magazine'
-end
-
 if SERVER then
-  --- Uses the magazine on another item that `ItemMagazine:can_combine` accepts: fills it from
-  -- the box, or loads it into the weapon. Called by `Item.combine`. Server-side only.
-  -- @param actor [Player]
-  -- @param other [Item]
-  -- @return [Boolean whether anything has changed, String error phrase]
-  function ItemMagazine:combine(actor, other)
-    if other:is('ammo') then
-      return self:fill(other)
-    end
-
-    return other:load(actor, self)
-  end
-
-  --- Fills the magazine with rounds from a box, as many as fit and the box has, and
-  -- synchronizes the inventories of both. Server-side only.
-  -- @param box [Item an ItemAmmo instance of the ammo type of the magazine]
+  --- Fills the magazine with rounds from an ammunition item, as many as fit and the item has,
+  -- and synchronizes the inventories of both. Server-side only.
+  -- @param box [Item an ammunition item of the kind of the magazine]
   -- @return [Boolean whether any rounds have been moved, String error phrase]
   function ItemMagazine:fill(box)
     local rounds = self:get_rounds()

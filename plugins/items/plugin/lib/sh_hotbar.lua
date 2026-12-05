@@ -257,12 +257,13 @@ function Hotbar.get_storage_items(owner)
 end
 
 --- Counts the items with an item ID in the storage of a player, the way a pinned slot shows
--- them, and finds the first of them. Container items are not looked into.
+-- them, and finds the one that the slot uses: the first of the highest rank (see
+-- `ItemBase:get_pin_rank`). Container items are not looked into.
 -- @param owner [Player]
 -- @param item_id [String]
--- @return [Number how many there are, Item the first of them; nil when there is none]
+-- @return [Number how many there are, Item the one the slot uses; nil when there is none]
 function Hotbar.count_items(owner, item_id)
-  local count, first = 0, nil
+  local count, chosen, chosen_rank = 0, nil, 0
   local find_instance_by_id = Item.find_instance_by_id
 
   for inv_type in pairs(Hotbar.storage_types) do
@@ -281,8 +282,13 @@ function Hotbar.count_items(owner, item_id)
               local item_obj = find_instance_by_id(stack[i])
 
               if item_obj and item_obj.id == item_id and item_obj.x == x and item_obj.y == y then
+                local rank = item_obj:get_pin_rank()
+
                 count += 1
-                first = first or item_obj
+
+                if !chosen or rank > chosen_rank then
+                  chosen, chosen_rank = item_obj, rank
+                end
               end
             end
           end
@@ -291,7 +297,7 @@ function Hotbar.count_items(owner, item_id)
     end
   end
 
-  return count, first
+  return count, chosen
 end
 
 --- Fills a list with the slots of the hotbar that a player is shown, in the order of the bar:

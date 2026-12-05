@@ -97,6 +97,8 @@
 -- - `can_combine(other)`: whether the item can be used on another item, see
 --   `ItemBase:can_combine`; the client asks it to tell a drop of one item onto another from a
 --   move.
+-- - `get_pin_rank()`: which of the carried instances of a pinned item its slot of the hotbar
+--   shows and uses, see `ItemBase:get_pin_rank`.
 -- - `on_entity_think(entity)`: called for the entity of the item once a second; return
 --   a number to be called again in that many seconds instead (0.1 at least).
 -- - `on_entity_removed(entity)`: the entity of the item is being removed, be it because
@@ -447,6 +449,15 @@ function ItemBase:on_save(_owner) end
 -- @return [Boolean]
 function ItemBase:can_combine(_other)
   return false
+end
+
+--- Returns the rank of the instance among those that a pinned slot of the hotbar can use: the
+-- slot shows and uses the carried instance of the highest rank, the first in inventory order
+-- among equals (see `Hotbar.count_items`). Override it to have the slot prefer some instances,
+-- such as the fullest; every instance ranks 0 by default.
+-- @return [Number]
+function ItemBase:get_pin_rank()
+  return 0
 end
 
 --- Checks whether something is inside of the item, as in a container item whose inventory

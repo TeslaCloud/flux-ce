@@ -81,11 +81,11 @@ end
 -- it out. The table is reused by the next refresh.
 -- @param slot [Number]
 -- @return [Map item (Item the item the slot shows, an instance or the template of a pinned
---   item that the player has none of), instance (Item the equipped item or the first carried
---   instance of a pinned one), kind ('equip', 'pin' or nil for an empty slot), class (String
---   the weapon the slot puts in the hands), amount (Number how many of a pinned item the
---   player carries) and amount_text (String the same as text); nil for a slot that is not
---   shown]
+--   item that the player has none of), instance (Item the equipped item or the carried instance
+--   that a pinned one uses, see `Hotbar.count_items`), kind ('equip', 'pin' or nil for an
+--   empty slot), class (String the weapon the slot puts in the hands), amount (Number how many
+--   of a pinned item the player carries) and amount_text (String the same as text); nil for a
+--   slot that is not shown]
 function Hotbar.get_slot_state(slot)
   return Hotbar.is_displayed(slot) and slot_states[slot] or nil
 end
@@ -156,9 +156,9 @@ local function fill_state(client, slot, entry)
     local template = Item.find_by_id(entry)
 
     if template then
-      local amount, first = Hotbar.count_items(client, entry)
+      local amount, instance = Hotbar.count_items(client, entry)
 
-      state.item, state.instance, state.kind = first or template, first, 'pin'
+      state.item, state.instance, state.kind = instance or template, instance, 'pin'
       state.amount, state.amount_text = amount, tostring(amount)
     end
   end

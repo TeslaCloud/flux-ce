@@ -5,8 +5,8 @@
 -- registers it under the id taken from the file name (`sh_test_item.lua` becomes
 -- `test_item`). An item class can build upon a base class from an `items/bases/` folder
 -- with `ItemBase:base_off`; this plugin comes with `ItemUsable`, `ItemConsumable`,
--- `ItemMedical`, `ItemAmmo`, `ItemMagazine`, `ItemEquipable`, `ItemWeapon`, `ItemThrowable`,
--- `ItemWearable` and `ItemContainer`.
+-- `ItemMedical`, `ItemAmmo`, `ItemMagazine`, `ItemLoader`, `ItemEquipable`, `ItemWeapon`,
+-- `ItemThrowable`, `ItemWearable` and `ItemContainer`.
 --
 -- What players actually own are item instances, made out of a template by `Item.create`,
 -- each with its own numeric instance id and custom data. An instance either sits in an
@@ -22,9 +22,11 @@
 -- such as a magazine on a weapon (see `Item.combine`).
 --
 -- Weapon items hold their rounds themselves, not the players: in a magazine item that is
--- loaded into them and goes wherever they go, or loose in an integral magazine, filled from
--- ammunition items (see `ItemWeapon`, `ItemMagazine` and `ItemAmmo`). The reload key swaps in
--- a fuller magazine from the storage of the player.
+-- loaded into them and goes wherever they go, or loose in an integral magazine, loaded from
+-- ammunition items one round at a time or from loaders in one movement (see `ItemWeapon`,
+-- `ItemMagazine`, `ItemLoader` and `ItemAmmo`). The kind of rounds is a notion of the items,
+-- named by the ID of the ammunition item that holds them loose. The reload key swaps in a
+-- fuller magazine from the storage of the player or loads from a loader there.
 --
 -- Inventories are where players and other objects keep their items.
 -- An `Inventory` is a grid of slots, `width` by `height`, with a numeric id and a type such

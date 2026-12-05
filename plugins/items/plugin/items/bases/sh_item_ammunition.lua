@@ -1,18 +1,25 @@
 --- ItemAmmo is the base class for items that hold loose rounds of ammunition, such as a box of
--- bullets or a single rifle grenade; `ItemMagazine` builds on it. A derived item sets
--- `ammo_class`, the name of the ammo type of the rounds as the engine knows it (`'Pistol'` by
--- default), and `capacity`, the most rounds it holds (100 by default). An instance keeps its
--- rounds in its `rounds` custom data and starts full. With a capacity above 1 they are shown
--- after its name and on its slot as `[rounds/capacity]`, and its weight and the price a vendor
--- pays for it shrink with them. Only an item with a capacity of 1 should be stackable, since
--- the items of a stack are not told apart.
+-- bullets or a single rifle grenade; `ItemMagazine` and `ItemLoader` build on it. The kind of
+-- rounds that an item holds is a notion of the items alone, named by the ID of the ammunition
+-- item that holds them loose (see `ItemAmmo:get_ammo_id`): an ammunition item holds its own
+-- kind, and magazines, loaders and weapons name the kind they take. Which ammo type the engine
+-- fires is up to the weapon entity. A derived item sets `capacity`, the most rounds it holds
+-- (100 by default). An instance keeps its rounds in its `rounds` custom data and starts full.
+-- With a capacity above 1 they are shown after its name and on its slot as
+-- `[rounds/capacity]`, and its weight and the price a vendor pays for it shrink with them. Only
+-- an item with a capacity of 1 should be stackable, since the items of a stack are not told
+-- apart.
 --
--- Dragging the item onto a magazine of its ammo type fills the magazine, and onto a weapon that
--- takes its rounds loose (`ItemWeapon.ammo` and `ItemWeapon.secondary_ammo`) loads the weapon,
--- and so does dragging either of them onto the item (see `Item.combine`). The item keeps the
--- rounds that do not fit and is removed once it is empty. The load button of its menu does the
--- same with the weapon item in the hands of the player if that takes the rounds, or else with
--- the first weapon item in their storage that does, or else with the emptiest magazine there.
+-- Dragging the item onto a magazine or a loader of its kind fills that as far as it goes, and
+-- onto a weapon that takes its rounds loose (`ItemWeapon.ammo` and `ItemWeapon.secondary_ammo`)
+-- loads the weapon, one round per drag into an integral magazine and as many as fit for the
+-- secondary fire; so does dragging either of them onto the item (see `Item.combine`). The item
+-- keeps the rounds that do not go in and is removed once it is empty. The load button of its
+-- menu does the same with the weapon item in the hands of the player if that takes the rounds,
+-- or else with the first weapon item equipped on their hotbar that does, or else with the
+-- first one in their storage, or else with the emptiest magazine or loader there. What a
+-- derived item is among these, an ammunition item, a magazine or a loader, its
+-- `ItemAmmo:get_ammo_role` tells.
 -- @module [ItemAmmo]
 
 class 'ItemAmmo' extends 'ItemBase'
@@ -23,7 +30,6 @@ ItemAmmo.category = 'item.category.ammo'
 ItemAmmo.model = 'models/items/boxsrounds.mdl'
 ItemAmmo.background_color = Color(200, 200, 70)
 ItemAmmo.stackable = false
-ItemAmmo.ammo_class = 'Pistol'
 ItemAmmo.capacity = 100
 ItemAmmo:add_button('load', {
   name = 'item.option.load',
@@ -36,6 +42,20 @@ ItemAmmo:add_button('load', {
 -- @return [Number]
 function ItemAmmo:get_rounds()
   return self:get_data('rounds', self.capacity)
+end
+
+--- Returns the kind of rounds that the item holds: the ID of the ammunition item that holds
+-- them loose, which for an ammunition item is its own ID.
+-- @return [String]
+function ItemAmmo:get_ammo_id()
+  return self.id
+end
+
+--- Tells what the item is among the items that hold rounds, as its base class answers it.
+-- @return [String 'loose' for an ammunition item, 'magazine' for a magazine (see
+--   `ItemMagazine`), 'loader' for a loader (see `ItemLoader`)]
+function ItemAmmo:get_ammo_role()
+  return 'loose'
 end
 
 --- Returns the translated name of the item, followed by its rounds and its capacity if it
@@ -68,21 +88,28 @@ if CLIENT then
   end
 end
 
---- Checks whether the item can be used on another one: on a magazine of its ammo type, which
--- it fills, or on a weapon item that takes its rounds loose, which it loads.
+--- Checks whether the item can be used on another one: an ammunition item on a magazine or a
+-- loader of its kind, which it fills, and the other way round (see `ItemAmmo:get_ammo_id` and
+-- `ItemAmmo:get_ammo_role`), or any of them on a weapon item that takes it, which it loads
+-- (see `ItemWeapon:get_ammo_slot`).
 -- @param other [Item]
 -- @return [Boolean]
 function ItemAmmo:can_combine(other)
-  if other:is('magazine') then
-    return other.ammo_class == self.ammo_class
+  if other:is('weapon') then
+    return other:get_ammo_slot(self) != nil
   end
 
-  return other:is('weapon') and other:get_ammo_slot(self) != nil
+  if !other.get_ammo_role or (self:get_ammo_role() == 'loose') == (other:get_ammo_role() == 'loose') then
+    return false
+  end
+
+  return other:get_ammo_id() == self:get_ammo_id()
 end
 
 --- Finds what the load button of the menu loads the item into: the weapon item in the hands of
--- a player if it takes the item, or else the first weapon item in their storage that does, or
--- else the magazine with the fewest rounds there that the item can fill.
+-- a player if it takes the item, or else the first weapon item equipped on their hotbar that
+-- does, or else the first one in their storage, or else, for an ammunition item, the magazine
+-- or loader with the fewest rounds there that it can fill.
 -- @param owner [Player]
 -- @return [Item, nil if there is none]
 function ItemAmmo:find_load_target(owner)
@@ -92,19 +119,25 @@ function ItemAmmo:find_load_target(owner)
     return held
   end
 
-  local weapon, magazine
+  for _, item_obj in ipairs(Hotbar.get_equipped(owner)) do
+    if item_obj:is('weapon') and self:can_combine(item_obj) then
+      return item_obj
+    end
+  end
+
+  local weapon, holder
 
   for _, item_obj in ipairs(Hotbar.get_storage_items(owner)) do
     if item_obj != self and self:can_combine(item_obj) then
       if item_obj:is('weapon') then
         weapon = weapon or item_obj
-      elseif item_obj:is('magazine') and (!magazine or item_obj:get_rounds() < magazine:get_rounds()) then
-        magazine = item_obj
+      elseif item_obj:get_ammo_role() != 'loose' and (!holder or item_obj:get_rounds() < holder:get_rounds()) then
+        holder = item_obj
       end
     end
   end
 
-  return weapon or magazine
+  return weapon or holder
 end
 
 if SERVER then
@@ -139,30 +172,34 @@ if SERVER then
     return taken
   end
 
-  --- Uses the item on another one that `ItemAmmo:can_combine` accepts: fills the magazine or
-  -- loads the weapon. Called by `Item.combine`. Server-side only.
+  --- Uses the item on another one that `ItemAmmo:can_combine` accepts: loads the weapon, or
+  -- fills the magazine or the loader from the ammunition item. Called by `Item.combine`.
+  -- Server-side only.
   -- @param actor [Player]
   -- @param other [Item]
   -- @return [Boolean whether anything has changed, String error phrase]
   function ItemAmmo:combine(actor, other)
-    if other:is('magazine') then
+    if other:is('weapon') then
+      return other:load(actor, self)
+    elseif self:get_ammo_role() == 'loose' then
       return other:fill(self)
     end
 
-    return other:load(actor, self)
+    return self:fill(other)
   end
 
   --- Called on the server when a player presses the load button of the menu. Uses the item on
   -- what `ItemAmmo:find_load_target` finds, through `Item.combine`; the player is told why
   -- if nothing is loaded.
   -- @param actor [Player]
+  -- @return [Boolean whether anything has been loaded]
   function ItemAmmo:on_load(actor)
     local target = self:find_load_target(actor)
 
     if !target then
       actor:notify('error.item.no_weapon_for_ammo')
 
-      return
+      return false
     end
 
     local combined, error_text = Item.combine(actor, self, target)
@@ -170,5 +207,7 @@ if SERVER then
     if !combined and error_text then
       actor:notify(error_text)
     end
+
+    return combined == true
   end
 end

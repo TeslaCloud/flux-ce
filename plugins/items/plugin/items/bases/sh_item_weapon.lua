@@ -7,18 +7,21 @@
 --
 -- The rounds of the weapon belong to the item, not to the player, in one of these ways:
 --
--- - `magazine`, the ID of a magazine item (see `ItemMagazine`): the weapon fires the rounds of
---   the magazine loaded into it. The magazine instance is attached to the weapon item (see
---   `Item.attach`): it leaves its inventory and goes wherever the weapon goes, into the world,
---   containers, other inventories and the database, and is removed along with the weapon;
--- - `ammo`, the ID of an ammunition item (see `ItemAmmo`), and `capacity`: the weapon has an
---   integral magazine, such as a shotgun tube or a revolver cylinder, loaded with loose rounds
---   of such items and kept in the `rounds` custom data of the weapon item;
+-- - `magazine`, a list of the IDs of the magazine items it takes (see `ItemMagazine`): the
+--   weapon fires the rounds of the magazine loaded into it. The magazine instance is attached
+--   to the weapon item (see `Item.attach`): it leaves its inventory and goes wherever the weapon
+--   goes, into the world, containers, other inventories and the database, and is removed along
+--   with the weapon. A magazine should hold no more rounds than the clip of the weapon entity;
+-- - `ammo`, the ID of an ammunition item (see `ItemAmmo`), which names the kind of rounds it
+--   takes, and `capacity`: the weapon has an integral magazine, such as a shotgun tube or a
+--   revolver cylinder, loaded with loose rounds of that kind from ammunition items and loaders
+--   (see `ItemLoader`) and kept in the `rounds` custom data of the weapon item;
 -- - neither, for a weapon without ammunition such as a melee weapon.
 --
 -- `secondary_ammo`, the ID of an ammunition item, and `secondary_capacity` (1 by default) give
 -- the secondary fire rounds of its own, such as the grenades of an underbarrel launcher, kept
--- in the `secondary_rounds` custom data and loaded one item at a time.
+-- in the `secondary_rounds` custom data. `ItemWeapon:get_ammo_slot` decides what the weapon
+-- takes.
 --
 -- While the weapon is out, the engine fires what the item holds. The clip of the weapon holds
 -- the rounds of the item. A weapon without a clip, such as the rocket launcher, and the
@@ -33,15 +36,19 @@
 -- weapon that the player is given again while the item is equipped, as when they get up, is
 -- loaded from the item again.
 --
--- Dragging a magazine or an ammunition item that the weapon takes onto it, or the weapon onto
--- them, loads it (see `Item.combine`): a magazine takes the place of the loaded one, which goes
--- back with its rounds where the new one was, and loose rounds fill the weapon up. The reload
--- key swaps in the fullest magazine in the storage of the player that has more rounds than the
--- loaded one, or tops an integral magazine up from the ammunition items there, with the reload
--- animation and `reload_sound`; with the Raise Weapon plugin it does so on a short press, as a
--- long one raises or lowers the weapon. The unload button of the menu gives everything back:
--- the magazine with its rounds, and loose rounds into ammunition items of their kind that have
--- room or into an extra one; with no room left, the player is told and the rest stays loaded.
+-- Dragging a magazine, an ammunition item or a loader that the weapon takes onto it, or the
+-- weapon onto them, loads it (see `Item.combine`): a magazine takes the place of the loaded
+-- one, which goes back with its rounds where the new one was, an ammunition item loads one
+-- round into an integral magazine and fills the secondary fire up, and a loader moves as many
+-- rounds as fit. The reload key (see `ItemWeapon:find_reload_source`) swaps in the fullest
+-- magazine in the storage of the player that the weapon takes and that has more rounds than
+-- the loaded one, or loads an integral magazine from the fullest loader there, or from an
+-- ammunition item when it holds a single round, with the reload animation and `reload_sound`;
+-- with the Raise Weapon plugin it does so on a short press, as a long one raises or lowers the
+-- weapon.
+-- The unload button of the menu gives everything back: the magazine with its rounds, and loose
+-- rounds into ammunition items of their kind that have room or into an extra one, never into a
+-- loader; with no room left, the player is told and the rest stays loaded.
 -- What the weapon holds, read from the weapon itself while it is out, is shown after the name
 -- of the item and on its slot. A loaded weapon counts as an item with contents (see
 -- `ItemBase:has_contents`), which cannot be sold or destroyed until it is unloaded.
@@ -69,25 +76,43 @@ ItemWeapon:add_button('unload', {
   on_show = item_obj -> !IsValid(item_obj.entity) and item_obj:is_loaded()
 })
 
---- Tells how the weapon takes an item.
+--- Tells how the weapon takes an item: a magazine whose ID its `magazine` list holds, or the
+-- loose rounds of an ammunition item or a loader of the kind of its `ammo` or `secondary_ammo`
+-- (see `ItemAmmo:get_ammo_id`).
 -- @param item_obj [Item]
 -- @return [String 'magazine' for a magazine it is loaded with, 'primary' for the loose rounds
 --   of its integral magazine, 'secondary' for those of its secondary fire; nil if it does not
 --   take the item]
 function ItemWeapon:get_ammo_slot(item_obj)
-  local id = item_obj.id
+  if !item_obj.get_ammo_role then return end
 
-  if id == self.magazine then
-    return 'magazine'
-  elseif id == self.ammo then
+  if item_obj:get_ammo_role() == 'magazine' then
+    if !self.magazine then return end
+
+    local id = item_obj.id
+
+    for _, magazine_id in ipairs(self.magazine) do
+      if magazine_id == id then
+        return 'magazine'
+      end
+    end
+
+    return
+  end
+
+  local ammo_id = item_obj:get_ammo_id()
+
+  if !ammo_id then return end
+
+  if ammo_id == self.ammo then
     return 'primary'
-  elseif id == self.secondary_ammo then
+  elseif ammo_id == self.secondary_ammo then
     return 'secondary'
   end
 end
 
---- Checks whether the weapon can be used on an item: on a magazine or an ammunition item that
--- it takes, which it is loaded with.
+--- Checks whether the weapon can be used on an item: on a magazine, an ammunition item or a
+-- loader that it takes, which it is loaded with (see `ItemWeapon:get_ammo_slot`).
 -- @param other [Item]
 -- @return [Boolean]
 function ItemWeapon:can_combine(other)
@@ -641,12 +666,12 @@ if SERVER then
     return true
   end
 
-  --- Loads the weapon with loose rounds of an ammunition item, as many as fit and the item
-  -- has.
-  -- @param box [Item an ammunition item that the weapon takes]
+  --- Loads the weapon with loose rounds of an ammunition item or a loader: one round from an
+  -- ammunition item into the integral magazine, as many as fit and the item has otherwise.
+  -- @param source [Item an ammunition item or a loader that the weapon takes]
   -- @param slot [String 'primary' for the integral magazine, 'secondary' for the secondary fire]
   -- @return [Boolean whether any rounds have been loaded, String error phrase]
-  function ItemWeapon:load_rounds(box, slot)
+  function ItemWeapon:load_rounds(source, slot)
     local rounds, capacity
 
     if slot == 'primary' then
@@ -659,7 +684,8 @@ if SERVER then
       return false, 'error.item.ammo_full'
     end
 
-    local taken = box:take_rounds(capacity - rounds)
+    local wanted = (slot == 'primary' and source:get_ammo_role() == 'loose') ? 1 : capacity - rounds
+    local taken = source:take_rounds(wanted)
 
     if taken <= 0 then
       return false, 'error.item.ammo_empty'
@@ -690,13 +716,14 @@ if SERVER then
     return true
   end
 
-  --- Loads the weapon with a magazine or with the loose rounds of an ammunition item that it
-  -- takes, on behalf of a player, out or not. The weapon entity that is out is written back
-  -- first and loaded again afterward, and plays the reload animation if it is in the hands of
-  -- its player. Synchronizes the inventory of the weapon. Does not check where the items are:
-  -- `Item.combine` and `ItemWeapon:reload` do. Server-side only.
+  --- Loads the weapon with a magazine or with the loose rounds of an ammunition item or a loader
+  -- that it takes (see `ItemWeapon:load_rounds`), on behalf of a player, out or not. The weapon
+  -- entity that is out is written back first and loaded again afterward, and plays the reload
+  -- animation if it is in the hands of its player. Synchronizes the inventory of the weapon.
+  -- Does not check where the items are: `Item.combine` and `ItemWeapon:reload` do. Server-side
+  -- only.
   -- @param actor [Player]
-  -- @param ammo_obj [Item a magazine or an ammunition item that the weapon takes]
+  -- @param ammo_obj [Item a magazine, an ammunition item or a loader that the weapon takes]
   -- @return [Boolean whether anything has been loaded, String error phrase; no phrase when a
   --   handler of the PlayerCanLoadWeapon hook has refused]
   function ItemWeapon:load(actor, ammo_obj)
@@ -717,7 +744,7 @@ if SERVER then
     -- refuses tells the player why if it wants to; nobody else does.
     -- @param actor [Player The player who loads the weapon]
     -- @param weapon_obj [Item The weapon item]
-    -- @param ammo_obj [Item The magazine or ammunition item]
+    -- @param ammo_obj [Item The magazine, ammunition item or loader]
     -- @return [Boolean Return false to prevent the loading]
     if hook.Run('PlayerCanLoadWeapon', actor, self, ammo_obj) == false then return false end
 
@@ -754,7 +781,7 @@ if SERVER then
     -- loose rounds. An ammunition item that has been emptied is a removed instance by then.
     -- @param actor [Player The player who loaded the weapon]
     -- @param weapon_obj [Item The weapon item]
-    -- @param ammo_obj [Item The magazine or ammunition item]
+    -- @param ammo_obj [Item The magazine, ammunition item or loader]
     hook.Run('WeaponLoaded', actor, self, ammo_obj)
 
     return true
@@ -798,11 +825,10 @@ if SERVER then
     weapon:SetNextSecondaryFire(reload_end)
   end
 
-  --- Reloads the weapon entity of the item in the hands of its player from their storage: swaps
-  -- in the fullest magazine that has more rounds than the loaded one, or tops the integral
-  -- magazine up from the ammunition items that the weapon takes. A full weapon is left alone;
-  -- the player is told when they carry nothing to reload with, and nothing more when a handler
-  -- of the PlayerCanLoadWeapon hook refuses. Called on the reload key (see
+  --- Reloads the weapon entity of the item in the hands of its player from their storage with
+  -- what `ItemWeapon:find_reload_source` finds. A full weapon is left alone; the player is told
+  -- when they carry nothing to reload with, and nothing more when a handler of the
+  -- PlayerCanLoadWeapon hook refuses. Called on the reload key (see
   -- `Items:reload_active_weapon`). Server-side only.
   -- @param owner [Player]
   -- @param weapon [Weapon]
@@ -815,37 +841,49 @@ if SERVER then
 
     if rounds and rounds >= capacity then return end
 
-    local found = false
+    local source = self:find_reload_source(owner, rounds or 0)
 
-    if self.magazine then
-      local best = nil
-      local current_rounds = rounds or 0
-
-      for _, item_obj in ipairs(Hotbar.get_storage_items(owner)) do
-        if item_obj.id == self.magazine and item_obj:get_rounds() > current_rounds
-        and (!best or item_obj:get_rounds() > best:get_rounds()) then
-          best = item_obj
-        end
-      end
-
-      if best then
-        found = true
-
-        self:load(owner, best)
-      end
+    if source then
+      self:load(owner, source)
     else
-      for _, item_obj in ipairs(Hotbar.get_storage_items(owner)) do
-        if item_obj.id == self.ammo then
-          found = true
-
-          if !self:load(owner, item_obj) or self:get_data('rounds', 0) >= self.capacity then break end
-        end
-      end
-    end
-
-    if !found then
       owner:notify('error.item.nothing_to_reload')
     end
+  end
+
+  --- Finds what the reload key loads the weapon with from the storage of a player: the fullest
+  -- magazine that the weapon takes with more rounds than the loaded one; for an integral
+  -- magazine, the fullest loader of its kind that can reload it (see `ItemLoader:can_reload`),
+  -- or an ammunition item of its kind when the integral magazine holds a single round, which is
+  -- what one ammunition item loads anyway. Items in a disabled inventory are left out, as
+  -- `Item.combine` refuses them. Server-side only.
+  -- @param owner [Player]
+  -- @param rounds [Number the rounds that the weapon is loaded with]
+  -- @return [Item, nil if the player carries nothing to reload the weapon with]
+  function ItemWeapon:find_reload_source(owner, rounds)
+    local single = !self.magazine and self.capacity <= 1
+    local best, most = nil, self.magazine and rounds or 0
+
+    for _, item_obj in ipairs(Hotbar.get_storage_items(owner)) do
+      local slot = self:get_ammo_slot(item_obj)
+
+      if !slot or Inventories.find_by_item(item_obj)?.:is_disabled() then continue end
+
+      local role = item_obj:get_ammo_role()
+
+      if single then
+        if slot == 'primary' and role == 'loose' then
+          return item_obj
+        end
+      elseif slot == 'magazine' or (slot == 'primary' and role == 'loader' and item_obj:can_reload(owner)) then
+        local item_rounds = item_obj:get_rounds()
+
+        if item_rounds > most then
+          best, most = item_obj, item_rounds
+        end
+      end
+    end
+
+    return best
   end
 
   --- Puts loose rounds back into ammunition items of an ID on behalf of a player: into those in
