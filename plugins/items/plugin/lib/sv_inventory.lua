@@ -79,17 +79,73 @@ function Inventories.remove(inventories)
   end
 end
 
+--- Finds where a loaded item goes that was saved as attached to another one whose
+-- `restore_attached` callback refuses it, after making it an item of its own: it stops being
+-- inside of the other item and belongs to what holds the outermost item around that one, the
+-- character or the container prop, without a slot, and is marked as changed. It goes into the
+-- default inventory of the player of the character, or into the inventory of the container
+-- prop if that exists, and otherwise to the container prop, which takes it along with its
+-- other items once it claims them. One that finds no room there stays saved as an item of the
+-- character or the container prop without a slot and is tried again at every load. Next to an
+-- outermost item that lies in the world it is spawned at once. An item whose outermost item is
+-- held by nothing that is saved stays inside of the other item.
+-- @param item_obj [Item]
+-- @param holder [Item the item it was attached to]
+-- @param owner=nil [Player]
+-- @return [Inventory, nil if there is none to put the item into or false if it belongs
+--   elsewhere or has been spawned]
+local function find_refused_target(item_obj, holder, owner)
+  local root = Item.get_outermost(holder)
+  local character_id, container_id = root.character_id, root.container_id
+  local entity = root.entity
+
+  if !character_id and !container_id and !IsValid(entity) then return end
+
+  item_obj.parent_id = nil
+  item_obj.character_id = character_id
+  item_obj.container_id = container_id
+  item_obj.inventory_type = nil
+  item_obj.x = nil
+  item_obj.y = nil
+
+  Item.mark_dirty(item_obj)
+
+  if character_id then
+    if !IsValid(owner) then return false end
+
+    item_obj.inventory_type = owner.default_inventory or 'main_inventory'
+
+    return owner:get_inventories()[item_obj.inventory_type]
+  end
+
+  if container_id then
+    return Inventories.find_by_item(root) or false
+  end
+
+  Item.spawn(entity:GetPos() + entity:OBBMaxs().z * vector_up, entity:GetAngles(), item_obj)
+
+  return false
+end
+
 --- Finds the inventory a loaded item goes to, along with the slot it was saved in. An
 -- infinite inventory of the player is widened or heightened to reach the slot.
 -- @param item_obj [Item]
 -- @param owner=nil [Player]
 -- @return [Inventory, nil if there is none to put the item into or false if the item belongs
---   elsewhere; Number x, Number y]
+--   elsewhere or has been attached to its parent; Number x, Number y]
 local function find_target(item_obj, owner)
   if item_obj.parent_id then
     local container = Item.find_instance_by_id(item_obj.parent_id)
 
-    if !container or !container.create_inventory then return end
+    if !container then return end
+
+    if container.restore_attached then
+      if container:restore_attached(item_obj) then return false end
+
+      return find_refused_target(item_obj, container, owner)
+    end
+
+    if !container.create_inventory then return end
 
     if !container.inventory then
       container:create_inventory()
@@ -120,8 +176,11 @@ end
 
 --- Puts items that have been loaded from the database where they belong: items inside
 -- of a container item into the inventory of the container item, which is created if
--- needed, and items of a character into the inventory of the player of the type they
--- were saved in, or into the default inventory if the player has no such inventory.
+-- needed, items saved as attached to another item back onto that item, if its
+-- `restore_attached` callback takes them (see `ItemBase`), or else where an item of the
+-- character or the container prop that holds that item goes, and items of a character into
+-- the inventory of the player of the type they were saved in, or into the default inventory
+-- if the player has no such inventory.
 -- The items whose saved slot lies inside of their inventory are placed first, so that the
 -- others, which get the best free slot, do not take a slot that an item has been saved in.
 -- Items that already are in the slots of a registered inventory and items that belong

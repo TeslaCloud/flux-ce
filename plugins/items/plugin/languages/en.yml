@@ -23,9 +23,6 @@ en:
       drop_ownership:
         name: Keep characters away from each other's drops
         desc: Whether players are kept from picking up and using the items that another of their own characters has dropped.
-      ammo_requires_weapon:
-        name: Ammunition requires a weapon
-        desc: Whether ammunition can only be loaded by a player who carries a weapon that uses it.
       drop_weapons_on_death:
         name: Drop weapons on death
         desc: Whether the equipped weapons of a player are dropped into the world when the player dies.
@@ -50,6 +47,12 @@ en:
     item:
       other_character: You cannot touch an item that another character of yours has dropped.
       no_weapon_for_ammo: You are not carrying a weapon that uses this ammunition.
+      cant_combine: These items cannot be used together.
+      ammo_full: It cannot take any more rounds.
+      ammo_empty: There are no rounds left in it.
+      no_room_to_unload: There is no room for what the weapon is loaded with.
+      nothing_to_reload: You carry nothing to reload this weapon with.
+      nothing_to_unload: The weapon is not loaded.
       destroy_not_empty: Empty this item before you destroy it.
       destroy_equipped: "You cannot destroy this item while it cannot be unequipped."
       drop_equipped: "You cannot drop this item while it cannot be unequipped."

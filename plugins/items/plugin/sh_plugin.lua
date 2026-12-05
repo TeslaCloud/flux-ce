@@ -5,7 +5,7 @@
 -- registers it under the id taken from the file name (`sh_test_item.lua` becomes
 -- `test_item`). An item class can build upon a base class from an `items/bases/` folder
 -- with `ItemBase:base_off`; this plugin comes with `ItemUsable`, `ItemConsumable`,
--- `ItemMedical`, `ItemAmmo`, `ItemEquipable`, `ItemWeapon`, `ItemThrowable`,
+-- `ItemMedical`, `ItemAmmo`, `ItemMagazine`, `ItemEquipable`, `ItemWeapon`, `ItemThrowable`,
 -- `ItemWearable` and `ItemContainer`.
 --
 -- What players actually own are item instances, made out of a template by `Item.create`,
@@ -17,7 +17,14 @@
 -- use, take, drop and destroy options and the custom buttons of the item all end up in
 -- `ItemBase:do_menu_action` on the server, which runs the `PlayerCanUseItem`,
 -- `PlayerUseItem`, `PlayerTakeItem`, `PlayerDropItem`, `PlayerDestroyItem` and
--- `PlayerUsedItem` hooks, which this plugin handles by doing what the action says.
+-- `PlayerUsedItem` hooks, which this plugin handles by doing what the action says. An item
+-- can also be used on another one, by dragging one onto the other or through a menu button,
+-- such as a magazine on a weapon (see `Item.combine`).
+--
+-- Weapon items hold their rounds themselves, not the players: in a magazine item that is
+-- loaded into them and goes wherever they go, or loose in an integral magazine, filled from
+-- ammunition items (see `ItemWeapon`, `ItemMagazine` and `ItemAmmo`). The reload key swaps in
+-- a fuller magazine from the storage of the player.
 --
 -- Inventories are where players and other objects keep their items.
 -- An `Inventory` is a grid of slots, `width` by `height`, with a numeric id and a type such
@@ -49,12 +56,11 @@
 -- `fl_inventory_menu` panel is the inventory tab of the tab menu, and
 -- `fl_inventory_container` shows another inventory next to the player's own.
 --
--- Five config keys of the plugin, all off by default, let players destroy the items in
+-- Four config keys of the plugin, all off by default, let players destroy the items in
 -- their inventories (`items_destroy`), give the items that lie in the world health so that
 -- they can be destroyed by damage (`items_entity_health`), keep players away from the items
--- that another of their own characters has dropped (`items_drop_ownership`), make
--- ammunition require a weapon that uses it (`items_ammo_requires_weapon`) and drop the equipped
--- weapons of players who die (`items_drop_weapons_on_death`).
+-- that another of their own characters has dropped (`items_drop_ownership`) and drop the
+-- equipped weapons of players who die (`items_drop_weapons_on_death`).
 --
 -- Once this plugin is loaded, every plugin and the project get their `items/bases/` and
 -- `items/` folders included, so adding an item only takes a file:
@@ -103,7 +109,9 @@ end
 
 Flux.Command:add_completer('item', complete_item)
 
+require_relative 'sv_plugin'
 require_relative 'cl_hooks'
+require_relative 'sh_hooks'
 require_relative 'sv_hooks'
 
 --- Registers the 'spawn_items' and 'give_items' permissions of the items tab of the spawn menu,

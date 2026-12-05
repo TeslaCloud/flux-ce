@@ -273,9 +273,11 @@ function Item.find(name)
   end
 end
 
---- Removes an item instance along with its entity in the world, if it has one, and along
--- with everything inside of it, if it is a container item, whose inventory is closed for
--- the players viewing it and unregistered. Does not take the item out of the inventory
+--- Removes an item instance along with its entity in the world, if it has one, along with the
+-- instance attached to it (see `Item.attach`), and along with everything inside of it, if it
+-- is a container item, whose inventory is closed for the players viewing it and
+-- unregistered. An instance that is attached to another one is taken off it first (see
+-- `Item.detach`). Does not take the item out of the inventory
 -- that holds it. On the server it also deletes the instance from the database and tells
 -- the clients that know the instance to forget it; the client only forgets the instance,
 -- since the entity is removed by the server.
@@ -288,6 +290,20 @@ function Item.remove(instance_id)
   if SERVER then
     if IsValid(item_obj.entity) then
       item_obj.entity:Remove()
+    end
+
+    local holder = instances[item_obj.parent_id]
+
+    if holder and holder.attached_item == item_obj then
+      Item.detach(holder)
+    end
+
+    local attached = item_obj.attached_item
+
+    if attached then
+      item_obj.attached_item = nil
+
+      Item.remove(attached)
     end
 
     local inventory = item_obj.inventory

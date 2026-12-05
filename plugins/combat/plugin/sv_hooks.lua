@@ -1,7 +1,7 @@
 --- Server hooks of the turn based combat: starting and joining combats when players and NPCs
 -- attack each other, rolling the attacks, taking the turns of players for what they do,
--- keeping the hands from picking up and throwing objects without an attack turn, and removing
--- the dead and the removed from their combats.
+-- keeping the hands from picking up and throwing objects and weapons from being loaded without
+-- an attack turn, and removing the dead and the removed from their combats.
 
 local config_get = Config.get
 
@@ -111,6 +111,18 @@ end
 -- @param _ent [Entity object being thrown]
 -- @return [Boolean false to prevent the throw, nil otherwise]
 function CombatSystem:PlayerCanThrowObject(actor, _ent)
+  if !actor:can_attack() then
+    return false
+  end
+end
+
+--- Keeps players from loading a weapon item, by dragging or with the reload key, in combat while
+-- they may not attack. Unloading stays allowed.
+-- @param actor [Player player loading the weapon]
+-- @param _weapon_obj [Item weapon item]
+-- @param _ammo_obj [Item magazine or ammunition item]
+-- @return [Boolean false to prevent the loading, nil otherwise]
+function CombatSystem:PlayerCanLoadWeapon(actor, _weapon_obj, _ammo_obj)
   if !actor:can_attack() then
     return false
   end

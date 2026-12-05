@@ -1,8 +1,8 @@
 --- Server-side receivers of the Items plugin for item instances: the requests of clients for
 -- the data of an item entity they see, at most 64 a second for each player and one a second
--- for each entity, the menu actions of items, at most one every tenth of a second for each
--- player, and the client's report that its player has looked away from the item they are
--- picking up.
+-- for each entity, the menu actions of items and the requests to use an item on another one
+-- (see `Item.combine`), together at most one every tenth of a second for each player, and the
+-- client's report that its player has looked away from the item they are picking up.
 
 local IsValid = IsValid
 local request_limit = 64
@@ -63,4 +63,19 @@ Cable.receive('fl_items_menu_action', function(actor, instance_id, action, ...)
   if !item_obj or !item_obj:has_menu_action(action) then return end
 
   item_obj:do_menu_action(action, actor, ...)
+end)
+
+Cable.receive('fl_item_combine', function(actor, instance_id, target_id)
+  if !isnumber(instance_id) or !isnumber(target_id) or Items:is_throttled(actor) then return end
+
+  local item_obj = Item.find_instance_by_id(instance_id)
+  local target = Item.find_instance_by_id(target_id)
+
+  if !item_obj or !target then return end
+
+  local combined, error_text = Item.combine(actor, item_obj, target)
+
+  if !combined and error_text then
+    actor:notify(error_text)
+  end
 end)

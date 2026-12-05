@@ -1,5 +1,6 @@
 --- Client side of the Item library: what the card that describes an item (`fl_item_tooltip`)
--- shows of the custom data of the item, and the function that makes a panel show the card.
+-- shows of the custom data of the item, the function that makes a panel show the card, and
+-- the one that draws a count on the slot of an item.
 -- @module [Item]
 
 local istable = istable
@@ -9,6 +10,8 @@ local tostring = tostring
 
 const max_value_length = 240
 const max_value_depth = 3
+
+local count_color = Color(225, 225, 225)
 
 mod 'Item'
 
@@ -214,4 +217,16 @@ function Item.set_tooltip(panel, item_obj, amount)
 
   panel:SetTooltip(false)
   panel:SetTooltipPanelOverride(item_obj ? 'fl_item_tooltip' : nil)
+end
+
+--- Draws a count, such as the uses an item has left or the rounds it holds, at the top right
+-- of the inventory or hotbar slot of the item; called from the `paint_over_slot` callback of
+-- the item. Client-side only.
+-- @param text [String]
+-- @param w [Number width of the slot]
+function Item.draw_slot_count(text, w)
+  local font = Theme.get_font('text_smallest')
+  local text_w, _text_h = util.text_size(text, font)
+
+  draw.SimpleText(text, font, w - text_w - math.scale_x(4), math.scale(4), count_color)
 end

@@ -1,6 +1,7 @@
 --- Client-side receivers of the Items plugin for item instances: the instances, their data
--- and the item entities that the server networks or removes, and the menu of an item entity
--- that the local player uses.
+-- and the item entities that the server networks or removes, the menu of an item entity that
+-- the local player uses, and the reload sound of a weapon item that they reload (see
+-- `ItemWeapon:play_reload`).
 
 local IsValid = IsValid
 local pairs = pairs
@@ -18,6 +19,12 @@ Cable.receive('fl_player_use_item_entity', function(entity)
     -- @param is_entity [Boolean true if the item lies in the world, nil if it is in an
     --   inventory; decides between the take and the drop option]
     hook.Run('PlayerUseItemMenu', entity.item.instance_id, true)
+  end
+end)
+
+Cable.receive('fl_weapon_reload_sound', function(weapon, reload_sound)
+  if IsValid(weapon) and isstring(reload_sound) then
+    weapon:EmitSound(reload_sound, 75, 100, 1, CHAN_ITEM)
   end
 end)
 

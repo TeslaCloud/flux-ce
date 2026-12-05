@@ -231,6 +231,31 @@ function Hotbar.get_equipped(owner)
   return items
 end
 
+--- Returns the items in the storage of a player, each once. Container items are not looked
+-- into.
+-- @param owner [Player]
+-- @return [List<Item>]
+function Hotbar.get_storage_items(owner)
+  local items = {}
+  local find_instance_by_id = Item.find_instance_by_id
+
+  for inv_type in pairs(Hotbar.storage_types) do
+    local inventory = owner:get_inventory(inv_type)
+
+    if inventory then
+      for _, instance_id in ipairs(inventory:get_items_ids()) do
+        local item_obj = find_instance_by_id(instance_id)
+
+        if item_obj then
+          items[#items + 1] = item_obj
+        end
+      end
+    end
+  end
+
+  return items
+end
+
 --- Counts the items with an item ID in the storage of a player, the way a pinned slot shows
 -- them, and finds the first of them. Container items are not looked into.
 -- @param owner [Player]

@@ -23,7 +23,8 @@
 -- 'ragdoll_getup_end' variable of the player, which `Player:get_knockout_remaining` reads.
 --
 -- Only the clips of the weapons of a fallen player are stored: `Player:StripWeapons` leaves
--- the reserve ammo on the player, so the weapons are given back without any.
+-- the reserve ammo on the player, so the weapons are given back without any. A weapon that a
+-- weapon item gives is loaded from its item once it is given back (see `ItemWeapon`).
 
 local IsValid = IsValid
 local CurTime = CurTime

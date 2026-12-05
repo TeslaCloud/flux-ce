@@ -70,6 +70,15 @@
 -- - `on_entity_destroyed(entity, damage_info)`: the entity of the item has lost all of
 --   its health and is about to be removed along with the item; return false to do
 --   without the default break effect.
+-- - `combine(actor, other)`: a player uses the item on another item that `can_combine`
+--   accepts, by dragging one onto the other or through a menu button (see `Item.combine`);
+--   return true if anything has changed, or false and optionally an error phrase.
+-- - `restore_attached(item_obj)`: an item saved as attached to this one (see `Item.attach`)
+--   has been loaded; attach it again and return true, or return false to have it put where
+--   an item whose holder is gone goes (see `Inventories.place_items`). The instance attached
+--   to an item is in its `attached_item` field on the server.
+-- - `on_detach(item_obj)`: the item attached to this one has just been taken off it (see
+--   `Item.detach`).
 --
 -- On the client:
 --
@@ -85,6 +94,9 @@
 --
 -- And on both:
 --
+-- - `can_combine(other)`: whether the item can be used on another item, see
+--   `ItemBase:can_combine`; the client asks it to tell a drop of one item onto another from a
+--   move.
 -- - `on_entity_think(entity)`: called for the entity of the item once a second; return
 --   a number to be called again in that many seconds instead (0.1 at least).
 -- - `on_entity_removed(entity)`: the entity of the item is being removed, be it because
@@ -200,10 +212,35 @@ function ItemBase:get_description()
   return self.description or 'This item has no description!'
 end
 
---- Returns the weight of the item.
+--- Returns the weight of the item, scaled by the share of it that is left (see
+-- `ItemBase:get_fraction_left`) and rounded to a tenth when that share is below one.
 -- @return [Number]
 function ItemBase:get_weight()
-  return self.weight or 1
+  local weight = self.weight or 1
+  local fraction = self:get_fraction_left()
+
+  if fraction >= 1 then
+    return weight
+  end
+
+  return math.round(weight * fraction, 1)
+end
+
+--- Returns the share of the item that is left, such as the uses it has left out of its uses or
+-- the rounds out of its capacity, which scales its weight and the price a vendor pays for it.
+-- Override it; a whole item is 1.
+-- @return [Number between 0 and 1]
+function ItemBase:get_fraction_left()
+  return 1
+end
+
+--- Returns the translated name of the item followed by a count out of a maximum, such as the
+-- uses or the rounds it has left: `Name [count/max]`.
+-- @param count [Number]
+-- @param max [Number]
+-- @return [String]
+function ItemBase:get_counted_name(count, max)
+  return t(self.print_name or self.name)..' ['..count..'/'..max..']'
 end
 
 --- Returns how many items of this kind can be stacked in a single inventory slot.
@@ -401,6 +438,24 @@ function ItemBase:on_loadout(_owner) end
 -- Override it to store the state of the item.
 -- @param _owner [Player]
 function ItemBase:on_save(_owner) end
+
+--- Checks whether the item can be used on another item, such as a magazine on a weapon. An
+-- item that returns true defines the `combine(actor, other)` callback on the server, which
+-- `Item.combine` calls. Called on both realms with the instances that each realm knows.
+-- Override it; items cannot be combined by default.
+-- @param _other [Item]
+-- @return [Boolean]
+function ItemBase:can_combine(_other)
+  return false
+end
+
+--- Checks whether something is inside of the item, as in a container item whose inventory
+-- holds items. An item with contents cannot be destroyed, damaged in the world or sold to a
+-- vendor until it is emptied. Override it for contents of another kind.
+-- @return [Boolean]
+function ItemBase:has_contents()
+  return self.inventory != nil and !self.inventory:is_empty()
+end
 
 if SERVER then
   --- Sets a custom data value of the item. Server-side only.

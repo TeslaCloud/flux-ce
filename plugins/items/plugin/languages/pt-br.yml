@@ -23,9 +23,6 @@ pt-br:
       drop_ownership:
         name: Separar os itens largados de cada personagem
         desc: Define se os jogadores são impedidos de pegar e usar os itens que outro de seus próprios personagens largou.
-      ammo_requires_weapon:
-        name: Munição exige uma arma
-        desc: Define se a munição só pode ser carregada por um jogador que tenha uma arma que a use.
       drop_weapons_on_death:
         name: Largar armas ao morrer
         desc: Define se as armas equipadas de um jogador caem no mundo quando ele morre.
@@ -50,6 +47,12 @@ pt-br:
     item:
       other_character: Você não pode mexer em um item que outro personagem seu largou.
       no_weapon_for_ammo: Você não tem nenhuma arma que use esta munição.
+      cant_combine: Estes itens não podem ser usados juntos.
+      ammo_full: Não cabem mais balas.
+      ammo_empty: Não restam balas.
+      no_room_to_unload: Não há espaço para o que está carregado na arma.
+      nothing_to_reload: Você não tem nada para recarregar esta arma.
+      nothing_to_unload: A arma não está carregada.
       destroy_not_empty: Esvazie este item antes de destruí-lo.
       destroy_equipped: "Você não pode destruir este item enquanto ele não puder ser desequipado."
       drop_equipped: "Você não pode largar este item enquanto ele não puder ser desequipado."

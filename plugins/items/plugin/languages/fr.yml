@@ -23,9 +23,6 @@ fr:
       drop_ownership:
         name: "Séparer les objets lâchés de chaque personnage"
         desc: "Indique si les joueurs sont empêchés de ramasser et d'utiliser les objets qu'un autre de leurs propres personnages a lâchés."
-      ammo_requires_weapon:
-        name: "Les munitions nécessitent une arme"
-        desc: "Indique si les munitions ne peuvent être chargées que par un joueur qui porte une arme qui les utilise."
       drop_weapons_on_death:
         name: "Lâcher les armes à la mort"
         desc: "Indique si les armes équipées d'un joueur tombent dans le monde lorsque le joueur meurt."
@@ -50,6 +47,12 @@ fr:
     item:
       other_character: "Vous ne pouvez pas toucher un objet qu'un autre de vos personnages a lâché."
       no_weapon_for_ammo: "Vous ne portez aucune arme qui utilise ces munitions."
+      cant_combine: "Ces objets ne peuvent pas être utilisés ensemble."
+      ammo_full: "Il ne peut pas contenir plus de cartouches."
+      ammo_empty: "Il n'y reste plus aucune cartouche."
+      no_room_to_unload: "Il n'y a pas de place pour ce dont l'arme est chargée."
+      nothing_to_reload: "Vous ne portez rien pour recharger cette arme."
+      nothing_to_unload: "L'arme n'est pas chargée."
       destroy_not_empty: "Videz cet objet avant de le détruire."
       destroy_equipped: "Vous ne pouvez pas détruire cet objet tant qu’il ne peut pas être déséquipé."
       drop_equipped: "Vous ne pouvez pas lâcher cet objet tant qu’il ne peut pas être déséquipé."

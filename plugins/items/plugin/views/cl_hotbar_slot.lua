@@ -3,14 +3,17 @@
 -- `Hotbar.refresh` has worked out for its slot: the key number, the item of the entry with the
 -- amount of a pinned item, dimmed when the player has none of it, the fixed icons of the hands,
 -- the physgun and the tool gun, and a ring around the selected or hovered slot, drawn over
--- everything else. `PANEL:update` compares that state with what the slot shows and recreates
--- the icon or the model of the item only when the item or the kind of the entry has changed.
+-- everything else, which shows a drop that would be used on the equipped item of the slot.
+-- `PANEL:update` compares that state with what the slot shows and recreates the icon or the
+-- model of the item only when the item or the kind of the entry has changed.
 --
--- An item dragged from an inventory onto one of the item slots is put on it and an entry
--- dragged onto another item slot is moved there. An entry dragged onto an inventory of the
--- storage of the player, or right-clicked, is taken off; one dragged onto the world outside the
--- card of its bar, or onto the bare background of the inventory tab or of the tab menu outside
--- that card, has its item dropped, and one dragged onto any other panel stays (see
+-- An item dragged from an inventory onto one of the item slots is put on it, unless it can be
+-- used on the equipped item of the slot, such as a magazine on a weapon (see
+-- `ItemBase:can_combine`), and an entry dragged onto another item slot is moved there. An
+-- entry dragged onto an inventory of the storage of the player, or right-clicked, is taken
+-- off; one dragged onto the world outside the card of its bar, or onto the bare background of
+-- the inventory tab or of the tab menu outside that card, has its item dropped, and one
+-- dragged onto any other panel stays (see
 -- `lib/cl_hotbar_input.lua`). Each of these is a request to the server. A left click selects
 -- the slot. A press or a drag of the slot whose drag state is cleared under it, as
 -- `fl_inventory:rebuild` does, ends with its release or with a press of the other button, and
@@ -31,6 +34,7 @@ local slot_color = Color(30, 33, 44, 200)
 local slot_color_empty = Color(22, 24, 33, 170)
 local selected_ring_color = Color(236, 186, 86)
 local hovered_ring_color = Color(120, 150, 220)
+local combine_ring_color = Color(98, 200, 130)
 local dimmed_color = Color(10, 12, 17, 170)
 const ring_options = { fill = false }
 local key_texts = {}
@@ -49,14 +53,23 @@ local fixed_slots = {
 local dpanel = baseclass.Get('DPanel')
 
 --- Puts an item that has been dragged from an inventory onto the slot, after what
--- `Hotbar.receive_inventory_item` does for the bar and every slot.
+-- `Hotbar.receive_inventory_item` does for the bar and every slot, or uses it on the equipped
+-- item of the slot if it can be used on that item.
 -- @param receiver [Panel the fl_hotbar_slot]
 -- @param dropped [List<Panel> the dragged fl_inventory_item panels]
 -- @param is_dropped [Boolean]
 local function receive_item(receiver, dropped, is_dropped)
   local item_obj = Hotbar.receive_inventory_item(receiver, dropped, is_dropped)
 
-  if item_obj and Hotbar.is_item_slot(receiver.slot) then
+  if !item_obj or !Hotbar.is_item_slot(receiver.slot) then return end
+
+  local equipped = receiver:find_combine_target(item_obj)
+
+  if equipped then
+    local instance_ids = dropped[1].instance_ids
+
+    Cable.send('fl_item_combine', instance_ids[#instance_ids], equipped.instance_id)
+  else
     Cable.send('fl_hotbar_place', receiver.slot, item_obj.instance_id)
   end
 end
@@ -78,6 +91,32 @@ local function receive_entry(receiver, dropped, is_dropped)
 end
 
 local PANEL = {}
+
+--- Finds the item that an item dropped onto the slot is used on instead of being put on the
+-- slot: the equipped item of the slot, if the dropped item can be used on it (see
+-- `ItemBase:can_combine`).
+-- @param item_obj [Item]
+-- @return [Item, nil if there is none]
+function PANEL:find_combine_target(item_obj)
+  local equipped = self.kind == 'equip' and self.item_data
+
+  if equipped and item_obj != equipped and item_obj:can_combine(equipped) then
+    return equipped
+  end
+end
+
+--- Checks whether the item dragged from an inventory over the slot would be used on the
+-- equipped item of the slot if it were dropped (see `PANEL:find_combine_target`).
+-- @return [Boolean]
+function PANEL:is_combine_hovered()
+  local drag_slot = Flux.inventory_drag_slot
+
+  if !IsValid(drag_slot) or !drag_slot:IsDragging() or !self:IsHovered() then return false end
+
+  local item_obj = drag_slot.item_data
+
+  return item_obj != nil and self:find_combine_target(item_obj) != nil
+end
 
 --- Makes the slot accept items from inventories and entries from other slots.
 function PANEL:Init()
@@ -230,7 +269,8 @@ end
 --- Draws over the slot and the icon or the model of its item: a shade over a pinned item that
 -- the player has none of, the key number, the amount of a pinned item, what the theme and the
 -- paint_over_slot callback of the item draw, and last the ring around the selected or hovered
--- slot, which keeps its color whatever is under it.
+-- slot, which keeps its color whatever is under it, in the success color of the theme while an
+-- item dragged over the slot would be used on its equipped item.
 -- @param w [Number]
 -- @param h [Number]
 function PANEL:PaintOver(w, h)
@@ -258,8 +298,14 @@ function PANEL:PaintOver(w, h)
     end
   end
 
-  local ring_color = self.slot == Hotbar.selected and get_color('accent', selected_ring_color)
-    or self:IsHovered() and get_color('accent_light', hovered_ring_color)
+  local ring_color
+
+  if self:is_combine_hovered() then
+    ring_color = get_color('success', combine_ring_color)
+  else
+    ring_color = self.slot == Hotbar.selected and get_color('accent', selected_ring_color)
+      or self:IsHovered() and get_color('accent_light', hovered_ring_color)
+  end
 
   if ring_color then
     ring_options.border = self.ring_width

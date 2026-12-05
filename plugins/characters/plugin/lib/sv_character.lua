@@ -320,9 +320,9 @@ function Characters.return_to_menu(target, message, arguments)
   end
 end
 
---- Writes the health, armor and reserve ammo of a player into a character. A player who
--- is dead leaves the character without saved health, armor and ammo, so that it is loaded
--- with full health next time. Server only.
+--- Writes the health, armor and reserve ammo of a player into a character, the ammo as the
+-- `AdjustCharacterAmmo` hook leaves it. A player who is dead leaves the character without
+-- saved health, armor and ammo, so that it is loaded with full health next time. Server only.
 -- @param owner [Player]
 -- @param character [Character]
 function Characters.store_vitals(owner, character)
@@ -336,6 +336,14 @@ function Characters.store_vitals(owner, character)
         ammo[ammo_name] = amount
       end
     end
+
+    --- Called on the server when the reserve ammo of a living player is about to be saved
+    -- with their character. Handlers remove or change entries in place and return nothing; the
+    -- Items plugin removes the ammo types whose rounds items hold.
+    -- @param owner [Player The player whose ammo is saved]
+    -- @param character [Character The character it is saved with]
+    -- @param ammo [Map Amounts by ammo type name]
+    hook.Run('AdjustCharacterAmmo', owner, character, ammo)
 
     character.health = owner:Health()
     character.armor = owner:Armor()

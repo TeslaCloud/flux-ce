@@ -51,6 +51,17 @@ PANEL.instance_ids = {}
 PANEL.icon = nil
 PANEL.rotated = false
 
+--- Checks whether the item of the slot is the one that the dragged item would be used on if it
+-- were dropped onto the hovered slot (see `fl_inventory:find_combine_target`).
+-- @param drag_slot [Panel the dragged fl_inventory_item panel]
+-- @param drop_slot [Panel the hovered fl_inventory_item slot]
+-- @return [Boolean]
+function PANEL:is_combine_target(drag_slot, drop_slot)
+  local panel = Inventories.find(drop_slot:get_inventory_id())?.panel
+
+  return IsValid(panel) and panel:find_combine_target(drag_slot, drop_slot) == self.item_data
+end
+
 --- Draws the slot: its rounded background, the drag and drop highlight, the outline of a
 -- hovered or special item and the slot icon. Calls the paint_slot callback of the item
 -- afterward.
@@ -81,6 +92,8 @@ function PANEL:Paint(w, h)
             and drag_slot.item_count < slot_data.max_stack
             and drop_slot.item_count < slot_data.max_stack then
               draw_color = tinted(get_color('warning', slot_color_stack), 170)
+            elseif slot_data:can_combine(item_obj) and self:is_combine_target(drag_slot, drop_slot) then
+              draw_color = tinted(get_color('success', slot_color_valid), 170)
             else
               draw_color = tinted(get_color('danger', slot_color_invalid), 170)
             end

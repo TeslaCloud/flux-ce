@@ -1,16 +1,17 @@
 --- Server side of the Raise Weapon plugin: toggles the raise of a weapon when the reload key
--- is held, lowers the weapon a player switches to, blocks the fire of a lowered weapon and
--- lets a raised one fire again.
+-- is held and tells plugins about a press that has ended before it toggled, lowers the weapon
+-- a player switches to, blocks the fire of a lowered weapon and lets a raised one fire again.
 
 --- The attack keys whose commands a lowered weapon is checked for before it handles them.
 const attack_buttons = IN_ATTACK | IN_ATTACK2
 
 --- Starts a one second timer that toggles the player's weapon raise when reload is pressed.
--- Does nothing while the `raise_gun_enabled` config is off.
+-- Does nothing while the `raise_gun_enabled` config is off or for a weapon whose raised state
+-- is fixed (see `RaiseGun:toggles_on_reload_key`).
 -- @param actor [Player]
 -- @param key [Number IN_ enum of the pressed key]
 function RaiseGun:KeyPress(actor, key)
-  if key == IN_RELOAD and Config.get('raise_gun_enabled', true) then
+  if key == IN_RELOAD and self:toggles_on_reload_key(actor:GetActiveWeapon()) then
     timer.Create('fl_weapon_raise_'..actor:EntIndex(), 1, 1, function()
       if IsValid(actor) then
         actor:toggle_weapon_raised()
@@ -19,13 +20,27 @@ function RaiseGun:KeyPress(actor, key)
   end
 end
 
---- Cancels the pending weapon raise toggle when reload is released.
+--- Cancels the pending weapon raise toggle when reload is released, and tells plugins that
+-- the press has ended without toggling.
 -- @param actor [Player]
 -- @param key [Number IN_ enum of the released key]
 function RaiseGun:KeyRelease(actor, key)
-  if key == IN_RELOAD then
-    timer.Remove('fl_weapon_raise_'..actor:EntIndex())
-  end
+  if key != IN_RELOAD then return end
+
+  local timer_id = 'fl_weapon_raise_'..actor:EntIndex()
+
+  if !timer.Exists(timer_id) then return end
+
+  timer.Remove(timer_id)
+
+  --- Called on the server when a player releases the reload key before holding it has
+  -- raised or lowered their weapon, which is a press of the key for anything else, such as a
+  -- reload. Not called while the `raise_gun_enabled` config is off or for a weapon whose raised
+  -- state is fixed, when every press of the key is for something else (see
+  -- `RaiseGun:toggles_on_reload_key`), nor for a press that has toggled. The Items plugin
+  -- reloads the weapon item in the hands of the player.
+  -- @param actor [Player The player who has released the key]
+  hook.Run('ReloadKeyTapped', actor)
 end
 
 --- Lowers the player's weapon whenever they switch weapons.

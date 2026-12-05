@@ -8,6 +8,8 @@
 --   slot (`inventory_type`, `x`, `y`, `rotated`);
 -- - inside of a container item such as a bag: `parent_id`, the instance id of the
 --   container item, with the slot;
+-- - attached to another item outside of any inventory, as a magazine is loaded into a weapon
+--   (see `Item.attach`): `parent_id`, the instance id of that item, without a slot;
 -- - inside of a container prop of a map: `container_id`, which the prop keeps in its own
 --   `container_id` field, and `map`, with the slot;
 -- - lying in the world: `map`, the position (`pos_x`, `pos_y`, `pos_z`), the angles
@@ -324,10 +326,17 @@ end
 -- `character_id`, `instance_id` and `container_id` fields of the inventory name. An
 -- inventory without any of them holds the instance without saving it there. Without an
 -- inventory the instance is held by nothing, which is how it is when it lies in the world
--- or has been taken out of its inventory. Marks the instance as changed.
+-- or has been taken out of its inventory. An instance that was attached to another one stops
+-- being attached (see `Item.detach`). Marks the instance as changed.
 -- @param item_obj [Item]
 -- @param inventory=nil [Inventory]
 function Item.set_holder(item_obj, inventory)
+  local parent = instances[item_obj.parent_id]
+
+  if parent and parent.attached_item == item_obj then
+    Item.detach(parent)
+  end
+
   if istable(inventory) then
     item_obj.character_id = inventory.character_id
     item_obj.parent_id = inventory.instance_id
@@ -339,6 +348,47 @@ function Item.set_holder(item_obj, inventory)
   end
 
   Item.mark_dirty(item_obj)
+end
+
+--- Attaches an instance to another one outside of any inventory, as a magazine is loaded into
+-- a weapon: the holder keeps it in its `attached_item` field, it is saved as being inside of
+-- the holder (`parent_id`) without a slot, and it goes wherever the holder goes. It is not
+-- listed with the items of any inventory (`Inventory:get_items`): it is reached through its
+-- holder, saved along with the character that has the holder, unloaded along with the holder
+-- and removed along with it. It stops being attached once it gets another holder
+-- (`Item.set_holder`), such as an inventory it is added to, or is removed itself (see
+-- `Item.detach`). The instance must be in no inventory and lie nowhere. Marks the instance as
+-- changed. Server-side only.
+-- @param holder [Item the instance that takes the other one. An instance that it holds already
+--   leaves its field without being taken off: it still names the holder in its `parent_id`, so
+--   callers give it another holder first (see `Item.set_holder`)]
+-- @param item_obj [Item]
+function Item.attach(holder, item_obj)
+  holder.attached_item = item_obj
+  item_obj.character_id = nil
+  item_obj.parent_id = holder.instance_id
+  item_obj.container_id = nil
+
+  Item.mark_dirty(item_obj)
+end
+
+--- Takes the instance attached to an item off it (see `Item.attach`), calls the `on_detach`
+-- callback of the item and sends the item again to the clients that know it. The instance that
+-- was attached keeps its holder fields until the caller gives it another holder or removes it.
+-- Server-side only.
+-- @param holder [Item]
+function Item.detach(holder)
+  local item_obj = holder.attached_item
+
+  if !item_obj then return end
+
+  holder.attached_item = nil
+
+  if holder.on_detach then
+    holder:on_detach(item_obj)
+  end
+
+  Item.network_item(nil, holder.instance_id)
 end
 
 --- Marks an instance as changed, so that it is written to the database with the next
@@ -778,20 +828,24 @@ local function forget_if_written(item_obj)
   end
 end
 
---- Unloads instances because nothing uses them anymore: the clients forget them right
--- away, their changes are written, and the server forgets them once that has worked.
--- Server-side only.
+--- Unloads instances because nothing uses them anymore, along with the instances attached to
+-- them: the clients forget them right away, their changes are written, and the server forgets
+-- them once that has worked. Server-side only.
 -- @param items [List<Item>]
 function Item.unload(items)
   local unloading = {}
+  local listed = {}
 
   for _, item_obj in ipairs(items) do
-    if instances[item_obj.instance_id] == item_obj then
+    while item_obj and !listed[item_obj] and instances[item_obj.instance_id] == item_obj do
+      listed[item_obj] = true
       item_obj.unloading = true
       dirty[item_obj] = true
       unloading[#unloading + 1] = item_obj
 
       Item.network_forget(item_obj)
+
+      item_obj = item_obj.attached_item
     end
   end
 

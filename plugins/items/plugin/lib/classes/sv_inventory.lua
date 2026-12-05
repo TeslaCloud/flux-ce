@@ -622,6 +622,15 @@ function Inventory:has_receiver(receiver)
   return table_has_value(self.receivers, receiver)
 end
 
+--- Checks whether a player may reach into the inventory for a request: it is open for them
+-- (see `Inventory:has_receiver`) and they are still entitled to it (see
+-- `Inventory:can_be_viewed_by`).
+-- @param actor [Player]
+-- @return [Boolean]
+function Inventory:is_open_for(actor)
+  return self:has_receiver(actor) and self:can_be_viewed_by(actor)
+end
+
 --- Checks whether a player is entitled to have the inventory open. The owner always is.
 -- The inside of a container item is for whoever carries the item, or stands within reach
 -- of it and can see it while it lies in the world. An inventory of another player is for

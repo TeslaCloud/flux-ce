@@ -9,7 +9,8 @@
 -- `Player:set_weapon_raised` and `Player:toggle_weapon_raised`, and plugins take part through
 -- the `PlayerCanRaiseWeapon`, `ShouldWeaponBeRaised`, `WeaponRaiseStateChanged`,
 -- `PlayerApplyWeaponRaiseState`, `WeaponRaised`, `WeaponLowered`, `PlayerCanAttack`,
--- `ShouldBlockLoweredAttack` and `GetWeaponLoweredView` hooks.
+-- `ShouldBlockLoweredAttack` and `GetWeaponLoweredView` hooks. A short press of the reload key,
+-- released before it toggles, is left to other plugins through the `ReloadKeyTapped` hook.
 --
 -- A weapon can fix its own state and its lowered pose with fields, which are read from the
 -- item that gives the weapon (the item template whose `weapon_class` is the class of the
@@ -148,6 +149,17 @@ function RaiseGun:get_fixed_state(weapon)
   end
 
   return weapon.fl_fixed_state
+end
+
+--- Checks whether holding the reload key raises and lowers a weapon, which is the case while the
+-- `raise_gun_enabled` config is on for a weapon whose raised state is not fixed (see
+-- `RaiseGun:get_fixed_state`). A plugin that acts on the reload key then waits for the
+-- `ReloadKeyTapped` hook, which a short press runs, rather than acting on every press.
+-- @param weapon [Weapon the active weapon of the player who presses the key; an invalid one,
+--   such as no weapon at all, gives false]
+-- @return [Boolean]
+function RaiseGun:toggles_on_reload_key(weapon)
+  return config_get('raise_gun_enabled', true) == true and IsValid(weapon) and self:get_fixed_state(weapon) == nil
 end
 
 --- Returns the time a weapon that has just been raised cannot fire for.

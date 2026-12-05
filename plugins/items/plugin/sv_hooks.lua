@@ -6,9 +6,12 @@
 -- destroyed. It also creates the default inventories of players, loads and unloads
 -- the items of characters, enforces the rules of moving items between inventories, takes the
 -- equipped items that leave the storage of their player off the hotbar, closes the
--- inventories that players are no longer entitled to. Config keys turn on destroying
--- items on request of their owners, keeping players away from items another of their
--- characters has dropped, and dropping the weapons of players who die.
+-- inventories that players are no longer entitled to. It reloads the weapon items in the
+-- hands of players on the reload key, keeps the rounds of the weapon entities of weapon items
+-- in step with their items, keeps ammo of their types out of the reserves and off the ground
+-- and keeps the rounds that items hold out of the reserve ammo saved with characters. Config
+-- keys turn on destroying items on request of their owners, keeping players away from items
+-- another of their characters has dropped, and dropping the weapons of players who die.
 
 local pairs = pairs
 local IsValid = IsValid
@@ -18,10 +21,7 @@ local min_aim_dot = math.pi * 0.125
 local action_delay = 0.1
 
 Cable.check_networked_string('fl_inventories_clear')
-
-local function has_contents(item_obj)
-  return item_obj.inventory != nil and !item_obj.inventory:is_empty()
-end
+Cable.check_networked_string('fl_weapon_reload_sound')
 
 --- Returns the player who has an equipped item, as `ItemEquipable:can_transfer` finds them: the
 -- player whose storage holds an item of the hotbar, the player who carries any other item.
@@ -61,7 +61,8 @@ end
 
 --- Checks whether a player has acted on items less than a tenth of a second ago, and starts
 -- their wait for the next action when they have not. The move and drop requests of the
--- inventory panels and the menu actions of items share the wait.
+-- inventory panels, the menu actions of items and the requests to use an item on another one
+-- share the wait.
 -- @param actor [Player]
 -- @return [Boolean true if the player has to wait]
 function Items:is_throttled(actor)
@@ -298,8 +299,9 @@ function Items:PlayerDestroyItem(actor, item_obj)
   hook.Run('PlayerDestroyedItem', actor, item_obj)
 end
 
---- Keeps players from destroying equipped items that cannot be unequipped, and container
--- items that still have something inside.
+--- Keeps players from destroying equipped items that cannot be unequipped, and items that
+-- still have something inside, such as a container item that holds items or a loaded weapon
+-- (see `ItemBase:has_contents`).
 -- @param _actor [Player]
 -- @param item_obj [Item]
 -- @return [Boolean false to prevent the destruction, String error phrase; nothing to allow it]
@@ -308,19 +310,19 @@ function Items:PlayerCanDestroyItem(_actor, item_obj)
     return false, 'error.item.destroy_equipped'
   end
 
-  if has_contents(item_obj) then
+  if item_obj:has_contents() then
     return false, 'error.item.destroy_not_empty'
   end
 end
 
---- Keeps container items that still have something inside from being damaged while they
--- lie in the world, so that their contents are not lost along with them.
+--- Keeps items that still have something inside (see `ItemBase:has_contents`) from being
+-- damaged while they lie in the world, so that their contents are not lost along with them.
 -- @param _entity [Entity the fl_item entity]
 -- @param item_obj [Item]
 -- @param _damage_info [CTakeDamageInfo]
 -- @return [Boolean false to ignore the damage, nil otherwise]
 function Items:CanItemEntityTakeDamage(_entity, item_obj, _damage_info)
-  if has_contents(item_obj) then
+  if item_obj:has_contents() then
     return false
   end
 end
@@ -387,14 +389,17 @@ function Items:drop_weapons(victim)
   return dropped
 end
 
---- Drops the equipped weapon items of a player who is dying, if the
+--- Writes the reserve rounds of the active weapon item of a player who is dying back into
+-- the item (see `ItemWeapon:release_reserve`), and drops their equipped weapon items if the
 -- 'items_drop_weapons_on_death' config is on. It is done here rather than in PlayerDeath so that
--- the weapons are still there for the items to store their clips, and so that the items
--- are gone from the inventory before the character is saved.
+-- the weapons and the reserves are still there for the items to store their rounds, and so that
+-- the items are gone from the inventory before the character is saved.
 -- @param victim [Player]
 -- @param _attacker [Entity]
 -- @param _damage_info [CTakeDamageInfo]
 function Items:DoPlayerDeath(victim, _attacker, _damage_info)
+  self:release_reserve(victim)
+
   if Config.get('items_drop_weapons_on_death') then
     self:drop_weapons(victim)
   end
@@ -442,7 +447,8 @@ function Items:CharacterItemsLoaded(owner, _character, _items)
 end
 
 --- Calls the on_save callback of every item that the player has before their character is
--- saved, and writes the changes of the items along with the character.
+-- saved, and writes the changes of the items, and of the items attached to them, along with
+-- the character.
 -- @param owner [Player]
 -- @param _index [Character the character that is being saved]
 function Items:PreSaveCharacter(owner, _index)
@@ -454,6 +460,12 @@ function Items:PreSaveCharacter(owner, _index)
     end
 
     Item.mark_dirty(item_obj)
+
+    local attached = item_obj.attached_item
+
+    if attached then
+      items[#items + 1] = attached
+    end
   end
 
   Item.save(items, Flux.shutting_down == true)
@@ -580,7 +592,8 @@ function Items:MapItemsLoaded(items)
 end
 
 --- Adds the position of the item in its inventory and its rotation to what a client is sent
--- about the item.
+-- about the item, and the ID and the custom data of the item attached to it, such as the
+-- magazine loaded into a weapon, as `attached_id` and `attached_data`.
 -- @param item_obj [Item]
 -- @param fields [Map fields of the item that are going to be sent]
 function Items:AdjustItemNetworkData(item_obj, fields)
@@ -589,6 +602,146 @@ function Items:AdjustItemNetworkData(item_obj, fields)
   fields.inventory_type = item_obj.inventory_type
   fields.inventory_id = item_obj.inventory_id
   fields.rotated = item_obj.rotated
+
+  local attached = item_obj.attached_item
+
+  if attached then
+    fields.attached_id = attached.id
+    fields.attached_data = attached.data
+  end
+end
+
+--- Reloads the weapon item in the hands of a player who presses the reload key, unless holding
+-- that key raises and lowers the weapon (see `RaiseGun:toggles_on_reload_key`): then a short
+-- press reloads, through the `ReloadKeyTapped` hook.
+-- @param actor [Player]
+-- @param key [Number IN_ enumerator]
+function Items:KeyPress(actor, key)
+  if key != IN_RELOAD then return end
+  if RaiseGun and RaiseGun:toggles_on_reload_key(actor:GetActiveWeapon()) then return end
+
+  self:reload_active_weapon(actor)
+end
+
+--- Reloads the weapon item in the hands of a player who has pressed the reload key too briefly
+-- for the Raise Weapon plugin to raise or lower their weapon.
+-- @param actor [Player]
+function Items:ReloadKeyTapped(actor)
+  self:reload_active_weapon(actor)
+end
+
+--- Hands the reserves of a player over to the weapon they switch to on the next tick, once the
+-- switch has happened (see `Items:update_reserve`).
+-- @param actor [Player]
+-- @param _old_weapon [Weapon]
+-- @param _new_weapon [Weapon]
+function Items:PlayerSwitchWeapon(actor, _old_weapon, _new_weapon)
+  timer.Simple(0, function()
+    if IsValid(actor) then
+      self:update_reserve(actor)
+    end
+  end)
+end
+
+--- Hands the reserves of a player over to their active weapon when it has changed without a
+-- switch that `Items:PlayerSwitchWeapon` saw, such as when a weapon is given, selected or
+-- stripped by the server. The active weapon that was looked at last is remembered in the
+-- `fl_reserve_checked` field of the player, so that nothing more is done until it changes.
+-- @param actor [Player]
+-- @param _cur_time [Number]
+function Items:PlayerThink(actor, _cur_time)
+  local active = actor:GetActiveWeapon()
+
+  if active == actor.fl_reserve_checked then return end
+
+  actor.fl_reserve_checked = active
+
+  self:update_reserve(actor)
+end
+
+--- Keeps a player from picking up an ammo entity of the game whose ammo type a weapon item of
+-- theirs keeps its rounds in (see `Items:get_ammo_entity_type` and `Items:get_item_reserve`),
+-- so that the entity stays where it is rather than being taken for ammo that the reserve
+-- refuses. Asked on every tick while the player touches the entity, and allocates nothing.
+-- @param actor [Player]
+-- @param entity [Entity]
+-- @return [Boolean false to prevent the pickup, nil otherwise]
+function Items:PlayerCanPickupItem(actor, entity)
+  local ammo_id = self:get_ammo_entity_type(entity:GetClass())
+
+  if ammo_id and self:get_item_reserve(actor, ammo_id) != nil then
+    return false
+  end
+end
+
+--- Keeps the reserve of an ammo type whose rounds a weapon item of the player keeps at what
+-- `Items:get_item_reserve` allows: ammo that arrives from elsewhere, such as an ammo pickup or
+-- `Player:GiveAmmo`, is taken out again, and a reserve that goes down, as the weapon fires,
+-- is remembered. The reserves of a player whose weapons do not come from items are left alone.
+-- @param actor [Player]
+-- @param ammo_id [Number]
+-- @param _old_count [Number]
+-- @param new_count [Number]
+function Items:PlayerAmmoChanged(actor, ammo_id, _old_count, new_count)
+  local allowed = self:get_item_reserve(actor, ammo_id)
+
+  if allowed == nil or new_count == allowed then return end
+
+  if new_count < allowed then
+    actor.fl_reserve_ammo[ammo_id] = new_count
+
+    return
+  end
+
+  actor:SetAmmo(allowed, ammo_id)
+end
+
+--- Loads a weapon that a player is given while they have the weapon item of its class equipped,
+-- as when they get up from the ground, with the rounds of that item, on the next tick, once the
+-- weapon has its owner. A weapon that an item holds already, and an item whose weapon is out
+-- already, are left alone.
+-- @param weapon [Weapon]
+-- @param owner [Player]
+function Items:WeaponEquip(weapon, owner)
+  timer.Simple(0, function()
+    if !IsValid(weapon) or !IsValid(owner) or weapon:GetOwner() != owner or weapon.fl_weapon_item then return end
+
+    local item_obj = owner:get_item_from_weapon(weapon:GetClass())
+
+    if item_obj and isfunction(item_obj.apply_rounds) and !item_obj:get_weapon() then
+      item_obj:apply_rounds(owner, weapon)
+
+      self:update_reserve(owner)
+    end
+  end)
+end
+
+--- Writes the rounds of a weapon entity that a weapon item holds back into the item when the
+-- entity is removed without the item being unequipped: on death, when the player falls to the
+-- ground or is stripped of their weapons, disconnects or changes character (see
+-- `ItemWeapon:release_weapon`).
+-- @param entity [Entity]
+function Items:EntityRemoved(entity)
+  local item_obj = entity.fl_weapon_item
+
+  if item_obj and Item.find_instance_by_id(item_obj.instance_id) == item_obj then
+    item_obj:release_weapon(entity.fl_weapon_owner, entity)
+  end
+end
+
+--- Leaves the ammo types of the rounds that items hold out of the reserve ammo that is saved
+-- with a character, since the items keep those rounds themselves.
+-- @param _owner [Player]
+-- @param _character [Character]
+-- @param ammo [Map amounts by ammo type name]
+function Items:AdjustCharacterAmmo(_owner, _character, ammo)
+  for _, item_table in pairs(Item.all()) do
+    local ammo_class = item_table.ammo_class
+
+    if ammo_class then
+      ammo[ammo_class] = nil
+    end
+  end
 end
 
 --- Puts an item lying in the world into one of the player's inventories

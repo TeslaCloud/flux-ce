@@ -23,9 +23,6 @@ es:
       drop_ownership:
         name: Separar los objetos soltados de cada personaje
         desc: Si se impide que los jugadores recojan y usen los objetos que ha soltado otro de sus propios personajes.
-      ammo_requires_weapon:
-        name: La munición requiere un arma
-        desc: Si la munición solo puede cargarla un jugador que lleve un arma que la use.
       drop_weapons_on_death:
         name: Soltar armas al morir
         desc: Si las armas equipadas de un jugador caen al mundo cuando el jugador muere.
@@ -50,6 +47,12 @@ es:
     item:
       other_character: No puedes tocar un objeto que ha soltado otro de tus personajes.
       no_weapon_for_ammo: No llevas ningún arma que use esta munición.
+      cant_combine: Estos objetos no se pueden usar juntos.
+      ammo_full: No caben más balas.
+      ammo_empty: No le quedan balas.
+      no_room_to_unload: No hay sitio para lo que lleva cargado el arma.
+      nothing_to_reload: No llevas nada con lo que recargar esta arma.
+      nothing_to_unload: El arma no está cargada.
       destroy_not_empty: Vacía este objeto antes de destruirlo.
       destroy_equipped: "No puedes destruir este objeto mientras no se pueda desequipar."
       drop_equipped: "No puedes soltar este objeto mientras no se pueda desequipar."

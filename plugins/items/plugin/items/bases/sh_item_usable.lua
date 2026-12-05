@@ -6,8 +6,6 @@
 -- the name of the item and on its inventory slot, and the weight of the item shrinks with
 -- them.
 
-local uses_text_color = Color(225, 225, 225)
-
 class 'ItemUsable' extends 'ItemBase'
 
 ItemUsable.name = 'Usable Items Base'
@@ -21,10 +19,7 @@ if CLIENT then
   -- @param _h [Number height of the slot panel]
   function ItemUsable:paint_over_slot(w, _h)
     if self.max_uses > 1 then
-      local text = self:get_uses()..'/'..self.max_uses
-      local font = Theme.get_font('text_smallest')
-      local text_w, _text_h = util.text_size(text, font)
-      draw.SimpleText(text, font, w - text_w - math.scale_x(4), math.scale(4), uses_text_color)
+      Item.draw_slot_count(self:get_uses()..'/'..self.max_uses, w)
     end
   end
 end
@@ -33,13 +28,17 @@ end
 -- followed by the amount of uses left if the item can be used more than once.
 -- @return [String]
 function ItemUsable:get_name()
-  return t(self.name)..(self.max_uses > 1 and ' ['..self:get_uses()..'/'..self.max_uses..']' or '')
+  if self.max_uses > 1 then
+    return self:get_counted_name(self:get_uses(), self.max_uses)
+  end
+
+  return t(self.print_name or self.name)
 end
 
---- Returns the weight of the item, scaled by the share of uses it has left.
--- @return [Number]
-function ItemUsable:get_weight()
-  return math.round(self.weight * self:get_uses() / self.max_uses, 1)
+--- Returns the share of uses the item has left, which scales its weight and its price.
+-- @return [Number between 0 and 1]
+function ItemUsable:get_fraction_left()
+  return math.Clamp(self:get_uses() / self.max_uses, 0, 1)
 end
 
 --- Returns the amount of uses the item has left.

@@ -61,7 +61,8 @@ end
 
 --- Returns what a vendor pays for an item instance: the price set for the item, or the
 -- buy-back rate of the vendor applied to the `cost` of the item, scaled down by the share of
--- uses the instance has left and adjusted by the AdjustVendorPrice hook.
+-- the instance that is left (see `ItemBase:get_fraction_left`) and adjusted by the
+-- AdjustVendorPrice hook.
 -- @param vendor [Entity]
 -- @param item_obj [Item the item instance, or a template to get the price of a new item]
 -- @param actor=nil [Player the customer]
@@ -73,18 +74,14 @@ function Vendors:get_buy_price(vendor, item_obj, actor)
   if !entry then return end
 
   local price = entry.price or (tonumber(item_obj.cost) or 0) * data.buy_rate / 100
-  local max_uses = tonumber(item_obj.max_uses)
-  local uses = item_obj.get_uses and tonumber(item_obj:get_uses())
 
-  if max_uses and max_uses > 1 and uses then
-    price *= math.Clamp(uses / max_uses, 0, 1)
-  end
+  price *= math.Clamp(item_obj:get_fraction_left(), 0, 1)
 
   return self:adjust_price(actor, vendor, item_obj, price, false)
 end
 
 --- Checks whether a vendor would take an item instance: the vendor has to buy items of that
--- kind, the item must not be equipped and, if it holds other items, has to be empty.
+-- kind, the item must not be equipped and it must have nothing inside (see `ItemBase:has_contents`).
 -- @param vendor [Entity]
 -- @param item_obj [Item the item instance]
 -- @return [Boolean, String error phrase if the item is one the vendor buys but cannot take]
@@ -97,7 +94,7 @@ function Vendors:can_buy_item(vendor, item_obj)
     return false, 'error.vendor.equipped'
   end
 
-  if item_obj.inventory and !item_obj.inventory:is_empty() then
+  if item_obj:has_contents() then
     return false, 'error.vendor.not_empty'
   end
 

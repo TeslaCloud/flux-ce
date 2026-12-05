@@ -23,12 +23,6 @@ configs:
     category: items
     type: boolean
     default_value: false
-  items_ammo_requires_weapon:
-    name: config.items.ammo_requires_weapon.name
-    description: config.items.ammo_requires_weapon.desc
-    category: items
-    type: boolean
-    default_value: false
   items_drop_weapons_on_death:
     name: config.items.drop_weapons_on_death.name
     description: config.items.drop_weapons_on_death.desc

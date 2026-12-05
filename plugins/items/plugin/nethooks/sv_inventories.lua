@@ -10,14 +10,14 @@
 -- @param instance_ids [Any the list of instance ids as received from the client]
 -- @return [Inventory the inventory the items are in, List<Number> the instance ids as a
 --   clean list; nothing if the request is not valid]
--- @see [Inventory#can_be_viewed_by]
+-- @see [Inventory#is_open_for]
 local function find_requested_stack(actor, instance_ids)
   if !istable(instance_ids) then return end
 
   local first_item = Item.find_instance_by_id(instance_ids[1])
   local inventory = first_item and Inventories.find(first_item.inventory_id)
 
-  if !inventory or !inventory:has_receiver(actor) or !inventory:can_be_viewed_by(actor) then return end
+  if !inventory or !inventory:is_open_for(actor) then return end
 
   local stack = {}
   local listed = {}
@@ -45,7 +45,7 @@ Cable.receive('fl_item_move', function(actor, instance_ids, inventory_id, x, y, 
   local inventory = Inventories.find(inventory_id)
 
   if !old_inventory or !inventory then return end
-  if !inventory:has_receiver(actor) or !inventory:can_be_viewed_by(actor) then return end
+  if !inventory:is_open_for(actor) then return end
   if !isnumber(x) or !isnumber(y) or x != x or y != y then return end
 
   if !actor:can_handle_items() then

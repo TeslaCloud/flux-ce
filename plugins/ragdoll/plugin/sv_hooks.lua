@@ -182,8 +182,8 @@ function Ragdoll:ItemEquipped(owner, item_obj)
 end
 
 --- Takes the weapon of a weapon item that a player who is lying on the ground unequips out
--- of the weapons they get back when they get up, and stores its clips in the item, so that
--- the weapon does not come back without its item.
+-- of the weapons they get back when they get up, so that the weapon does not come back
+-- without its item. The item has kept the rounds of the weapon since it was stripped.
 -- @param owner [Player]
 -- @param item_obj [Item the unequipped item]
 function Ragdoll:ItemUnequipped(owner, item_obj)
@@ -195,10 +195,6 @@ function Ragdoll:ItemUnequipped(owner, item_obj)
   for index, entry in ipairs(data.weapons) do
     if entry.class == weapon_class then
       table.remove(data.weapons, index)
-
-      if isfunction(item_obj.set_data) then
-        item_obj:set_data('ammo', { entry.clip1 or 0, entry.clip2 or 0 })
-      end
 
       break
     end
